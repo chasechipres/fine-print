@@ -31,6 +31,15 @@ class Lock(unittest.TestCase):
         self.assertIn("pc holds the session lock", lock.held_elsewhere(self.path, "vm", NOW))
         self.assertIsNone(lock.held_elsewhere(self.path, "vm", NOW + timedelta(hours=3)))
 
+    def test_refresh_renews_only_this_machines_lock_and_at_most_hourly(self):
+        self.assertEqual(lock.refresh(self.path, "pc", NOW), {"refreshed": False, "held_by": None})  # takes none
+        lock.acquire(self.path, "pc", NOW)
+        self.assertFalse(lock.refresh(self.path, "pc", NOW + timedelta(minutes=30))["refreshed"])
+        self.assertEqual(lock.refresh(self.path, "vm", NOW + timedelta(minutes=90)), {"refreshed": False, "held_by": "pc"})
+        self.assertTrue(lock.refresh(self.path, "pc", NOW + timedelta(minutes=90))["refreshed"])
+        # refreshed at 08:43, so at 11:13 (four hours after the 07:13 acquire) it still blocks other machines
+        self.assertIsNotNone(lock.held_elsewhere(self.path, "vm", NOW + timedelta(hours=4)))
+
     def test_paper_writes_refused_while_another_machine_holds_it(self):
         import argparse
         from unittest import mock

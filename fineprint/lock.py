@@ -1,8 +1,9 @@
 """One machine at a time: a session lock in private/state/session.lock, synced through the private repo.
 
-A cycle acquires the lock (then commits and pushes it) before placing orders, and releases it at the end. A
-lock held by another machine blocks orders until it's older than STALE_HOURS, so a machine that crashed or slept
-mid-cycle can't block the other one forever.
+The pre-market cycle acquires the lock (then commits and pushes it) before placing orders; exit checks on the
+machine that holds it refresh it (`fp lock refresh`, at most once every REFRESH_MINUTES) so it stays fresh all
+day; the last check after the close releases it. A lock held by another machine blocks orders and paper writes
+until it's older than STALE_HOURS, so a machine that crashed or slept can't block the other one forever.
 """
 
 import json
@@ -13,7 +14,8 @@ from pathlib import Path
 from . import paths
 
 LOCK = paths.STATE / "session.lock"
-STALE_HOURS = 3  # full cycles run up to ~2.5 h apart; each one refreshes the lock
+STALE_HOURS = 3  # a machine that stopped refreshing (crashed, slept) stops blocking the others after this
+REFRESH_MINUTES = 60  # exit checks refresh the holder's lock once it's this old, so it never goes stale midday
 
 
 def machine() -> str:
@@ -44,6 +46,19 @@ def acquire(path: Path = LOCK, me: str | None = None, now: datetime | None = Non
     paths.ensure(path.parent)
     path.write_text(json.dumps(lock))
     return lock
+
+
+def refresh(path: Path | None = None, me: str | None = None, now: datetime | None = None) -> dict:
+    """Renew this machine's own lock once it's REFRESH_MINUTES old. Never takes a lock this machine doesn't hold:
+    an exit check on a spare machine must not claim the day."""
+    path, me, now = path or LOCK, me or machine(), now or datetime.now()
+    held = read(path)
+    if not held or held["machine"] != me:
+        return {"refreshed": False, "held_by": held["machine"] if held else None}
+    if now - datetime.fromisoformat(held["time"]) < timedelta(minutes=REFRESH_MINUTES):
+        return {"refreshed": False, "held_by": me}
+    path.write_text(json.dumps({"machine": me, "time": now.isoformat(timespec="seconds")}))
+    return {"refreshed": True, "held_by": me}
 
 
 def release(path: Path = LOCK, me: str | None = None) -> dict:

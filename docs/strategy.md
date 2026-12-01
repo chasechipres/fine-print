@@ -45,8 +45,9 @@ quote; a fact the sources don't state is `null`, never a guess.
 ## From read to order
 
 1. **Gate** (`fp gate`): the catalyst is earnings, guidance, a contract with a dollar figure, an approval or a
-   product; it's new; materiality is at least 4 after the challenge; the gap fits or understates the news; no
-   red flags; confidence at least 0.5. Any FAIL is a skip, journaled with the read it cites.
+   product; it's new; materiality is at least 4 after the challenge; the stock gapped up at least 4%; the gap
+   fits or understates the news; no red flags; confidence at least 0.5. Any FAIL is a skip, journaled with the
+   read it cites.
 2. **Shortlist:** at most 3 a day (the hook's daily cap), ranked by materiality, then how much the gap
    understates the news.
 3. **The opening range:** the first 5 minutes' high and low. `fp orb` turns them into a buy stop-limit a cent

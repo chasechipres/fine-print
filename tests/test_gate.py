@@ -22,6 +22,8 @@ class InplayLong(unittest.TestCase):
         self.assertEqual(failed(form(confidence=0.4)), {"confidence"})
         self.assertEqual(failed(form(gap_pct=-3.0)), {"gap_up"})
         self.assertEqual(failed(form(gap_pct=None)), {"gap_up"})  # a read without the gap can't pass a long
+        self.assertEqual(failed(form(gap_pct=gate.MIN_GAP_PCT - 0.5)), {"gap_up"})  # up, but not in play
+        self.assertEqual(failed(form(gap_pct=gate.MIN_GAP_PCT)), set())
 
     def test_challenge_only_lowers(self):
         weakened = {"verdict": "weakened", "notes": "the contract is a renewal"}

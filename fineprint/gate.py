@@ -21,7 +21,7 @@ TARGET_R = 2.0             # target = entry + TARGET_R x (entry - stop)
 LIMIT_SLACK = 0.1          # the stop-limit's limit sits this share of the range above its trigger
 MIN_CONFIDENCE = 0.5
 MIN_MATERIALITY = 4
-
+MIN_GAP_PCT = 4.0          # what makes a stock "in play"; the scan uses the same floor
 LONG_CATALYSTS = ("earnings", "guidance", "contract", "fda", "product")
 
 
@@ -50,8 +50,9 @@ def inplay_long(read: dict) -> list[tuple[str, bool, str]]:
     if cat == "earnings":
         checks.append(("beat_quality", read["quality"] in ("operational", "mixed"), str(read["quality"])))
     gap = read.get("gap_pct")
-    checks.append(("gap_up", gap is not None and gap > 0,
-                   f"{gap:+.1f}% (a long needs a gap up)" if gap is not None else "gap_pct missing from the read"))
+    checks.append(("gap_up", gap is not None and gap >= MIN_GAP_PCT,
+                   f"{gap:+.1f}% (an in-play long needs a gap up of {MIN_GAP_PCT:g}% or more)" if gap is not None
+                   else "gap_pct missing from the read"))
     return checks
 
 

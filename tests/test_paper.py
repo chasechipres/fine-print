@@ -102,18 +102,28 @@ class Paper(unittest.TestCase):
     def test_breakout_past_its_limit_rests(self):
         self.order("CRWV", "buy", 10, "stop_limit", limit=53.20, stop=53.01, quotes={"CRWV": (52.80, 52.85)})
         out = paper.check({"CRWV": (53.50, 53.55)}, path=self.path, now=NOW)
-        self.assertEqual((out["fills"], len(out["stuck_stops"])), ([], 1))
+        self.assertEqual((out["fills"], out["stuck_stops"], out["entries_past_limit"]), ([], [], [1]))
         self.assertEqual(paper.cancel("CRWV", path=self.path)["cancelled"], [1])
 
-    def test_bars_include_the_one_the_order_was_placed_in(self):
+    def test_minute_bars_from_the_placement_minute(self):
         from datetime import datetime, timedelta
 
         start = datetime.fromisoformat("2026-11-03T09:35:00").astimezone()
-        bars = [{"start": start + timedelta(minutes=5 * i), "high": 50 + i, "low": 49 - i} for i in range(3)]
-        got = paper._bars_since("X", "2026-11-03T09:36:00", bars=lambda s: bars)
-        self.assertEqual([b["high"] for b in got], [50, 51, 52])  # 9:35-9:40 holds the 9:36 placement
-        got = paper._bars_since("X", "2026-11-03T09:40:00", bars=lambda s: bars)
-        self.assertEqual([b["high"] for b in got], [51, 52])
+        bars = [{"start": start + timedelta(minutes=i), "high": 50 + i, "low": 49 - i} for i in range(3)]
+        got = paper._bars_since("X", "2026-11-03T09:36:40", bars=lambda s: bars)
+        self.assertEqual([b["high"] for b in got], [51, 52])  # the 9:36 minute counts, 9:35 doesn't
+
+    def test_a_raised_stop_ignores_lows_from_before_it(self):
+        from datetime import datetime, timedelta
+
+        self.order("CRWV", "buy", 10, limit=53.10, quotes={"CRWV": (53.00, 53.05)})
+        self.order("CRWV", "sell", 10, "stop_market", stop=53.05)  # placed at NOW (07:00), e.g. at breakeven
+        t0 = datetime.fromisoformat(NOW).astimezone()
+        bars = [{"start": t0 - timedelta(minutes=2), "high": 53.2, "low": 52.9},   # before the stop existed
+                {"start": t0 + timedelta(minutes=1), "high": 53.4, "low": 53.1}]
+        lows = lambda s, since: min(b["low"] for b in paper._bars_since(s, since, bars=lambda _: bars))  # noqa: E731
+        out = paper.check({"CRWV": (53.30, 53.35)}, path=self.path, lows=lows, now=NOW)
+        self.assertEqual(out["fills"], [])
 
     def test_buy_stops_are_stop_limits_on_shares(self):
         with self.assertRaisesRegex(ValueError, "stop_limit"):

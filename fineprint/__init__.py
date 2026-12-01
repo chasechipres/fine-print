@@ -18,7 +18,7 @@ Claude reads the news and filings behind each stock in play and fills a fixed fo
   size      shares (or contracts) for a fixed % risk of the account
   plan      exit plans: add before entry, raise-stop as it works, close after exit, list
   exits     open plans vs price: STOP_HIT/TARGET_HIT/AT_1R/EARNINGS_SOON/TIME_STOP
-  lock      one machine at a time: acquire|release|status the session lock
+  lock      one machine at a time: acquire|refresh|release|status the session lock
   peak      drawdown baseline: show, or reset (owner only)
   init      set up private/ (your limits, reads, journal, plans); --github, --clone, --check
   sync      commit private/, then pull and push it when it has a remote
@@ -191,6 +191,8 @@ def cmd_lock(args) -> None:
             sys.exit(f"refused: {e}")
     elif args.action == "release":
         out(lock.release())
+    elif args.action == "refresh":
+        out(lock.refresh())
     else:
         out({"machine": lock.machine(), "lock": lock.read()})
 
@@ -448,7 +450,7 @@ def main() -> None:
     pf.add_argument("--new-setup", action="store_true", help="re-entry after a losing exit on a new catalyst")
 
     lk = sub.add_parser("lock", help="one machine at a time: acquire before orders, release at the end")
-    lk.add_argument("action", choices=["acquire", "release", "status"])
+    lk.add_argument("action", choices=["acquire", "refresh", "release", "status"])
 
     pk = sub.add_parser("peak", help="drawdown baseline: show it, or reset it (owner only, after a review)")
     pk.add_argument("action", choices=["show", "reset"])
@@ -536,7 +538,7 @@ def main() -> None:
     pp.add_argument("--quote", action="append", default=[], metavar="KEY=BID,ASK",
                     help="live Robinhood quote; repeat per symbol or contract")
     pp.add_argument("--no-bars", action="store_true",
-                    help="check: don't read Yahoo 5-minute lows/highs for stops (lows for sell stops, highs for buy stops)")
+                    help="check: don't read Yahoo 1-minute lows/highs for stops (lows for sell stops, highs for buy stops)")
 
     h = sub.add_parser("hook")
     h.add_argument("stage", choices=["pre", "post"])

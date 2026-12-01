@@ -58,8 +58,10 @@ Run `uv run fp init --check`. If `exists`, `git_repo` and `guardrails` are all t
 report its `sync` value and run `uv run fp init` only if `missing_template_files` is non-empty
 (it never overwrites files). Otherwise, find out which machine this is:
 
-- If `gh` is logged in, run `gh repo view "$(gh api user -q .login)/fine-print-private" --json url`. If it
-  exists, this is **another machine**: suggest cloning it.
+- If `gh` is logged in, run `gh repo view "$(gh api user -q .login)/fine-print-private" --json url`, and if that
+  fails, the same for `rh-gex-trader-private` (the name before the project was renamed). If either exists, this
+  is **another machine**: suggest cloning it (`fp init --clone` finds either name). Never create a second
+  private repo when one of these exists.
 - Ask the user (AskUserQuestion) to choose one:
   - **First machine, synced to GitHub (recommended)**: `uv run fp init --github`. It creates a
     private repo `<their GitHub user>/fine-print-private`. Say exactly that before running it, since it

@@ -25,12 +25,14 @@ Optional: gap_pct (the pre-market gap, %; the inplay-long gate fails a read with
 """
 
 import json
+import re
 from datetime import date, datetime
 from pathlib import Path
 
 from . import paths
 
 READS = paths.READS
+TICKER_RE = re.compile(r"[A-Z0-9][A-Z0-9-]*(\.[A-Z0-9-]+)?")  # BRK.B, BF-B; no path separators or '..'
 CATALYSTS = ("earnings", "guidance", "contract", "fda", "product", "analyst", "m&a", "offering", "legal",
              "management", "macro", "none_found")
 FIT = ("under", "fits", "over")
@@ -53,8 +55,8 @@ def validate(form: dict) -> list[str]:
     def bad(field, why):
         errs.append(f"{field}: {why} (got {form.get(field)!r})")
 
-    if not isinstance(form["ticker"], str) or not form["ticker"].strip():
-        bad("ticker", "a symbol")
+    if not isinstance(form["ticker"], str) or not TICKER_RE.fullmatch(form["ticker"].upper()):
+        bad("ticker", "a symbol: letters, digits, '.' or '-'")
     if form["catalyst_type"] not in CATALYSTS:
         bad("catalyst_type", f"one of {', '.join(CATALYSTS)}")
     if not isinstance(form["is_new"], bool):
@@ -100,7 +102,7 @@ def read_id(symbol: str, day: date) -> str:
 def path_for(rid: str, root: Path | None = None) -> Path:
     day, _, sym = rid.partition("/")
     date.fromisoformat(day)  # ValueError on a bad id
-    if not sym or "/" in sym or sym != sym.upper():
+    if not TICKER_RE.fullmatch(sym):  # also keeps '/', '\' and '..' out of the path
         raise ValueError(f"bad read id {rid!r}; it looks like YYYY-MM-DD/SYMBOL")
     return (root or READS) / day / f"{sym}.json"
 

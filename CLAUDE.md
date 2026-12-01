@@ -59,7 +59,7 @@ uv run fp size --account PX --entry PX --stop PX
 uv run fp check place_equity_order '<args JSON>'   # dry-run the exact hook
 uv run fp blocks                             # blocked symbols, wash-sale windows, limits, today's orders
 uv run fp wash add SYMBOL --loss 12.34 [--date YYYY-MM-DD] | wash list
-uv run fp lock acquire|release|status       # one machine at a time
+uv run fp lock acquire|refresh|release|status   # one machine at a time
 uv run fp peak show                          # drawdown baseline (peak reset: user only)
 uv run fp record [--readme --account-value PX]
 uv run fp sync [-m "msg"] [--pull]
@@ -120,12 +120,17 @@ one line and stop (after steps 5 and 6, if they apply).
    Then read positions and open orders: live, `get_equity_positions` and `get_equity_orders`, quotes for each
    holding and `get_portfolio` when something is held; paper, `get_equity_quotes` for every symbol in
    `fp paper status` (positions and open orders) and `fp paper check --quote SYM=BID,ASK ...` with them (it fills
-   resting orders, including breakout entries, and reports stops that triggered without filling).
+   resting orders, including breakout entries). Its `stuck_stops` are protective stops that triggered without
+   filling: sell at the bid now. Its `entries_past_limit` are breakouts that ran past their limit: leave them
+   resting (they may still fill on a pullback) until the 10:30 cancel below.
+   **Session lock:** on the machine that holds it, `fp lock refresh` (it renews only this machine's own lock, at
+   most hourly) and `fp sync` when it says `refreshed`, so the lock stays fresh all day.
 2. Run `fp exits --price SYM=PX ...` with those quotes. When several signals apply to one position, act in this
    order, and when two conflict take the more protective one: **stop hit > EARNINGS_SOON > same-day exit >
    TIME_STOP > target > AT_1R**.
-   - **STOP_HIT:** exit now. Cancel the resting stop first, then sell (marketable limit at the bid). For a plan
-     whose entry hasn't filled, cancel the entry order and `plan close` it.
+   - **A plan whose entry hasn't filled** (no position): any STOP_HIT or TARGET_HIT means the breakout failed or
+     ran away without us. Cancel the entry order and `plan close` it; there's nothing to sell.
+   - **STOP_HIT:** exit now. Cancel the resting stop first, then sell (marketable limit at the bid).
    - **TARGET_HIT:** sell it all (cancel the resting stop first). The strategy's 2R target is the whole trade.
    - **AT_1R:** `plan raise-stop` to the entry price (breakeven) and move the resting stop there.
    - **`[inplay]` positions:** sell by 15:50 ET on the day of entry (cancel the resting stop, then a marketable

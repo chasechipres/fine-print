@@ -95,9 +95,10 @@ and doesn't start Claude if any step fails. Save it as a shell alias or your ter
 uv run fp lock release && uv run fp sync -m "handoff"
 ```
 
-- **One machine trades at a time.** Each cycle takes `private/state/session.lock` and syncs it; another machine
-  places no new entries while it's under 3 hours old. Exits are never blocked. Close the old session so both
-  don't run exit checks.
+- **One machine trades at a time.** The pre-market cycle takes `private/state/session.lock` and syncs it, and
+  that machine's exit checks keep it fresh (`fp lock refresh`); another machine places no new entries, and
+  doesn't touch the paper account, while it's under 3 hours old. Exits are never blocked. Close the old session
+  so both don't run exit checks.
 - **Shared caps.** The order ledger syncs, so daily limits count orders from every machine (rows hold only time,
   symbol, side, cost and order id).
 - **Shared plans, reads and paper account.** Exit plans, today's reads and `state/paper.json` sync too. A private

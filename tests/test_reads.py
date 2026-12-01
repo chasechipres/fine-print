@@ -31,6 +31,14 @@ class Validate(unittest.TestCase):
         errs = reads.validate(form(materiality=6, gap_fits_news="huge", red_flags=["vibes"], confidence=True))
         self.assertEqual([e.split(":")[0] for e in errs], ["materiality", "gap_fits_news", "red_flags", "confidence"])
 
+    def test_ticker_characters(self):
+        for ok in ("ORCL", "brk.b", "BF-B"):
+            self.assertEqual(reads.validate(form(ticker=ok)), [], ok)
+        for bad in ("..\\X", "../X", "..", "", "A B"):
+            self.assertTrue(reads.validate(form(ticker=bad)), bad)
+        with self.assertRaises(ValueError):
+            reads.path_for("2026-12-02/..\\X")
+
     def test_not_an_object(self):
         self.assertEqual(reads.validate([form()]), ["the read must be a JSON object"])
 

@@ -131,6 +131,7 @@ class ExitAndSizingFacts(unittest.TestCase):
         self.assertIn(f"first {gate.ORB_MINUTES} minutes", DOCS)
         self.assertIn(f"materiality is at least {gate.MIN_MATERIALITY}", DOCS)
         self.assertIn(f"confidence at least {gate.MIN_CONFIDENCE:g}", DOCS)
+        self.assertIn(f"gapped up at least {gate.MIN_GAP_PCT:g}%", DOCS)
 
 
 if __name__ == "__main__":

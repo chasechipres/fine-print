@@ -84,6 +84,15 @@ class UsernameDefault(Base):
             init.gh_user()
         self.assertIn("gh auth login", str(e.exception))
 
+    def test_clone_falls_back_to_the_pre_rename_repo(self):
+        with mock.patch.object(init, "gh_user", lambda: "me"):
+            with mock.patch.object(init, "repo_exists", lambda name: name == f"me/{init.LEGACY_REPO_NAME}"):
+                self.assertEqual(init.clone_url(init.AUTO), f"https://github.com/me/{init.LEGACY_REPO_NAME}.git")
+            with mock.patch.object(init, "repo_exists", lambda name: True):  # both: the new name wins
+                self.assertEqual(init.clone_url(init.AUTO), f"https://github.com/me/{init.REPO_NAME}.git")
+            with mock.patch.object(init, "repo_exists", lambda name: False):
+                self.assertEqual(init.clone_url(init.AUTO), f"https://github.com/me/{init.REPO_NAME}.git")
+
     def test_cli_flags_without_values_use_the_defaults(self):
         import fineprint
         seen = {}

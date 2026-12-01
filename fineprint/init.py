@@ -23,6 +23,7 @@ from . import paths
 SYNCED = ("state/plans.json", "state/ledger.jsonl", "state/session.lock", "state/paper.json",
           "logs/journal.jsonl", "logs/wash_sales.jsonl")
 REPO_NAME = "fine-print-private"  # every user's private repo, under their own GitHub account
+LEGACY_REPO_NAME = "rh-gex-trader-private"  # the name before the rename; --clone falls back to it
 AUTO = "auto"  # --clone with no URL: <gh user>/REPO_NAME
 
 
@@ -63,8 +64,19 @@ def gh_user() -> str:
     return res.stdout.strip()
 
 
+def repo_exists(full_name: str) -> bool:
+    res = subprocess.run(["gh", "repo", "view", full_name, "--json", "name"], capture_output=True, text=True,
+                         env=clean_env())
+    return res.returncode == 0
+
+
 def clone_url(clone: str) -> str:
-    return f"https://github.com/{gh_user()}/{REPO_NAME}.git" if clone == AUTO else clone
+    """--clone with no URL: <gh user>/REPO_NAME, or the pre-rename LEGACY_REPO_NAME when only that one exists."""
+    if clone != AUTO:
+        return clone
+    user = gh_user()
+    legacy_only = not repo_exists(f"{user}/{REPO_NAME}") and repo_exists(f"{user}/{LEGACY_REPO_NAME}")
+    return f"https://github.com/{user}/{LEGACY_REPO_NAME if legacy_only else REPO_NAME}.git"
 
 
 def _write_new(dest: Path, data: bytes) -> bool:
