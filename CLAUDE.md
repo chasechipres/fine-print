@@ -288,6 +288,11 @@ or other Claude attribution lines (session links, "Generated with Claude Code"),
 says: the commit-msg hook and the PR's `pr-text` check refuse them. Nothing personal goes in the public repo.
 `private/` syncs with `fp sync`, never through a PR.
 
+**After a merge, clean up:** merge with `gh pr merge --squash --delete-branch` (it deletes the remote branch),
+then `git switch main && git pull --ff-only && git fetch --prune`. Delete the local branch with
+`git branch -D <branch>` once `git diff main <branch>` is empty: a squash merge makes `git branch -d` refuse,
+so check the diff instead. A local branch whose diff isn't empty still holds work: ask before deleting it.
+
 **Track future work as issues.** When you spot hardening, a feature or a follow-up worth doing later that isn't
 part of the current task, propose a GitHub issue on chasechipres/fine-print: a short title, a checklist body,
 and labels (`feature`, `infra`, `security`, or `bug`). Ask before creating it: the repo is public, so no account
