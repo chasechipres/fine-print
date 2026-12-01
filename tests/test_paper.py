@@ -167,6 +167,40 @@ class Paper(unittest.TestCase):
             new.write_text('{"active": false}')  # the synced account wins once it's there
             self.assertFalse(paper.active())
 
+    def test_legacy_only_paper_mode_says_how_to_get_the_synced_account(self):
+        legacy, new = Path(self.dir.name) / "legacy.json", Path(self.dir.name) / "new.json"
+        legacy.write_text('{"active": true}')
+        event = {"tool_name": "mcp__robinhood-trading__place_equity_order",
+                 "tool_input": {"account_number": "X", "symbol": "NKE", "side": "buy", "type": "limit",
+                                "quantity": "1", "limit_price": "34"}}
+        with mock.patch.object(paper, "LEGACY", legacy), mock.patch.object(paper, "PAPER", new):
+            with self.assertRaisesRegex(ValueError, "fp sync --pull"):
+                paper.load()
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                hook.pre(event)
+        out = json.loads(buf.getvalue())["hookSpecificOutput"]
+        self.assertEqual(out["permissionDecision"], "deny")
+        self.assertIn("old local state/paper.json", out["permissionDecisionReason"])
+
+    def test_a_pull_conflict_still_refuses(self):
+        import argparse
+
+        import fineprint
+        from fineprint import init, lock
+
+        def fail(msg, pull_only=False):
+            raise ValueError("pull failed; stop and ask the user: CONFLICT (content): state/paper_account.json")
+
+        ran = []
+        with mock.patch.object(init, "remote", lambda p: "https://example.com/private.git"), \
+                mock.patch.object(init, "sync", fail), mock.patch.object(init, "conflicted", lambda p=None: False), \
+                mock.patch.object(lock, "held_elsewhere", lambda: None), \
+                mock.patch.object(paper, "check", lambda *a, **k: ran.append(1) or {}):
+            with self.assertRaisesRegex(SystemExit, "CONFLICT"):
+                fineprint.cmd_paper(argparse.Namespace(action="check", quote=[], key=None, no_bars=True))
+        self.assertEqual(ran, [])
+
     def test_a_failed_pull_warns_and_goes_on(self):
         import argparse
         import io
@@ -181,6 +215,7 @@ class Paper(unittest.TestCase):
         ran, err = [], io.StringIO()
         with mock.patch.object(init, "remote", lambda p: "https://example.com/private.git"), \
                 mock.patch.object(init, "sync", fail), mock.patch.object(lock, "held_elsewhere", lambda: None), \
+                mock.patch.object(init, "conflicted", lambda p=None: False), \
                 mock.patch.object(paper, "check", lambda *a, **k: ran.append(1) or {}), \
                 mock.patch.object(fineprint, "out", lambda o: None), redirect_stderr(err):
             fineprint.cmd_paper(argparse.Namespace(action="check", quote=[], key=None, no_bars=True))

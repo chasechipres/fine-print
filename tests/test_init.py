@@ -107,6 +107,27 @@ class UsernameDefault(Base):
         self.assertEqual(parsed["clone"], init.AUTO)
 
 
+class Conflicts(Base):
+    def test_conflicted_after_two_machines_change_the_same_file(self):
+        bare = self.root / "remote.git"
+        run("git", "init", "-q", "--bare", "-b", "main", str(bare), cwd=self.root)
+        self.init()
+        run("git", "remote", "add", "origin", str(bare), cwd=self.private)
+        run("git", "push", "-q", "-u", "origin", "main", cwd=self.private)
+        other = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, other, ignore_errors=True)
+        init.init(clone=str(bare), root=other, private=other / "private", template=self.template)
+        self.assertFalse(init.conflicted(self.private))
+        for where, text in ((self.private, "mine"), (other / "private", "theirs")):
+            (where / "reads" / "x.json").write_text(text)
+        init.sync("a", private=self.private)
+        with self.assertRaises(ValueError) as e:
+            init.sync("b", private=other / "private")
+        # git stops either on a conflict or, with no pull strategy configured, on divergent branches
+        self.assertTrue(init.two_writers(str(e.exception), other / "private"))
+        self.assertFalse(init.two_writers("pull failed: Could not resolve host: github.com", self.private))
+
+
 class Sync(Base):
     def test_local_only_commits(self):
         self.init()

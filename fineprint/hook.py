@@ -243,6 +243,9 @@ def pre(event: dict) -> None:
     if kind == "unknown":
         return _decide("deny", f"unrecognized Robinhood tool {tool}; map it in fineprint/hook.py first")
     if paper.active():
+        if paper.legacy_only():
+            return _decide("deny", f"paper trading is on: {paper.LEGACY_HINT}; real orders stay off until the "
+                                   "owner ends paper trading")
         return _decide("deny", "paper trading is on (private/state/paper_account.json): place it with `fp paper order` "
                                "instead; real orders stay off until the owner ends paper trading")
     try:

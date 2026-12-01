@@ -368,7 +368,11 @@ def cmd_paper(args) -> None:
         if writes and init.remote(paths.PRIVATE):
             try:
                 init.sync("", pull_only=True)
-            except ValueError as e:  # a network or GitHub hiccup must never stop paper stops and exits
+            except ValueError as e:
+                # Two writers (a conflict, or local changes the pull would overwrite) must stop for the user; a
+                # network or GitHub hiccup must never stop paper stops and exits.
+                if init.two_writers(str(e)):
+                    sys.exit(f"refused: {e}")
                 print(f"warning: couldn't pull private/ first ({e}); going on with this machine's copy",
                       file=sys.stderr)
         if writes and (why := lock.held_elsewhere()):

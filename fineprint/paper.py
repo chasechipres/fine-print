@@ -53,9 +53,21 @@ def _flag(path: Path) -> bool:
     return path.exists() and json.loads(path.read_text()).get("active", False)
 
 
+def legacy_only() -> bool:
+    """Paper mode comes only from an old local paper.json: the synced account hasn't reached this machine."""
+    return not PAPER.exists() and _flag(LEGACY)
+
+
+LEGACY_HINT = ("this machine is in paper mode from an old local state/paper.json, and the synced paper account "
+               "(state/paper_account.json) isn't here yet: run `fp sync --pull`. If no machine has started one, "
+               "start it once with `fp paper start` on the machine that holds the session lock, never on two")
+
+
 def load(path: Path | None = None) -> dict:
     path = path or PAPER
     if not path.exists():
+        if path == PAPER and legacy_only():
+            raise ValueError(LEGACY_HINT)
         raise ValueError("paper trading isn't started; run `fp paper start --cash 1500`")
     return json.loads(path.read_text())
 

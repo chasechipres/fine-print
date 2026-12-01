@@ -157,6 +157,22 @@ def init(clone: str = "", github: str = "", root: Path = paths.ROOT, private: Pa
     return {**report, "status": status(private, template)}
 
 
+def conflicted(private: Path) -> bool:
+    """Whether private/ has unmerged files: a pull stopped on a conflict and the user has to resolve it."""
+    if not (private / ".git").exists():
+        return False
+    return bool(git("ls-files", "-u", cwd=private, check=False).stdout.strip())
+
+
+TWO_WRITER_SIGNS = ("CONFLICT", "would be overwritten", "divergent")  # git's words for histories that split
+
+
+def two_writers(error: str, private: Path = paths.PRIVATE) -> bool:
+    """Whether a failed pull means two machines changed private/ (resolve it by hand) rather than a network or
+    GitHub hiccup."""
+    return conflicted(private) or any(s in error for s in TWO_WRITER_SIGNS)
+
+
 def unignore_synced(private: Path) -> list[str]:
     """Add a `!path` line to private/.gitignore for each SYNCED file it still ignores. Returns those added."""
     added = [r for r in SYNCED if git("check-ignore", "-q", "--no-index", r, cwd=private, check=False).returncode == 0]
