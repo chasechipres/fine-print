@@ -4,8 +4,8 @@ The trader needs a session that stays open and a computer that stays awake. If y
 machine on, run it on an Oracle Cloud **Always Free** server instead. This is the high-level walkthrough; each
 step names what to click or type, and the [README](../README.md) still covers the trader itself.
 
-**You need:** everything in the README's [Quick start](../README.md#quick-start) (Robinhood agentic account, your subscription to the
-source on X, a Claude Pro or Max plan, a GitHub account), plus a credit card for Oracle's identity check.
+**You need:** everything in the README's [Quick start](../README.md#quick-start) (Robinhood agentic account, a
+Claude Pro or Max plan, a GitHub account, free Alpaca news keys), plus a credit card for Oracle's identity check.
 A domain and a free Cloudflare account are only needed if you also use the spare capacity for a [website](#extra-what-i-did-with-the-spare-capacity).
 
 | | Cost |
@@ -13,10 +13,10 @@ A domain and a free Cloudflare account are only needed if you also use the spare
 | Oracle Cloud server (Ampere A1, Always Free) | $0, with the quota policy below so nothing billable can be created |
 | Tailscale (Personal plan, only for the optional [browser desktop](#6-optional-the-desktop-in-any-browser)) | $0 |
 | Cloudflare (DNS, proxy, SSL) | $0 |
-| Claude plan, X subscription to the source | what you already pay |
+| Claude plan | what you already pay |
 | Domain | what you already pay (only for the optional website) |
 
-> The server holds live logins: Claude, GitHub, X, and the Robinhood MCP connection to your agentic account.
+> The server holds live logins: Claude, GitHub, your news keys, and the Robinhood MCP connection to your agentic account.
 > Keep SSH key-only, never open the remote-desktop port to the internet, and give the desktop user a strong
 > password.
 
@@ -127,9 +127,9 @@ sudo reboot
 prefix (which has no terminal). The `~/.ssh/oracle.key` paths here are for macOS, Linux and bash; in Windows
 PowerShell write `$HOME\.ssh\oracle.key`.
 
-**Why a desktop:** the trader reads the source's posts in Chrome through Claude in Chrome, and the Robinhood MCP
-login opens a browser. A remote desktop gives the server a real Chrome you can log in to once, and it keeps
-running after you disconnect.
+**Why a desktop:** the Robinhood MCP login and Claude's `/login` open a browser. A remote desktop gives the server
+a real Chrome to finish those logins in, and it keeps running after you disconnect. Nothing else needs it: the
+trader reads news and filings over plain HTTPS.
 
 **Connect to the desktop** through an SSH tunnel (port 3389 stays closed to the internet):
 
@@ -142,9 +142,7 @@ macOS: Microsoft's Windows App) and log in as `ubuntu` with the password you set
 
 **Set up Chrome** in the desktop (Applications → Internet → Google Chrome). On first launch it asks you to create
 a **keyring** password, which encrypts its saved logins: reuse the desktop password, and expect to unlock it once
-after each reboot (leaving it blank skips the prompt but stores your X and Claude cookies unencrypted). Then add
-the [Claude in Chrome](https://claude.com/chrome) extension and sign in to it with your Claude account, and log
-in to **X** in the same browser.
+after each reboot (leaving it blank skips the prompt but stores your cookies unencrypted).
 
 ## 4. Start the trader
 
@@ -154,29 +152,25 @@ follow [Setup](setup.md#install):
 ```sh
 tmux new -s trader
 gh auth login --web --git-protocol https && gh auth setup-git
-git config --global user.name "Your Name" && git config --global user.email "you@example.com"   # rhgex sync commits
-gh repo clone chasechipres/rh-gex-trader && cd rh-gex-trader
-claude                                     # then: /login, /chrome → Enabled by default, /setup
+git config --global user.name "Your Name" && git config --global user.email "you@example.com"   # fp sync commits
+gh repo clone chasechipres/fine-print && cd fine-print
+claude                                     # then: /login, /setup
 ```
 
-- **Log in with `/login`** using your Claude plan. Claude in Chrome doesn't work with an API key or a
-  `claude setup-token` token.
+- **Log in with `/login`** using your Claude plan.
 - **`/setup`** detects Linux, checks the tools, and makes or clones your private folder (`--github` is the right
   choice here, so a lost server loses nothing). Already trading elsewhere? Have it clone your existing private
   repo rather than make a new one, so your limits, journal and exit plans come with you. Your account values
   (`private/state/account.json`) stay on the machine that made them, so the first cycle here asks for the agentic
   account's number once; ask Claude to look it up with the Robinhood tools instead of typing it. Its drawdown peak
   starts fresh on this machine.
-- **`/setup` adds the `rhgex-start` alias** to `~/.bashrc`, which a terminal opened before `/setup` hasn't
+- **`/setup` adds the `fp-start` alias** to `~/.bashrc`, which a terminal opened before `/setup` hasn't
   loaded: run `source ~/.bashrc` once there (new terminals and tmux windows pick it up on their own).
 - **Then the steps only you can do:** `/mcp` → robinhood-trading → Authenticate (it opens in the desktop's
-  Chrome), and confirm `/chrome` shows the extension connected.
-- **Pin the session to the server's Chrome.** Claude in Chrome connects through your Claude account, so every
-  Claude Code session you run sees every Chrome where the extension is signed in. If you also sign it in on your
-  own computer, a session that hasn't picked one stops and asks which to use, and an unattended cycle can't
-  answer. Tell the server's session "select the Linux browser for Claude in Chrome" after each start; once picked,
-  it keeps using that one. Browser tasks from Claude Code on your own computer can likewise land in the server's
-  Chrome: have them select your own browser, and keep them clear of the cycle times.
+  Chrome), and the news keys: put `FP_SEC_USER_AGENT`, `ALPACA_API_KEY_ID` and `ALPACA_API_SECRET_KEY` in
+  `~/fine-print/.env` (git-ignored) with your own editor, then check them with `uv run fp news NVDA --hours 72`.
+- **Paper first:** `uv run fp paper start --cash <amount>` makes the hook refuse every real order until you end
+  paper trading; the paper account syncs through your private repo like the rest of your data.
 - **Start the day:** `/trading-day`. From then on the session schedules its own cycles each day, as on any
   machine. Use the [session-start command](running.md#using-more-than-one-machine) whenever you restart it.
 
@@ -188,10 +182,10 @@ that session so both don't run exit checks.
 | To | Do |
 |---|---|
 | Check on it from anywhere (even a phone SSH app) | `ssh -i ~/.ssh/oracle.key ubuntu@<IP>`, then `tmux attach -t trader`; detach with **Ctrl+B, D** (never type `exit` there) |
-| Watch Chrome or re-log in to X or Robinhood | the remote desktop, through the tunnel (or in a browser with [step 6](#6-optional-the-desktop-in-any-browser)) |
-| Leave the remote desktop | close its window; **don't log out**, which closes Chrome and cuts off X and Claude in Chrome |
+| Re-log in to Robinhood or Claude | the remote desktop, through the tunnel (or in a browser with [step 6](#6-optional-the-desktop-in-any-browser)) |
+| Leave the remote desktop | close its window; **don't log out**, which closes Chrome and any login waiting in it |
 | Update | it updates itself each cycle; when it asks for a restart, exit `claude` and run the session-start command in the same tmux window |
-| After a reboot (yours or Oracle maintenance) | remote desktop → open Chrome (unlock the keyring) → terminal → `tmux new -s trader` → `cd rh-gex-trader` → session-start command → pin the Linux browser → `/trading-day`. Resting stops protect positions meanwhile. |
+| After a reboot (yours or Oracle maintenance) | SSH in → `tmux new -s trader` → `cd fine-print` → session-start command → `/trading-day`. Resting stops protect positions meanwhile; the remote desktop is only needed if a login expired. |
 | Track results | your private repo on GitHub, synced every cycle |
 
 ## 6. Optional: the desktop in any browser
@@ -330,8 +324,7 @@ nameservers at your registrar) and a static page.
 | A1 creation fails with a quota or limit error | the `standard-a1-*-regional-count` lines are missing from the quota policy |
 | A1 says out of capacity | retry later or in another availability domain; Pay As You Go accounts get capacity more easily |
 | Remote desktop shows a black screen | `~/.xsession` must contain `xfce4-session`; log out of other desktop sessions for that user |
-| `/chrome` says the extension isn't detected | Chrome must be running in the remote desktop, as the same user as `claude`; restart Chrome once after the first `/chrome` |
-| A cycle skipped reading posts, asking which browser to use | the extension is signed in on another Chrome too; pin the session to the Linux browser (step 4) |
+| `fp news` reports `filings_error` or `news_error` | the keys in `~/fine-print/.env` are missing or wrong; the error names which |
 | Guacamole opens a second, empty desktop | its `color-depth` doesn't match the running session's; find that in `/var/log/xrdp.log` and set it in `set-password.sh`, then rerun it |
 | The Guacamole address doesn't load | Tailscale must be connected on that device, with MagicDNS and HTTPS Certificates on in the admin console |
 | Cycles run at the wrong times | `timedatectl` should show the zone `private/CLAUDE.md` names; change one to match the other |

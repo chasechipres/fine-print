@@ -1,6 +1,6 @@
 """Structured exit plans (private/state/plans.json) and the exit check run at the start of every cycle.
 
-A plan is written before entry with `rhgex plan add` and closed after the exit with `rhgex plan close`.
+A plan is written before entry with `fp plan add` and closed after the exit with `fp plan close`.
 Stops and targets are levels on the UNDERLYING, with a direction: bullish positions (shares, long calls,
 call debit spreads) stop out below and take profit above; bearish ones (long puts, put debit spreads) the
 reverse. The hook refuses opening orders for symbols without an open plan.
@@ -46,12 +46,6 @@ def reward_risk(direction: str, price: float, stop: float, target: float) -> flo
     if (bull and not stop < price < target) or (not bull and not target < price < stop):
         raise ValueError(f"price {price} must be between the stop {stop} and the target {target}")
     return round(abs(target - price) / abs(price - stop), 2)
-
-
-def entry_cap(direction: str, stop: float, target: float) -> float:
-    """The worst underlying price a new entry can take and still have MIN_REWARD_RISK: the highest for a bullish
-    entry, the lowest for a bearish one. A breakout's marketable limit never goes past it."""
-    return round((target + MIN_REWARD_RISK * stop) / (1 + MIN_REWARD_RISK), 2)
 
 
 def add(symbol: str, asset: str, direction: str, stop: float, target: float, thesis: str,

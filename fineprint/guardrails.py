@@ -20,7 +20,7 @@ CONTRACT = 100
 
 def load(path: Path = CONFIG) -> dict:
     if not path.exists():  # a fresh clone: every order is refused until the owner writes their limits
-        raise FileNotFoundError(f"{path} is missing; set up private/ with `uv run python -m rhgex init` (see README)")
+        raise FileNotFoundError(f"{path} is missing; set up private/ with `uv run fp init` (see README)")
     with open(path, "rb") as f:
         return tomllib.load(f)
 

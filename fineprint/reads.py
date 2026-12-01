@@ -1,0 +1,192 @@
+"""Catalyst reads: the fixed form Claude fills for each candidate, saved before any decision.
+
+The LLM reports; code decides. A read records what the news and filings say about one ticker on one day, in
+fixed fields with the quotes behind them, and `fp gate` turns it into a pass or a fail. Reads live in
+private/reads/YYYY-MM-DD/SYMBOL.json (synced), and a read's id is "YYYY-MM-DD/SYMBOL": `fp journal` cites it as
+`--source read:YYYY-MM-DD/SYMBOL`, so every decision points at the read behind it, and `fp calibrate` can later
+check whether the reads' scores predicted anything.
+
+Form fields (all required; null where the source doesn't say):
+    ticker              the symbol
+    catalyst_type       one of CATALYSTS ("none_found" when nothing explains the move)
+    is_new              the information is public for the first time (not a rehash of older news)
+    materiality         1-5: 1 noise, 2 minor, 3 real but small, 4 changes the outlook, 5 changes the company
+    dollar_size_stated  a contract or deal gives a dollar figure (null when not a contract or deal)
+    guidance_change_pct guidance raised (+) or cut (-) in %, or null when guidance isn't changed or stated
+    quality             "operational", "one_time" or "mixed": where a beat came from (null when not earnings)
+    gap_fits_news       "under", "fits" or "over": is the gap smaller, about right or bigger than the news?
+    red_flags           any of RED_FLAGS
+    quotes              exact sentences from the sources behind the fields (none needed for "none_found")
+    sources             links or filing ids the quotes come from
+    confidence          0-1: how sure the read is
+    challenge           the second pass: {"verdict": "holds" | "weakened" | "broken", "notes": "..."}; it can
+                        only lower a read, never raise it
+Optional: gap_pct (the pre-market gap, %; the inplay-long gate fails a read without it), summary (one line).
+"""
+
+import json
+import re
+from datetime import date, datetime
+from pathlib import Path
+
+from . import paths
+
+READS = paths.READS
+TICKER_RE = re.compile(r"[A-Z0-9][A-Z0-9-]*(\.[A-Z0-9-]+)?")  # BRK.B, BF-B; no path separators or '..'
+CATALYSTS = ("earnings", "guidance", "contract", "fda", "product", "analyst", "m&a", "offering", "legal",
+             "management", "macro", "none_found")
+FIT = ("under", "fits", "over")
+QUALITY = ("operational", "one_time", "mixed")
+VERDICTS = ("holds", "weakened", "broken")
+RED_FLAGS = ("dilution", "pending_offering", "going_concern", "reverse_split", "delisting", "halt", "short_report",
+             "earnings_in_window", "stale_news", "promotion")
+REQUIRED = ("ticker", "catalyst_type", "is_new", "materiality", "dollar_size_stated", "guidance_change_pct",
+            "quality", "gap_fits_news", "red_flags", "quotes", "sources", "confidence", "challenge")
+
+
+def validate(form: dict) -> list[str]:
+    """Every problem with a form, or [] when it's complete and well formed."""
+    if not isinstance(form, dict):
+        return ["the read must be a JSON object"]
+    errs = [f"missing field {k}" for k in REQUIRED if k not in form]
+    if errs:
+        return errs
+
+    def bad(field, why):
+        errs.append(f"{field}: {why} (got {form.get(field)!r})")
+
+    if not isinstance(form["ticker"], str) or not TICKER_RE.fullmatch(form["ticker"].upper()):
+        bad("ticker", "a symbol: letters, digits, '.' or '-'")
+    if form["catalyst_type"] not in CATALYSTS:
+        bad("catalyst_type", f"one of {', '.join(CATALYSTS)}")
+    if not isinstance(form["is_new"], bool):
+        bad("is_new", "true or false")
+    m = form["materiality"]
+    if isinstance(m, bool) or not isinstance(m, int) or not 1 <= m <= 5:
+        bad("materiality", "a whole number 1-5")
+    if form["dollar_size_stated"] not in (True, False, None):
+        bad("dollar_size_stated", "true, false or null")
+    g = form["guidance_change_pct"]
+    if g is not None and (isinstance(g, bool) or not isinstance(g, (int, float))):
+        bad("guidance_change_pct", "a number or null")
+    if form["quality"] not in (*QUALITY, None):
+        bad("quality", f"one of {', '.join(QUALITY)} or null")
+    if form["gap_fits_news"] not in FIT:
+        bad("gap_fits_news", f"one of {', '.join(FIT)}")
+    flags = form["red_flags"]
+    if not isinstance(flags, list) or any(f not in RED_FLAGS for f in flags):
+        bad("red_flags", f"a list drawn from {', '.join(RED_FLAGS)}")
+    found = form["catalyst_type"] != "none_found"
+    for field in ("quotes", "sources"):
+        v = form[field]
+        if not isinstance(v, list) or any(not isinstance(x, str) or not x.strip() for x in v):
+            bad(field, "a list of strings")
+        elif found and not v:
+            bad(field, "at least one, since a catalyst was found")
+    c = form["confidence"]
+    if isinstance(c, bool) or not isinstance(c, (int, float)) or not 0 <= c <= 1:
+        bad("confidence", "a number 0-1")
+    ch = form["challenge"]
+    if not isinstance(ch, dict) or ch.get("verdict") not in VERDICTS or not str(ch.get("notes", "")).strip():
+        bad("challenge", f'{{"verdict": one of {", ".join(VERDICTS)}, "notes": "the strongest case against"}}')
+    gap = form.get("gap_pct")
+    if gap is not None and (isinstance(gap, bool) or not isinstance(gap, (int, float))):
+        bad("gap_pct", "a number or null")
+    return errs
+
+
+def read_id(symbol: str, day: date) -> str:
+    return f"{day.isoformat()}/{symbol.upper()}"
+
+
+def path_for(rid: str, root: Path | None = None) -> Path:
+    day, _, sym = rid.partition("/")
+    date.fromisoformat(day)  # ValueError on a bad id
+    if not TICKER_RE.fullmatch(sym):  # also keeps '/', '\' and '..' out of the path
+        raise ValueError(f"bad read id {rid!r}; it looks like YYYY-MM-DD/SYMBOL")
+    return (root or READS) / day / f"{sym}.json"
+
+
+def save(form: dict, day: date | None = None, root: Path | None = None, replace: bool = False,
+         now: str | None = None) -> dict:
+    """Validate and store a read. One read per ticker per day; replace=True overwrites it (new news came out),
+    keeping a count of revisions."""
+    errs = validate(form)
+    if errs:
+        raise ValueError("read refused: " + "; ".join(errs))
+    day = day or date.today()
+    rid = read_id(form["ticker"], day)
+    p = path_for(rid, root)
+    revision = 0
+    if p.exists():
+        if not replace:
+            raise ValueError(f"{rid} already has a read; pass --replace if new information changed it")
+        revision = json.loads(p.read_text(encoding="utf-8")).get("revision", 0) + 1
+    rec = {**form, "ticker": form["ticker"].upper(), "id": rid, "saved": now or datetime.now().isoformat(timespec="seconds"),
+           "revision": revision}
+    paths.ensure(p.parent)
+    p.write_text(json.dumps(rec, indent=2), encoding="utf-8")
+    return rec
+
+
+def load(rid: str, root: Path | None = None) -> dict:
+    p = path_for(rid, root)
+    if not p.exists():
+        raise ValueError(f"no read {rid}; save it first with `fp read add`")
+    return json.loads(p.read_text(encoding="utf-8"))
+
+
+def all_reads(root: Path | None = None, since: str | None = None) -> list[dict]:
+    root = root or READS
+    out = []
+    for p in sorted(root.glob("*/*.json")) if root.exists() else []:
+        if since and p.parent.name < since:
+            continue
+        out.append(json.loads(p.read_text(encoding="utf-8")))
+    return out
+
+
+SOURCE_PREFIX = "read:"
+
+
+def cited(source: str) -> str | None:
+    """The read id a journal --source cites ("read:YYYY-MM-DD/SYM"), or None."""
+    source = (source or "").strip()
+    return source[len(SOURCE_PREFIX):] if source.startswith(SOURCE_PREFIX) else None
+
+
+def calibration(reads: list[dict], journal: list[dict], verdict=None) -> dict:
+    """Do the reads' scores predict anything? Each read, the gate's verdict on it, and the P/L of trades that cite
+    it, grouped by materiality, by gap_fits_news and by catalyst. verdict(read) -> bool (the gate)."""
+    trades = {}
+    for e in journal:
+        rid = cited(e.get("source", ""))
+        if e.get("action") == "trade" and rid:
+            trades[(e["symbol"], e["time"])] = rid
+    pnl: dict[str, list[float]] = {}
+    for e in journal:
+        if e.get("action") != "exit" or e.get("pnl") is None:
+            continue
+        opened = [(t, rid) for (sym, t), rid in trades.items() if sym == e["symbol"] and t <= e["time"]]
+        if opened:
+            pnl.setdefault(max(opened)[1], []).append(e["pnl"])
+    rows = [{"id": r["id"], "materiality": r["materiality"], "gap_fits_news": r["gap_fits_news"],
+             "catalyst_type": r["catalyst_type"], "passed": bool(verdict(r)) if verdict else None,
+             "pnl": pnl.get(r["id"])} for r in reads]
+
+    def group(key):
+        out = {}
+        for r in rows:
+            g = out.setdefault(str(r[key]), {"reads": 0, "passed": 0, "traded": 0, "wins": 0, "pnl": 0.0})
+            g["reads"] += 1
+            g["passed"] += bool(r["passed"])
+            if r["pnl"]:
+                g["traded"] += 1
+                g["wins"] += sum(r["pnl"]) > 0
+                g["pnl"] = round(g["pnl"] + sum(r["pnl"]), 2)
+        return dict(sorted(out.items()))
+
+    return {"reads": len(rows), "passed": sum(bool(r["passed"]) for r in rows),
+            "traded": sum(1 for r in rows if r["pnl"]),
+            "by_materiality": group("materiality"), "by_gap_fits_news": group("gap_fits_news"),
+            "by_catalyst": group("catalyst_type")}

@@ -1,0 +1,91 @@
+"""Entry rules: does a catalyst read pass a strategy, and where does the opening-range trade go?
+
+`fp gate SYMBOL` runs a saved read (reads.py) through a strategy's rules and prints one line per rule; any FAIL
+means no trade. The rules are written down here before the test and change only at a weekly review, never in the
+middle of a cycle.
+
+Strategies:
+    inplay-long   a stock in play gapping up on real, new, material news the gap doesn't already price in
+
+`orb()` turns the opening range (the first ORB_MINUTES of the session) into the order: a buy stop-limit just above
+the range's high, a stop at its low and a target at TARGET_R times the risk, sized by sizing.shares.
+"""
+
+import math
+
+from . import exits, sizing
+
+ORB_MINUTES = 5
+ENTRY_CUTOFF = "10:30"     # ET: an entry that hasn't triggered by now is cancelled
+TARGET_R = 2.0             # target = entry + TARGET_R x (entry - stop)
+LIMIT_SLACK = 0.1          # the stop-limit's limit sits this share of the range above its trigger
+MIN_CONFIDENCE = 0.5
+MIN_MATERIALITY = 4
+MIN_GAP_PCT = 4.0          # what makes a stock "in play"; the scan uses the same floor
+LONG_CATALYSTS = ("earnings", "guidance", "contract", "fda", "product")
+
+
+def materiality(read: dict) -> int:
+    """The score after the challenge pass, which can only lower it."""
+    verdict = read["challenge"]["verdict"]
+    return read["materiality"] - (1 if verdict == "weakened" else 0)
+
+
+def inplay_long(read: dict) -> list[tuple[str, bool, str]]:
+    cat = read["catalyst_type"]
+    checks = [
+        ("catalyst", cat in LONG_CATALYSTS, f"{cat} (needs one of {', '.join(LONG_CATALYSTS)})"),
+        ("new", read["is_new"] is True, "new information" if read["is_new"] else "a rehash of older news"),
+        ("materiality", materiality(read) >= MIN_MATERIALITY,
+         f"{materiality(read)} after the challenge (min {MIN_MATERIALITY})"),
+        ("gap_fits_news", read["gap_fits_news"] in ("under", "fits"),
+         f"{read['gap_fits_news']} (a gap bigger than the news has little left)"),
+        ("red_flags", not read["red_flags"], ", ".join(read["red_flags"]) or "none"),
+        ("confidence", read["confidence"] >= MIN_CONFIDENCE, f"{read['confidence']} (min {MIN_CONFIDENCE})"),
+        ("challenge", read["challenge"]["verdict"] != "broken", read["challenge"]["verdict"]),
+    ]
+    if cat == "contract":
+        checks.append(("dollar_size", read["dollar_size_stated"] is True,
+                       "a dollar figure is given" if read["dollar_size_stated"] else "no dollar figure"))
+    if cat == "earnings":
+        checks.append(("beat_quality", read["quality"] in ("operational", "mixed"), str(read["quality"])))
+    gap = read.get("gap_pct")
+    checks.append(("gap_up", gap is not None and gap >= MIN_GAP_PCT,
+                   f"{gap:+.1f}% (an in-play long needs a gap up of {MIN_GAP_PCT:g}% or more)" if gap is not None
+                   else "gap_pct missing from the read"))
+    return checks
+
+
+STRATEGIES = {"inplay-long": inplay_long}
+
+
+def evaluate(read: dict, strategy: str = "inplay-long") -> list[dict]:
+    if strategy not in STRATEGIES:
+        raise ValueError(f"unknown strategy {strategy}; one of {', '.join(STRATEGIES)}")
+    return [{"check": n, "ok": ok, "detail": d} for n, ok, d in STRATEGIES[strategy](read)]
+
+
+def passes(read: dict, strategy: str = "inplay-long") -> bool:
+    return all(c["ok"] for c in evaluate(read, strategy))
+
+
+def orb(high: float, low: float, account: float | None = None, pct: float = sizing.SHARE_RISK_PCT,
+        max_cost: float | None = None) -> dict:
+    """The opening-range breakout order for a range from low to high. Prices round to the cent; the stop-limit's
+    limit is the worst fill, so risk and size are counted from it, and it never goes past the price where
+    reward:risk falls below exits.MIN_REWARD_RISK (on a narrow range the slack alone would)."""
+    if not 0 < low < high:
+        raise ValueError(f"the range needs 0 < low < high (got {low} - {high})")
+    rng = high - low
+    trigger = round(high + 0.01, 2)
+    target = round(trigger + TARGET_R * (trigger - low), 2)
+    min_rr = exits.MIN_REWARD_RISK
+    cap = math.floor((target + min_rr * low) / (1 + min_rr) * 100 + 1e-9) / 100
+    limit = min(round(trigger + max(LIMIT_SLACK * rng, 0.01), 2), cap)
+    if limit < trigger:
+        raise ValueError(f"no limit at or above the trigger {trigger} keeps reward:risk at {min_rr}")
+    out = {"entry_stop": trigger, "entry_limit": limit, "stop": round(low, 2), "target": target,
+           "reward_risk_at_limit": round((target - limit) / (limit - low), 2), "cancel_by_et": ENTRY_CUTOFF}
+    if account is not None:
+        out["size"] = sizing.shares(account, limit, low, pct, max_cost=max_cost)
+    return out

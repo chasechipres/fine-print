@@ -3,7 +3,7 @@ import unittest
 from datetime import date
 from pathlib import Path
 
-from rhgex import washlog
+from fineprint import washlog
 
 
 class WashLog(unittest.TestCase):

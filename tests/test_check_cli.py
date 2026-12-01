@@ -5,12 +5,12 @@ from contextlib import redirect_stdout
 from types import SimpleNamespace
 from unittest import mock
 
-from rhgex import cmd_check, exits, guardrails, hook
+from fineprint import cmd_check, exits, guardrails, hook
 from tests import template_guardrails
 
 
 class CheckRunsTheHook(unittest.TestCase):
-    """`rhgex check` must give the same answer as the PreToolUse hook, including the exit-plan check."""
+    """`fp check` must give the same answer as the PreToolUse hook, including the exit-plan check."""
 
     def run_check(self, has_plan):
         order = {"account_number": "X", "symbol": "NKE", "side": "buy", "type": "limit", "quantity": "1",

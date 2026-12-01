@@ -1,7 +1,7 @@
 import unittest
 from datetime import date
 
-from rhgex import guardrails, hook
+from fineprint import guardrails, hook
 
 TODAY = date(2026, 10, 7)
 CFG = {

@@ -1,6 +1,6 @@
 import unittest
 
-from rhgex import dailyloss
+from fineprint import dailyloss
 
 T = "2026-10-14"
 

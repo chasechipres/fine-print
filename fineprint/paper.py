@@ -1,8 +1,9 @@
 """Paper trading: a simulated account that takes the orders the playbook would send to Robinhood.
 
-While private/state/paper.json is active, the hook refuses every real place_equity_order / place_option_order,
-and orders go through `rhgex paper order` instead. Robinhood is still the data source: quotes come from
-get_equity_quotes / get_option_quotes and are passed in as `--quote KEY=BID,ASK`.
+While private/state/paper_account.json is active, the hook refuses every real place_equity_order /
+place_option_order, and orders go through `fp paper order` instead. The file syncs through the private repo
+(`fp init --fresh --cash N` starts it once, when a machine moves to fine-print). Robinhood is still the data
+source: quotes come from get_equity_quotes / get_option_quotes and are passed in as `--quote KEY=BID,ASK`.
 
 The same guardrails apply as to a real order (blocked symbols, size and daily caps against the paper account's
 value, an exit plan before an entry, the daily loss stop and the drawdown pause).
@@ -13,14 +14,19 @@ Fills, kept on the conservative side:
   the bid is at or above it); until then it rests.
 - limit, options: a buy fills at min(limit, ask) once the limit is at or above the mid (liquid strikes fill at
   the mid); a sell at max(limit, bid) once the limit is at or below the mid.
-- stop_market sell: triggers when the bid is at or below the stop, or a 15-minute bar's low since the last
+- stop_market sell: triggers when the bid is at or below the stop, or a 1-minute bar's low since the last
   check touched it. It fills at the stop if price has come back above it, else at the bid (a gap fills worse).
 - stop_limit sell: triggers the same way, then rests as a limit sell at its limit (it can get stuck, as on
   Robinhood).
+- stop_limit buy (an opening-range breakout entry): triggers when the ask is at or above the stop, or a 1-minute
+  bar's high since the last check touched it, then fills at the ask but never below the stop (a breakout that
+  came back fills at its trigger) and never above the limit; past the limit it rests, as on Robinhood. Buy stops
+  are stop_limit only: the hook needs a limit price to bound an opening order's cost.
 A sell reserves the quantity, as Robinhood does: the resting stop must be cancelled before selling.
 Positions are keyed by the stock symbol, or by the contract ("NVDA 2026-11-20 200C") for an option.
 """
 
+import functools
 import json
 import re
 from datetime import date, datetime
@@ -28,7 +34,7 @@ from pathlib import Path
 
 from . import dailyloss, exits, guardrails, paths
 
-PAPER = paths.STATE / "paper.json"
+PAPER = paths.STATE / "paper_account.json"
 CONTRACT_RE = re.compile(r"^([A-Z.]+) (\d{4}-\d{2}-\d{2}) (\d+(?:\.\d+)?)([CP])$")
 TYPES = ("market", "limit", "stop_market", "stop_limit")
 
@@ -41,7 +47,8 @@ def active(path: Path | None = None) -> bool:
 def load(path: Path | None = None) -> dict:
     path = path or PAPER
     if not path.exists():
-        raise ValueError("paper trading isn't started; run `rhgex paper start --cash 1500`")
+        raise ValueError("paper trading isn't started here: `fp sync --pull` if another machine started it, else "
+                         "`fp paper start --cash 1500` (or `fp init --fresh --cash 1500` when moving from rh-gex-trader)")
     return json.loads(path.read_text())
 
 
@@ -135,18 +142,25 @@ def _reserved(state: dict, key: str) -> float:
     return sum(o["qty"] for o in state["orders"] if o["key"] == key and o["side"] == "sell" and o["state"] == "open")
 
 
-def _fill_price(o: dict, bid: float, ask: float, low: float | None = None) -> float | None:
-    """The price this open order fills at against the quote (and the low since the last check), or None."""
+def _fill_price(o: dict, bid: float, ask: float, low: float | None = None,
+                high: float | None = None) -> float | None:
+    """The price this open order fills at against the quote (and the low or high since the last check), or None."""
     option = parse_key(o["key"])["asset"] == "option"
     mid = (bid + ask) / 2
     typ = o["type"]
+    buy = o["side"] == "buy"
     if typ in ("stop_market", "stop_limit") and not o.get("triggered"):
-        if bid <= o["stop"] or (low is not None and low <= o["stop"]):
+        if buy and (ask >= o["stop"] or (high is not None and high >= o["stop"])):
+            o["triggered"] = _now()
+        elif not buy and (bid <= o["stop"] or (low is not None and low <= o["stop"])):
             o["triggered"] = _now()
         else:
             return None
         if typ == "stop_market":
             return o["stop"] if bid > o["stop"] else bid
+    if typ == "stop_limit" and buy and not option:
+        px = max(ask, o["stop"])
+        return px if px <= o["limit"] else None
     if typ == "market":
         return ask if o["side"] == "buy" else bid
     lim = o["limit"]
@@ -207,8 +221,12 @@ def order(key: str, side: str, qty: float, typ: str, limit: float | None = None,
         raise ValueError("quantity must be positive (whole contracts for options)")
     if typ in ("limit", "stop_limit") and limit is None:
         raise ValueError(f"a {typ} order needs --limit")
-    if typ.startswith("stop") and (stop is None or side != "sell"):
-        raise ValueError("stop orders are sells and need --stop")
+    if typ.startswith("stop") and stop is None:
+        raise ValueError(f"a {typ} order needs --stop")
+    if side == "buy" and (typ == "stop_market" or (typ == "stop_limit" and k["asset"] != "stock")):
+        raise ValueError("buy stops are stop_limit orders on shares (the hook needs a limit to bound the cost)")
+    if side == "buy" and typ == "stop_limit" and limit < stop:
+        raise ValueError(f"a buy stop's limit {limit} must be at or above its stop {stop}")
     if side == "sell":
         held = state["positions"].get(k["key"], {}).get("qty", 0)
         free = held - _reserved(state, k["key"])
@@ -223,7 +241,7 @@ def order(key: str, side: str, qty: float, typ: str, limit: float | None = None,
                                   account_value=value(state))
     if ok and side == "buy":
         if not has_plan(k["symbol"]):
-            ok, reason = False, (f"no exit plan for {k['symbol']}; record one first with `rhgex plan add`")
+            ok, reason = False, (f"no exit plan for {k['symbol']}; record one first with `fp plan add`")
         else:
             _mark(state, quotes)
             _record_value(state, now)
@@ -269,29 +287,39 @@ def cancel(target: str, path: Path | None = None, now: str | None = None) -> dic
     return {"cancelled": [o["id"] for o in hit]}
 
 
-def check(quotes: dict, path: Path | None = None, lows=None, now: str | None = None) -> dict:
-    """Run open orders against the quotes (and, for stops, each stock's 15-minute lows since the last check)."""
+def check(quotes: dict, path: Path | None = None, lows=None, highs=None, now: str | None = None) -> dict:
+    """Run open orders against the quotes (and, for stops, each stock's 1-minute lows or highs since the last
+    check: lows for sell stops, highs for buy stops)."""
     path = path or PAPER
     state, now = load(path), now or _now()
     since = state.get("checked") or state["started"]
-    fills, stuck = [], []
+    fills, stuck, entries = [], [], []
     for o in [o for o in state["orders"] if o["state"] == "open"]:
         if o["key"] not in quotes:
             continue
-        low = None
-        if lows and o["type"].startswith("stop") and parse_key(o["key"])["asset"] == "stock":
-            low = lows(o["key"], max(since, o["placed"]))
-        px = _fill_price(o, *quotes[o["key"]], low=low)
+        low = high = None
+        if o["type"].startswith("stop") and parse_key(o["key"])["asset"] == "stock":
+            # A stop placed (or raised) mid-minute must not see that minute's earlier prices: start at the next
+            # whole minute. A touch in the rest of that minute is caught only if it still shows in the quote.
+            t0 = max(since, o["placed"])
+            t0 = _next_minute(t0) if t0 == o["placed"] else t0
+            if o["side"] == "sell" and lows:
+                low = lows(o["key"], t0)
+            elif o["side"] == "buy" and highs:
+                high = highs(o["key"], t0)
+        px = _fill_price(o, *quotes[o["key"]], low=low, high=high)
         if px is not None:
             fills.append(_apply_fill(state, o, px, now))
         elif o.get("triggered"):
-            stuck.append(o["id"])
+            # a protective stop that triggered without filling, or a breakout entry that ran past its limit
+            (entries if o["side"] == "buy" else stuck).append(o["id"])
     _mark(state, quotes)
     _record_value(state, now)
     state["checked"] = now
     save(state, path)
     missing = sorted({o["key"] for o in state["orders"] if o["state"] == "open"} - set(quotes))
-    return {"fills": fills, "stuck_stops": stuck, "no_quote": missing, **summary(state)}
+    return {"fills": fills, "stuck_stops": stuck, "entries_past_limit": entries, "no_quote": missing,
+            **summary(state)}
 
 
 def summary(state: dict) -> dict:
@@ -316,10 +344,40 @@ def status(quotes: dict | None = None, path: Path | None = None, now: str | None
     return summary(state)
 
 
-def yahoo_lows(symbol: str, since: str) -> float | None:
-    """The lowest 15-minute low from `since` (local ISO time) to now, from Yahoo; None if unavailable."""
-    from .monitor import yahoo_bars
+def _next_minute(iso: str) -> str:
+    """The ISO time rounded up to the whole minute (unchanged when it's already on one)."""
+    from datetime import timedelta
 
-    t0 = datetime.fromisoformat(since).astimezone()
-    lows = [b["low"] for b in yahoo_bars(symbol) if b["start"] >= t0.replace(second=0)]
+    t = datetime.fromisoformat(iso)
+    if t.second or t.microsecond:
+        t = t.replace(second=0, microsecond=0) + timedelta(minutes=1)
+    return t.isoformat(timespec="seconds")
+
+
+@functools.lru_cache(maxsize=None)
+def _yahoo_minute_bars(symbol: str) -> tuple:
+    """One download per symbol per command: a check with an entry and a stop on the same stock reads it once."""
+    from .market import bars
+
+    return tuple(bars(symbol, "1m"))
+
+
+def _bars_since(symbol: str, since: str, bars=None) -> list[dict]:
+    """Yahoo's 1-minute bars from the minute of `since` (local ISO time) on. Minute bars keep the look-back tight
+    both ways: a touch right after an order was placed counts, and a low from before a stop was placed or raised
+    (at most the same minute) can't trigger it."""
+    t0 = datetime.fromisoformat(since).astimezone().replace(second=0, microsecond=0)
+    got = bars(symbol) if bars else _yahoo_minute_bars(symbol)
+    return [b for b in got if b["start"] >= t0]
+
+
+def yahoo_lows(symbol: str, since: str) -> float | None:
+    """The lowest 1-minute low from `since` (local ISO time) to now, from Yahoo; None if unavailable."""
+    lows = [b["low"] for b in _bars_since(symbol, since)]
     return min(lows) if lows else None
+
+
+def yahoo_highs(symbol: str, since: str) -> float | None:
+    """The highest 1-minute high from `since` (local ISO time) to now, from Yahoo; None if unavailable."""
+    highs = [b["high"] for b in _bars_since(symbol, since)]
+    return max(highs) if highs else None

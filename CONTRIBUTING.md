@@ -6,13 +6,13 @@ guardrails needs a test. Changes made with Claude follow the same rules (CLAUDE.
 ## Get set up
 
 Follow [Setup](docs/setup.md#install), then type `/setup` in `claude`. You need your own private folder
-(`rhgex init`) only to run cycles; the tests don't use it.
+(`fp init`) only to run cycles; the tests don't use it.
 
 ## What goes where
 
 | Change | Where | Branch prefix |
 |---|---|---|
-| Code, the hook, tools | `rhgex/`, with tests in `tests/` | `feat/…` or `fix/…` |
+| Code, the hook, tools | `fineprint/`, with tests in `tests/` | `feat/…` or `fix/…` |
 | How Claude trades (the playbook) | `CLAUDE.md`, `.claude/` | `rules/…` |
 | Docs | `README.md`, `docs/`, this file | `docs/…` |
 | Defaults for new users | `templates/private/` | `feat/…` |
@@ -24,38 +24,35 @@ credentials. The pre-commit hook scans for secrets; don't skip it with `--no-ver
 ## Repo layout
 
 ```
-rh-gex-trader/              shared (this repo)
+fine-print/                 shared (this repo)
 ├── CLAUDE.md               the playbook Claude follows; imports private/CLAUDE.md
 ├── CONTRIBUTING.md         how to change this repo
 ├── .mcp.json               Robinhood MCP server (URL only, no credentials)
 ├── .claude/                guardrail hooks, permission lists, the /setup and /trading-day skills
-├── .githooks/             pre-commit: secret scan (both repos) + tests; commit-msg: no Claude attribution
+├── .githooks/              pre-commit: secret scan (both repos) + tests; commit-msg: no Claude attribution
 ├── docs/                   strategy, setup, running it, guardrails and exits, the 24/7 cloud server
-├── rhgex/
-│   ├── __init__.py         the command line
+├── fineprint/
+│   ├── __init__.py         the command line (`fp`)
 │   ├── paths.py            where everything lives
 │   ├── init.py             set up and sync private/
 │   ├── hook.py             pre/post hooks on every Robinhood call
 │   ├── guardrails.py       order checks
 │   ├── exits.py            exit plans and the exit check
-│   ├── watches.py          watch triggers, checked every exit check
 │   ├── monitor.py          the watcher: wakes the session when a level is crossed
 │   ├── paper.py            paper trading: a simulated account that takes the orders instead of Robinhood
 │   ├── dailyloss.py        daily loss stop and drawdown pause
+│   ├── news.py             SEC filings (EDGAR) and news headlines (Alpaca) for the reads
+│   ├── reads.py            the catalyst read: the form Claude fills, stored and calibrated
+│   ├── gate.py             a strategy's entry rules, and the opening-range order
 │   ├── sizing.py           position size for a fixed % risk
-│   ├── leveraged.py        single-stock leveraged funds and their stocks
 │   ├── preflight.py        pre-trade checklist
+│   ├── leveraged.py        single-stock leveraged funds, so a fund on a blocked stock is blocked too
 │   ├── lock.py             one machine at a time
 │   ├── record.py           track record
-│   ├── calls.py            the source's calls, scored
-│   ├── replay.py           his dip calls replayed on 15-minute bars
 │   ├── washlog.py          wash-sale log (logging only)
-│   ├── market.py           technicals + fundamentals (Yahoo Finance)
-│   ├── indicators.py       EMA, RSI, ATR
-│   ├── gex.py              gamma profile (Cboe delayed chains)
-│   └── fit.py              option structures that fit the risk budget
-├── templates/private/      what `rhgex init` copies into private/
-├── scripts/                owner tools
+│   ├── market.py           technicals, fundamentals and 15-minute bars (Yahoo Finance)
+│   └── indicators.py       EMA, RSI, ATR
+├── templates/private/      what `fp init` copies into private/
 ├── tests/                  unit tests, plus doc facts vs the code
 └── private/                YOUR private repo, ignored here
 ```
@@ -63,9 +60,9 @@ rh-gex-trader/              shared (this repo)
 ## Make the change
 
 1. **Fork first** unless you've been added as a collaborator: only collaborators can push branches here.
-   `gh repo fork chasechipres/rh-gex-trader --clone` makes your fork and clones it (or run `gh repo fork` in an
+   `gh repo fork chasechipres/fine-print --clone` makes your fork and clones it (or run `gh repo fork` in an
    existing clone; it adds your fork as `origin` and this repo as `upstream`). Keep `main` in sync with
-   `gh repo sync <you>/rh-gex-trader` or `git pull upstream main`.
+   `gh repo sync <you>/fine-print` or `git pull upstream main`.
 2. Branch off an up-to-date `main` (`git switch main && git pull --ff-only && git switch -c fix/…`). One topic
    per branch, pushed to your fork (collaborators can push to this repo). `main` is protected: no direct or
    force pushes, even for the owner.
@@ -75,9 +72,9 @@ rh-gex-trader/              shared (this repo)
    tests when code, templates, the docs (`README.md`, `docs/`, this file), `CLAUDE.md` or
    `.claude/settings.json` is staged, and `tests/test_readme.py` checks facts in the docs against the code, so a
    change that leaves them stale is refused. Fix the docs in the same commit.
-   - **Hook or guardrails changes** (`rhgex/hook.py`, `guardrails.py`, `dailyloss.py`, `exits.py`, `paths.py`)
+   - **Hook or guardrails changes** (`fineprint/hook.py`, `guardrails.py`, `dailyloss.py`, `exits.py`, `paths.py`)
      need a test that covers them. Changes should fail closed: what the hook can't verify, it refuses.
-   - **New limits** go in `templates/private/guardrails.toml` with a comment and a cautious value; `rhgex init`
+   - **New limits** go in `templates/private/guardrails.toml` with a comment and a cautious value; `fp init`
      tells existing users to copy them in.
 
 ## Open the pull request

@@ -107,3 +107,17 @@ def fundamentals(symbol: str) -> dict:
     except Exception:
         pass
     return out
+
+
+def bars(symbol: str, interval: str) -> list[dict]:
+    """The last five days' intraday bars at `interval` ("1m", "5m", ...) from Yahoo (start in ET, high, low,
+    close, volume), or [] on failure."""
+    from zoneinfo import ZoneInfo
+
+    try:
+        h = yf.Ticker(yahoo_symbol(symbol)).history(period="5d", interval=interval)
+    except Exception:
+        return []
+    et = ZoneInfo("America/New_York")
+    return [{"start": t.to_pydatetime().astimezone(et), "high": float(r.High), "low": float(r.Low),
+             "close": float(r.Close), "volume": float(r.Volume)} for t, r in h.iterrows()]

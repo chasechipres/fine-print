@@ -3,7 +3,7 @@ import unittest
 from datetime import date
 from pathlib import Path
 
-from rhgex import exits
+from fineprint import exits
 
 TODAY = date(2026, 10, 8)
 
@@ -39,12 +39,6 @@ class Plans(unittest.TestCase):
             exits.add("NKE", "option", "bearish", 35.8, 32.5, "", "2026-10-30", path=self.path, price=34)
         plan = exits.add("ARM", "stock", "bullish", 291, 325, "", path=self.path, price=304.6)
         self.assertEqual(plan["reward_risk"], 1.5)
-
-    def test_entry_cap(self):
-        self.assertEqual(exits.entry_cap("bullish", 291, 325), 304.6)  # (325 + 1.5 * 291) / 2.5
-        self.assertEqual(exits.reward_risk("bullish", 304.6, 291, 325), 1.5)
-        self.assertEqual(exits.entry_cap("bearish", 35.8, 32.5), 34.48)  # lowest put/inverse entry
-        self.assertEqual(exits.reward_risk("bearish", 34.48, 35.8, 32.5), 1.5)
 
     def test_existing_skips_reward_risk(self):
         plan = exits.add("ARM", "stock", "bullish", 291, 325, "held", path=self.path, price=320, existing=True)
@@ -133,13 +127,13 @@ class HookRequiresPlan(unittest.TestCase):
         patcher = mock.patch.object(exits, "PLANS", self.path)
         patcher.start()
         self.addCleanup(patcher.stop)
-        from rhgex import hook
+        from fineprint import hook
         self.has_entry_plan = exits.has_entry_plan
         mock.patch.object(exits, "has_entry_plan", lambda s, path=None: self.has_entry_plan(s, self.path)).start()
         self.value = 115.22
         mock.patch.object(hook, "account_value", lambda acct: self.value).start()
         mock.patch.object(hook, "ledger_today", lambda: []).start()  # isolate from today's real orders
-        from rhgex import guardrails
+        from fineprint import guardrails
         from tests import template_guardrails
         mock.patch.object(guardrails, "load", template_guardrails).start()
         self.addCleanup(mock.patch.stopall)
@@ -147,7 +141,7 @@ class HookRequiresPlan(unittest.TestCase):
     def decide(self, side):
         import io, json
         from contextlib import redirect_stdout
-        from rhgex import hook
+        from fineprint import hook
         event = {"tool_name": "mcp__robinhood-trading__place_equity_order",
                  "tool_input": {"account_number": "X", "symbol": "NKE", "side": side, "type": "limit",
                                 "quantity": "1", "limit_price": "34"}}

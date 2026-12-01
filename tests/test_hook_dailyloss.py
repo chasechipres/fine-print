@@ -5,7 +5,7 @@ from contextlib import redirect_stdout
 from datetime import date
 from unittest import mock
 
-from rhgex import guardrails, hook
+from fineprint import guardrails, hook
 from tests import template_guardrails
 
 

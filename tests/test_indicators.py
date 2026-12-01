@@ -1,6 +1,6 @@
 import unittest
 
-from rhgex.indicators import atr, ema, rsi
+from fineprint.indicators import atr, ema, rsi
 
 
 class Indicators(unittest.TestCase):

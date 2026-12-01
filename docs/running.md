@@ -1,128 +1,135 @@
 # Running it
 
-The commands, a normal day, more than one machine, your track record, and fixes for common problems.
+The commands, a normal day, paper and live, more than one machine, your track record, and fixes for common
+problems.
 
-- [Commands](#commands) · [A cycle](#a-cycle) · [Using more than one machine](#using-more-than-one-machine)
-- [Track your performance](#track-your-performance) · [Troubleshooting](#troubleshooting)
+- [Commands](#commands) · [A day](#a-day) · [Paper and live](#paper-and-live)
+  · [Using more than one machine](#using-more-than-one-machine) · [Track your performance](#track-your-performance)
+  · [Troubleshooting](#troubleshooting)
 
 ## Commands
 
 | You type | What happens |
 |---|---|
 | `/setup` | Sets up this machine, or checks an existing setup |
-| `/trading-day` | Starts the day: same as the line below |
-| `run a trading cycle per CLAUDE.md` | Full cycle: exits, new posts, research, trades; schedules the rest of the day |
+| `/trading-day` | Starts the day: runs whichever cycle is due and schedules the rest |
+| `run the pre-market cycle per CLAUDE.md` | Scan, read, gate, shortlist (9:00 ET) |
+| `run the open cycle per CLAUDE.md` | Opening ranges, breakout orders (9:36 ET) |
 | `run an exit check per CLAUDE.md` | Exits only: quick and cheap |
-| `/loop run an exit check per CLAUDE.md` | Self-paced exit checks: the watcher (`rhgex monitor`) wakes it when a level is crossed, plus a heartbeat of 15 min (options, spreads, no resting stop), 30 min (shares with stops) or 60 min (only watches, or nothing; 30 min before 15:30 ET so it reads his new posts) |
+| `/loop run an exit check per CLAUDE.md` | Self-paced exit checks: the watcher (`fp monitor`) wakes it when a level is crossed or an entry triggers, plus a heartbeat of 10 min (an entry resting, or no stop yet), 15 min (positions with stops) or 60 min (nothing open) |
+| `run the after-close cycle per CLAUDE.md` | Journal, track record, calibration (16:10 ET) |
 
-**A day:** type `/trading-day` around 10:15am ET. It schedules cycles at about 12:30 and 3:00pm ET (when the
-source posts most) plus the exit loop, which stops after the close and schedules tomorrow's 9:35am cycle. Leave
-the session open and the computer awake; it keeps going day to day. Orders go in only 9:35am–3:50pm ET.
-`/model sonnet` stretches a Pro plan. To run it around the clock without leaving your own computer on, see
-[Run it 24/7 on a free cloud server](cloud.md).
+**A day:** type `/trading-day` before 9:00am ET. It schedules the open and after-close cycles and the exit loop,
+which stops after the close and schedules tomorrow's cycles. Leave the session open and the computer awake; it
+keeps going day to day. Entries happen only between 9:36 and 10:30 ET. `/model sonnet` stretches a Pro plan. To
+run it around the clock without leaving your own computer on, see [Run it 24/7 on a free cloud server](cloud.md).
 
 The tools work on their own too:
 
 ```sh
-uv run python -m rhgex research NVDA --gex       # technicals + fundamentals + gamma
-uv run python -m rhgex gex SPX                   # regime, zero-gamma flip, call/put walls
-uv run python -m rhgex blocks                    # blocked symbols, limits, today's orders
-uv run python -m rhgex exits                     # open plans vs current prices
-uv run python -m rhgex monitor --minutes 30      # the watcher: exits with a JSON line on a level cross
-uv run python -m rhgex replay --account 1000     # his dip calls on 15-minute bars: dip-buy vs reclaim
-uv run python -m rhgex size --account 1000 --option-cost 45   # contracts for 5% risk
-uv run python -m rhgex fit XYZ --direction bullish --target 110 --budget 50   # calls/verticals that fit
-uv run python -m rhgex preflight XYZ --direction bullish --price 100 --stop 95 --target 110 \
-  --expiration 2026-11-20 --leg 4.00,4.20,2500 --source <post link>   # entry checklist
+uv run fp news ORCL --hours 36                  # today's filings and headlines
+uv run fp read list                             # today's reads
+uv run fp gate ORCL                             # does today's read pass?
+uv run fp orb ORCL --high 50 --low 49 --account 1500   # the breakout order and its size
+uv run fp calibrate                             # reads and their trades' P/L by score
+uv run fp blocks                                # blocked symbols, limits, today's orders
+uv run fp exits                                 # open plans vs current prices
+uv run fp monitor --minutes 15                  # the watcher: exits with a JSON line on a level cross
+uv run fp paper status                          # the paper account
 ```
 
-## A cycle
+## A day
 
 ```mermaid
 flowchart TD
-    A["1. Exit check<br/>stops · targets · expiring options"] --> L{"Session lock free?"}
-    L -->|no| X["Exits only"]
-    L -->|yes| B["2. Read new posts"]
-    B --> D{"Down 20%+ today?"}
-    D -->|yes| Z
-    D -->|no| E["3. Research each idea<br/>technicals · fundamentals · GEX"]
-    E --> F{"Thesis + technicals + GEX agree?<br/>R:R ≥ 1.5"}
-    F -->|no| K["Journal: skip / watch"]
-    F -->|yes| G["plan add → entry → GTC stop"]
-    G --> K
-    K --> Z["rhgex sync, schedule next cycles"]
-    X --> Z
+    A["9:00 pre-market<br/>exit check · lock · scan"] --> R["read each gapper<br/>fp news → fp read add"]
+    R --> G{"fp gate passes?"}
+    G -->|no| K["journal: skip"]
+    G -->|yes| S["shortlist (≤ 3)"]
+    S --> O["9:36 open<br/>first 5 minutes' range → fp orb"]
+    O --> P{"fp preflight passes?"}
+    P -->|no| K
+    P -->|yes| E["plan add → buy stop-limit<br/>→ GTC stop once filled"]
+    E --> X["exit loop<br/>cancel unfilled at 10:30 · 2R target · flat by 15:50"]
+    X --> C["16:10 after-close<br/>record · calibrate · fp sync"]
+    K --> C
 ```
 
 The full rules are in [CLAUDE.md](../CLAUDE.md).
 
+## Paper and live
+
+`fp paper start --cash 1500` starts a paper account in `private/state/paper_account.json`. While it's active the
+hook refuses every real order, and Claude places them with `fp paper order` instead: same plans, same guardrails,
+same daily loss stop, with live Robinhood quotes for fills. Paper fills are conservative: buys at the ask, sells at the
+bid, a breakout that came back fills at its trigger, a stop gapped through fills at the bid. The paper account
+syncs through your private repo, so every machine sees the same one: `fp paper` pulls before changing it, and
+refuses while another machine holds the session lock, so two copies never conflict. Ending paper trading is your call: tell
+Claude, or set `"active": false` in `private/state/paper_account.json` yourself.
+
 ## Using more than one machine
 
-Any mix of Windows and Mac works. Code and rules come from this repo (`git pull`); your data from your private
-repo (`rhgex sync`). Needs the GitHub-synced private folder (`rhgex init --github`) on your first machine.
+Any mix of Windows, Mac and Linux works. Code and rules come from this repo (`git pull`); your data from your
+private repo (`fp sync`). Needs the GitHub-synced private folder (`fp init --github`) on your first machine.
 
 **Add a machine** (after installing the tools from [Setup](setup.md#install)):
 
 ```sh
 gh auth login --web --git-protocol https && gh auth setup-git
-gh repo clone chasechipres/rh-gex-trader && cd rh-gex-trader
+gh repo clone chasechipres/fine-print && cd fine-print
 claude                                     # then /setup: it finds your private repo and clones it
 ```
 
 **Start every session with this** (from the repo folder; Windows needs PowerShell 7, `pwsh`, for `&&`):
 
 ```sh
-git switch main && git pull --ff-only && uv sync && uv run python -m rhgex sync --pull && claude
+git switch main && git pull --ff-only && uv sync && uv run fp sync --pull && claude
 ```
 
-It gets the latest code, rules, dependencies and your plans/ledger/lock before Claude loads, and doesn't start
-Claude if any step fails. Save it as a shell alias or your terminal's startup command for the repo folder.
+It gets the latest code, rules, dependencies and your plans, ledger, paper account and lock before Claude loads,
+and doesn't start Claude if any step fails. Save it as a shell alias or your terminal's startup command.
 
 **Hand off mid-day** (on the machine that ran the day; the evening's last exit check does this for you):
 
 ```sh
-uv run python -m rhgex lock release && uv run python -m rhgex sync -m "handoff"
+uv run fp lock release && uv run fp sync -m "handoff"
 ```
 
-What's effective about it:
-
-- **One machine trades at a time.** Each cycle takes `private/state/session.lock` and syncs it; another machine
-  places no new entries while it's under 3 hours old. Exits are never blocked. Close the old session so both
-  don't run exit checks.
+- **One machine trades at a time.** The pre-market cycle takes `private/state/session.lock` and syncs it, and
+  that machine's exit checks keep it fresh (`fp lock refresh`); another machine places no new entries, and
+  doesn't touch the paper account, while it's under 3 hours old. Exits are never blocked. Close the old session
+  so both don't run exit checks.
 - **Shared caps.** The order ledger syncs, so daily limits count orders from every machine (rows hold only time,
   symbol, side, cost and order id).
-- **Shared plans, watches and calls.** Exit plans, open watches (`state/watches.json`) and the source's scored calls
-  (`logs/calls.json`) sync too, so the next machine tests the same triggers. A private folder made before
-  watches and calls synced gets them added to its `.gitignore` allow-list by its next `rhgex sync`.
+- **Shared plans, reads and paper account.** Exit plans, today's reads and `state/paper_account.json` sync too.
+  A private folder made before the paper account synced gets it added to its `.gitignore` allow-list by its next
+  `fp sync`.
 - **Local on purpose:** `private/state/account.json` (account values), so each machine keeps its own drawdown peak.
 - **Time zones:** cron uses each machine's clock. If they differ, say so in `private/CLAUDE.md`.
 
 ## Track your performance
 
-[**Find your private repo**](https://github.com/search?q=rh-gex-trader-private+in%3Aname+user%3A%40me&type=repositories)
-(searches your own repos while you're logged in; `rhgex init --check` prints the URL if you renamed it).
-
 | Where | What |
 |---|---|
-| `private/README.md` | **Track record:** account value, win rate, realized P/L, each closed trade, results by Claude's confidence at entry |
-| `private/logs/journal.jsonl` | every decision (trade, skip, watch, exit) with its thesis, confidence and source post |
-| `private/notes/reviews/` | weekly review: P/L by setup, which rules fired, rule changes Claude proposes |
-| `private/notes/insights.md` | the source's calls versus what happened |
+| `private/README.md` | **Track record:** account (or paper) value, win rate, realized P/L, each closed trade, results by confidence and type |
+| `private/logs/journal.jsonl` | every decision (trade, skip, exit) with its thesis, confidence and the read it cites |
+| `private/reads/` | every read: what Claude found, the quotes, the scores |
+| `private/notes/reviews/` | weekly review: P/L, calibration, what the gate missed, rule changes Claude proposes |
 
 Only exits logged with a P/L count, so skipped ideas and open positions can't inflate the record. Refresh it any
-time with `uv run python -m rhgex record --readme --account-value 1000`, or ask Claude "how am I doing this week?"
+time with `uv run fp record --readme --account-value 1000`, or ask Claude "how am I doing this week?"
 
 ## Troubleshooting
 
 | Symptom | Fix |
 |---|---|
-| Every order is denied: "private/guardrails.toml is missing" | Set up your private folder: `/setup` (or `uv run python -m rhgex init`). |
-| `rhgex sync` says "pull failed" | Two machines changed the same private file. Resolve it in `private/` by hand (ask Claude to explain the conflict, not to merge `state/`). |
+| Every order is denied: "private/guardrails.toml is missing" | Set up your private folder: `/setup` (or `uv run fp init`). |
+| Every order is denied: "paper trading is on" | Working as intended while you paper trade; place orders with `fp paper order`. |
+| `fp sync` says "pull failed" | Two machines changed the same private file. Resolve it in `private/` by hand (ask Claude to explain the conflict, not to merge `state/`). |
 | Every Robinhood call says "guardrail hook failed to run" | The venv is missing: run `uv sync` in the repo folder. |
-| Notification: X is logged out, or Chrome is unreachable | Log back in to X in that machine's Chrome (or reopen Chrome). Until then cycles read no new posts and trade nothing new from them; exits and watches keep running. |
+| `fp news` reports `filings_error` or `news_error` | A key is missing or wrong; the error names which ([News and filings](setup.md#news-and-filings)). |
 | `uv: command not found` (Windows) | Restart the terminal after installing, then restart `claude`. |
 | Claude says the rules changed and asks for a restart | Exit `claude`, run the session-start command, start it again. Open positions stay protected meanwhile. |
 | `robinhood-trading` isn't in `/mcp` | Start `claude` from inside the repo folder; the server is defined in `.mcp.json`. |
 | `/mcp` shows "Needs authentication" | `/mcp` → robinhood-trading → Authenticate. |
-| Claude can't read subscriber posts | Log in to X in the Chrome profile the extension uses. |
 | An order is denied | Read the reason: it names the limit. Change `private/guardrails.toml` yourself if the limit is wrong. |

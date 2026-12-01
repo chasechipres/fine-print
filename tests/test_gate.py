@@ -1,0 +1,70 @@
+import unittest
+
+from fineprint import exits, gate
+from tests.test_reads import form
+
+
+def failed(read):
+    return {c["check"] for c in gate.evaluate(read) if not c["ok"]}
+
+
+class InplayLong(unittest.TestCase):
+    def test_a_good_read_passes(self):
+        self.assertEqual(failed(form()), set())
+        self.assertTrue(gate.passes(form()))
+
+    def test_each_rule(self):
+        self.assertEqual(failed(form(catalyst_type="analyst")), {"catalyst"})
+        self.assertEqual(failed(form(is_new=False)), {"new"})
+        self.assertEqual(failed(form(materiality=3)), {"materiality"})
+        self.assertEqual(failed(form(gap_fits_news="over")), {"gap_fits_news"})
+        self.assertEqual(failed(form(red_flags=["dilution"])), {"red_flags"})
+        self.assertEqual(failed(form(confidence=0.4)), {"confidence"})
+        self.assertEqual(failed(form(gap_pct=-3.0)), {"gap_up"})
+        self.assertEqual(failed(form(gap_pct=None)), {"gap_up"})  # a read without the gap can't pass a long
+        self.assertEqual(failed(form(gap_pct=gate.MIN_GAP_PCT - 0.5)), {"gap_up"})  # up, but not in play
+        self.assertEqual(failed(form(gap_pct=gate.MIN_GAP_PCT)), set())
+
+    def test_challenge_only_lowers(self):
+        weakened = {"verdict": "weakened", "notes": "the contract is a renewal"}
+        self.assertEqual(failed(form(challenge=weakened)), {"materiality"})  # 4 - 1
+        self.assertEqual(failed(form(materiality=5, challenge=weakened)), set())
+        self.assertEqual(failed(form(materiality=5, challenge={"verdict": "broken", "notes": "x"})), {"challenge"})
+
+    def test_contracts_need_a_dollar_figure_and_earnings_a_real_beat(self):
+        self.assertEqual(failed(form(catalyst_type="contract", dollar_size_stated=False)), {"dollar_size"})
+        self.assertEqual(failed(form(catalyst_type="contract", dollar_size_stated=True)), set())
+        self.assertEqual(failed(form(catalyst_type="earnings", quality="one_time")), {"beat_quality"})
+
+    def test_unknown_strategy(self):
+        with self.assertRaises(ValueError):
+            gate.evaluate(form(), "wheel")
+
+
+class Orb(unittest.TestCase):
+    def test_order_from_the_range(self):
+        o = gate.orb(50.00, 49.00)
+        self.assertEqual((o["entry_stop"], o["entry_limit"], o["stop"], o["target"]), (50.01, 50.11, 49.0, 52.03))
+        self.assertGreaterEqual(o["reward_risk_at_limit"], exits.MIN_REWARD_RISK)
+        # the plan is added from the trigger, so it clears the reward:risk floor there too
+        self.assertGreaterEqual(exits.reward_risk("bullish", o["entry_stop"], o["stop"], o["target"]),
+                                exits.MIN_REWARD_RISK)
+
+    def test_narrow_range_caps_the_limit_at_the_reward_risk_floor(self):
+        o = gate.orb(10.02, 10.00)  # the cent of slack alone would leave 1.25 at the limit
+        self.assertEqual((o["entry_stop"], o["entry_limit"], o["target"]), (10.03, 10.03, 10.09))
+        self.assertGreaterEqual(o["reward_risk_at_limit"], exits.MIN_REWARD_RISK)
+        for high, low in ((10.05, 10.0), (50.0, 49.9), (123.45, 121.0)):
+            self.assertGreaterEqual(gate.orb(high, low)["reward_risk_at_limit"], exits.MIN_REWARD_RISK)
+
+    def test_sized_from_the_limit(self):
+        o = gate.orb(50.00, 49.00, account=5000, pct=2)
+        self.assertEqual(o["size"]["shares"], 90)  # $100 risk / (50.11 - 49.00)
+
+    def test_bad_range(self):
+        with self.assertRaises(ValueError):
+            gate.orb(49, 50)
+
+
+if __name__ == "__main__":
+    unittest.main()

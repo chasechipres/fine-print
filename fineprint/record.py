@@ -1,7 +1,7 @@
 """Track record: realized P/L from closed trades (`journal exit --pnl`), split by the entry's confidence and by
 trade type (shares, a leveraged long fund, an inverse fund, call, put or spread).
 
-`rhgex record --readme` rewrites the block between the track-record markers in private/README.md.
+`fp record --readme` rewrites the block between the track-record markers in private/README.md.
 """
 
 import json
@@ -35,18 +35,15 @@ def _entry_trade(exit_entry: dict, entries: list[dict]) -> dict | None:
     return trades[-1] if trades else None
 
 
-TAG_RE = re.compile(r"\[([a-z][a-z ]*)\]\s*")  # leading tags: "[reclaim] [leveraged trial] ..." has both
-STOP_RE = re.compile(r"\bstop: (his|atr)\b")  # a reclaim's stop: his invalidation, or half an ATR (CLAUDE.md)
+TAG_RE = re.compile(r"\[([a-z][a-z -]*)\]\s*")  # leading tags: "[inplay] [trial] ..." has both
 
 
 def tags(entry: dict | None) -> list[str]:
-    """The setup tags a trade's thesis starts with; a reclaim also counts under its stop type."""
+    """The setup tags a trade's thesis starts with."""
     thesis, out = (entry or {}).get("thesis", "").strip(), []
     while m := TAG_RE.match(thesis):
         out.append(m.group(1))
         thesis = thesis[m.end():]
-    if "reclaim" in out and (m := STOP_RE.search((entry or {}).get("thesis", ""))):
-        out.append(f"reclaim, stop: {m.group(1)}")
     return out
 
 
@@ -120,7 +117,7 @@ def render(s: dict, account_value: float | None = None, today: date | None = Non
     header=False: a second block under the first (the live history while paper trading)."""
     today = today or date.today()
     live = s["live"]
-    lines = [f"_Updated {today.isoformat()} by `rhgex record --readme`._", ""] if header else []
+    lines = [f"_Updated {today.isoformat()} by `fp record --readme`._", ""] if header else []
     if paper:
         lines += [f"**Paper trades (from {paper['started'][:10]}, ${paper['starting_cash']:,.2f} start)**", "",
                   "| Paper value | Return | Closed trades | Win rate | Realized P/L |", "|---|---|---|---|---|",
