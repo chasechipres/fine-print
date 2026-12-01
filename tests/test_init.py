@@ -148,16 +148,16 @@ class Sync(Base):
         self.init()
         gi = self.private / ".gitignore"
         gi.write_text("state/*\n!state/plans.json\nlogs/*\n!logs/journal.jsonl")  # before the paper account synced
-        for rel in ("state/paper.json", "logs/wash_sales.jsonl"):
+        for rel in ("state/paper_account.json", "logs/wash_sales.jsonl"):
             (self.private / rel).parent.mkdir(parents=True, exist_ok=True)
             (self.private / rel).write_text("[]")
         res = init.sync("t", private=self.private)
-        self.assertIn("state/paper.json", res["unignored"])
+        self.assertIn("state/paper_account.json", res["unignored"])
         self.assertIn("logs/wash_sales.jsonl", res["unignored"])
         self.assertNotIn("state/plans.json", res["unignored"])
         tracked = subprocess.run(["git", "ls-files"], cwd=self.private, capture_output=True, text=True,
                                  env=init.clean_env()).stdout.split()
-        self.assertTrue({"state/paper.json", "logs/wash_sales.jsonl"} <= set(tracked))
+        self.assertTrue({"state/paper_account.json", "logs/wash_sales.jsonl"} <= set(tracked))
         self.assertEqual(init.unignore_synced(self.private), [])  # idempotent
 
 

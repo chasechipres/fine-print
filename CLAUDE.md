@@ -29,9 +29,9 @@ Their own instructions follow, and they win over this file where the two differ:
   creating a GitHub repo is the user's call.
 - **Sync** the private folder with `fp sync -m "<what changed>"`: it commits `private/` and, when it has a
   remote, pulls and pushes it. Cycles never commit to the public repo.
-- **Paper or live:** while `private/state/paper.json` is active (`fp paper status`), the hook refuses every real
-  order. Place them with `fp paper order` instead, with live Robinhood quotes, and everything else stays the same.
-  Only the user ends paper trading.
+- **Paper or live:** while `private/state/paper_account.json` is active (`fp paper status`), the hook refuses
+  every real order. Place them with `fp paper order` instead, with live Robinhood quotes, and everything else
+  stays the same. Only the user ends paper trading.
 
 ## Tools
 
@@ -128,8 +128,9 @@ one line and stop (after steps 5 and 6, if they apply).
 2. Run `fp exits --price SYM=PX ...` with those quotes. When several signals apply to one position, act in this
    order, and when two conflict take the more protective one: **stop hit > EARNINGS_SOON > same-day exit >
    TIME_STOP > target > AT_1R**.
-   - **A plan whose entry hasn't filled** (no position): any STOP_HIT or TARGET_HIT means the breakout failed or
-     ran away without us. Cancel the entry order and `plan close` it; there's nothing to sell.
+   - **A plan whose entry hasn't filled** (no position): any signal (STOP_HIT, TARGET_HIT, EARNINGS_SOON,
+     TIME_STOP) means the trade is off: the breakout failed, ran away without us, or shouldn't happen. Cancel the
+     entry order and `plan close` it; there's nothing to sell. The rules below are for positions.
    - **STOP_HIT:** exit now. Cancel the resting stop first, then sell (marketable limit at the bid).
    - **TARGET_HIT:** sell it all (cancel the resting stop first). The strategy's 2R target is the whole trade.
    - **AT_1R:** `plan raise-stop` to the entry price (breakeven) and move the resting stop there.
@@ -181,8 +182,9 @@ one line and stop (after steps 5 and 6, if they apply).
 3. **Scan** with `preview_scan` (check `get_scanner_datapoints` if an expression is refused):
    gap `changeFromPrevDayRatio(session="all")` above `0.04`; `price` above `5`; `fundamental.marketCap` above
    `300000000`; average volume `volumeAvg(candleCount=30, candlePeriod="1d", session="regular")` above `500000`;
-   and a `dayVolume(session="all")` column, sorted high to low, for pre-market activity. Add today's reporters
-   from `get_earnings_calendar`. Drop anything `fp blocks` blocks. Keep the 15 most active.
+   and a `dayVolume(session="all")` column, sorted high to low, for pre-market activity. Today's reporters that
+   gap already show up here; don't add the ones that don't (the gate's 4% floor fails them). Drop anything
+   `fp blocks` blocks. Keep the 15 most active.
 4. **Read each candidate** (The read, above): `fp news SYMBOL`, then the primary documents with
    `fp news --text URL`. Save each with `fp read add`. A candidate with no catalyst still gets a short read
    (`none_found`), so calibration sees what was passed over.
@@ -199,10 +201,10 @@ For each shortlisted ticker, in rank order:
 
 1. **The opening range:** `get_equity_historicals` with `interval: "minute"` from 9:30 to 9:35 ET (five 1-minute
    bars); its high and low. Re-quote (`get_equity_quotes`).
-2. **Missed or broken:** if the ask is already above `fp orb`'s `entry_limit`, or the price is below the range's
-   low, skip it (journal `skip`, "missed the breakout" or "lost the range").
-3. **Order:** `fp orb SYMBOL --high H --low L --account <value>` gives `entry_stop`, `entry_limit`, `stop`,
+2. **Order:** `fp orb SYMBOL --high H --low L --account <value>` gives `entry_stop`, `entry_limit`, `stop`,
    `target` and the size. A size of 0 shares is a `skip`.
+3. **Missed or broken:** if the ask is already above that `entry_limit`, or the price is below the range's low,
+   skip it (journal `skip`, "missed the breakout" or "lost the range").
 4. `fp preflight SYMBOL --price <entry_stop> --stop <stop> --target <target> --source read:<today>/SYMBOL`. Every
    FAIL is a `skip`.
 5. `fp plan add SYMBOL --asset stock --direction bullish --stop <stop> --target <target> --price <entry_stop>

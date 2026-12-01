@@ -59,13 +59,13 @@ The full rules are in [CLAUDE.md](../CLAUDE.md).
 
 ## Paper and live
 
-`fp paper start --cash 1500` starts a paper account in `private/state/paper.json`. While it's active the hook
-refuses every real order, and Claude places them with `fp paper order` instead: same plans, same guardrails, same
-daily loss stop, with live Robinhood quotes for fills. Paper fills are conservative: buys at the ask, sells at the
+`fp paper start --cash 1500` starts a paper account in `private/state/paper_account.json`. While it's active the
+hook refuses every real order, and Claude places them with `fp paper order` instead: same plans, same guardrails,
+same daily loss stop, with live Robinhood quotes for fills. Paper fills are conservative: buys at the ask, sells at the
 bid, a breakout that came back fills at its trigger, a stop gapped through fills at the bid. The paper account
-syncs through your private repo, so every machine sees the same one; while another machine holds the session
-lock, `fp paper` refuses to change it here, so two copies never conflict. Ending paper trading is your call: tell
-Claude, or set `"active": false` in `private/state/paper.json` yourself.
+syncs through your private repo, so every machine sees the same one: `fp paper` pulls before changing it, and
+refuses while another machine holds the session lock, so two copies never conflict. Ending paper trading is your call: tell
+Claude, or set `"active": false` in `private/state/paper_account.json` yourself.
 
 ## Using more than one machine
 
@@ -101,8 +101,9 @@ uv run fp lock release && uv run fp sync -m "handoff"
   so both don't run exit checks.
 - **Shared caps.** The order ledger syncs, so daily limits count orders from every machine (rows hold only time,
   symbol, side, cost and order id).
-- **Shared plans, reads and paper account.** Exit plans, today's reads and `state/paper.json` sync too. A private
-  folder made before the paper account synced gets it added to its `.gitignore` allow-list by its next `fp sync`.
+- **Shared plans, reads and paper account.** Exit plans, today's reads and `state/paper_account.json` sync too.
+  A private folder made before the paper account synced gets it added to its `.gitignore` allow-list by its next
+  `fp sync`; an old local `state/paper.json` from before is left alone and no longer used.
 - **Local on purpose:** `private/state/account.json` (account values), so each machine keeps its own drawdown peak.
 - **Time zones:** cron uses each machine's clock. If they differ, say so in `private/CLAUDE.md`.
 

@@ -1,8 +1,9 @@
 """Paper trading: a simulated account that takes the orders the playbook would send to Robinhood.
 
-While private/state/paper.json is active, the hook refuses every real place_equity_order / place_option_order,
-and orders go through `fp paper order` instead. Robinhood is still the data source: quotes come from
-get_equity_quotes / get_option_quotes and are passed in as `--quote KEY=BID,ASK`.
+While private/state/paper_account.json is active, the hook refuses every real place_equity_order /
+place_option_order, and orders go through `fp paper order` instead. The file syncs through the private repo; an
+older machine's local, never-synced paper.json is left alone and no longer read. Robinhood is still the data
+source: quotes come from get_equity_quotes / get_option_quotes and are passed in as `--quote KEY=BID,ASK`.
 
 The same guardrails apply as to a real order (blocked symbols, size and daily caps against the paper account's
 value, an exit plan before an entry, the daily loss stop and the drawdown pause).
@@ -33,7 +34,7 @@ from pathlib import Path
 
 from . import dailyloss, exits, guardrails, paths
 
-PAPER = paths.STATE / "paper.json"
+PAPER = paths.STATE / "paper_account.json"
 CONTRACT_RE = re.compile(r"^([A-Z.]+) (\d{4}-\d{2}-\d{2}) (\d+(?:\.\d+)?)([CP])$")
 TYPES = ("market", "limit", "stop_market", "stop_limit")
 
@@ -299,7 +300,9 @@ def check(quotes: dict, path: Path | None = None, lows=None, highs=None, now: st
         if o["type"].startswith("stop") and parse_key(o["key"])["asset"] == "stock":
             t0 = max(since, o["placed"])
             if o["side"] == "sell" and lows:
-                low = lows(o["key"], t0)
+                # A sell stop placed (or raised) mid-minute must not see that minute's earlier low: start at the
+                # next whole minute. A buy stop keeps its placement minute, so a breakout right after counts.
+                low = lows(o["key"], _next_minute(t0) if t0 == o["placed"] else t0)
             elif o["side"] == "buy" and highs:
                 high = highs(o["key"], t0)
         px = _fill_price(o, *quotes[o["key"]], low=low, high=high)
@@ -337,6 +340,16 @@ def status(quotes: dict | None = None, path: Path | None = None, now: str | None
         _record_value(state, now)
         save(state, path)
     return summary(state)
+
+
+def _next_minute(iso: str) -> str:
+    """The ISO time rounded up to the whole minute (unchanged when it's already on one)."""
+    from datetime import timedelta
+
+    t = datetime.fromisoformat(iso)
+    if t.second or t.microsecond:
+        t = t.replace(second=0, microsecond=0) + timedelta(minutes=1)
+    return t.isoformat(timespec="seconds")
 
 
 @functools.lru_cache(maxsize=None)

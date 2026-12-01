@@ -45,10 +45,11 @@ class Lock(unittest.TestCase):
         from unittest import mock
 
         import fineprint
-        from fineprint import paper
+        from fineprint import init, paper
 
         args = lambda action, quote=(): argparse.Namespace(action=action, quote=list(quote), key=None)  # noqa: E731
-        with mock.patch.object(lock, "LOCK", self.path), mock.patch.object(lock, "machine", lambda: "laptop"):
+        with mock.patch.object(lock, "LOCK", self.path), mock.patch.object(lock, "machine", lambda: "laptop"), \
+                mock.patch.object(init, "remote", lambda p: ""):  # never pull the real private repo in a test
             lock.acquire(self.path, "vm")
             for a in (args("check"), args("status", ["NVDA=1,2"]), args("cancel")):
                 with self.assertRaisesRegex(SystemExit, "vm holds the session lock"):

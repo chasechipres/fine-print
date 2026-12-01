@@ -358,12 +358,15 @@ def cmd_record(args) -> None:
 
 
 def cmd_paper(args) -> None:
-    from . import lock, paper
+    from . import init, lock, paper
 
     try:
         quotes = paper.parse_quotes(args.quote)
-        # paper.json syncs through git: only the machine running the day writes it, or two copies conflict
+        # paper_account.json syncs through git: only the machine running the day writes it, or two copies conflict.
+        # Pull first, so the lock and the account checked here are the latest pushed, not this disk's old copy.
         writes = args.action != "status" or bool(quotes)
+        if writes and init.remote(paths.PRIVATE):
+            init.sync("", pull_only=True)
         if writes and (why := lock.held_elsewhere()):
             sys.exit(f"refused: {why}; the paper account is written only by the machine that holds it "
                      "(`fp paper status` without quotes still reads it)")

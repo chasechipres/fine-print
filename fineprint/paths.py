@@ -8,7 +8,7 @@ private/
     reads/             catalyst reads, one per ticker per day (`fp read add`)
     notes/             weekly reviews
     logs/              journal.jsonl, wash_sales.jsonl
-    state/             plans.json, ledger.jsonl, session.lock, paper.json (synced); account.json (local only)
+    state/             plans.json, ledger.jsonl, session.lock, paper_account.json (synced); account.json (local only)
 """
 
 from pathlib import Path

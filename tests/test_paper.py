@@ -125,6 +125,45 @@ class Paper(unittest.TestCase):
         out = paper.check({"CRWV": (53.30, 53.35)}, path=self.path, lows=lows, now=NOW)
         self.assertEqual(out["fills"], [])
 
+    def test_a_stop_placed_mid_minute_ignores_that_minutes_low(self):
+        from datetime import datetime, timedelta
+
+        self.order("CRWV", "buy", 10, limit=53.10, quotes={"CRWV": (53.00, 53.05)})
+        placed = "2026-11-03T07:00:40"
+        paper.order("CRWV", "sell", 10, "stop_market", stop=53.05, quotes={}, path=self.path, cfg=self.cfg,
+                    today=TODAY, now=placed)
+        st = paper.load(self.path)
+        st["checked"] = "2026-11-03T06:59:00"  # an older check, so the placement time is the look-back start
+        paper.save(st, self.path)
+        minute = datetime.fromisoformat("2026-11-03T07:00:00").astimezone()
+        bars = [{"start": minute, "high": 53.2, "low": 52.9}]  # 07:00:00-07:00:59, the dip before 07:00:40
+        lows = lambda s, since: min([b["low"] for b in paper._bars_since(s, since, bars=lambda _: bars)],  # noqa: E731
+                                    default=None)
+        self.assertEqual(paper.check({"CRWV": (53.30, 53.35)}, path=self.path, lows=lows, now=NOW)["fills"], [])
+        bars.append({"start": minute + timedelta(minutes=1), "high": 53.1, "low": 53.0})  # after: it counts
+        self.assertEqual(paper.check({"CRWV": (53.30, 53.35)}, path=self.path, lows=lows, now=NOW)["fills"][0]["price"],
+                         53.05)
+
+    def test_next_minute(self):
+        self.assertEqual(paper._next_minute("2026-11-03T07:00:40"), "2026-11-03T07:01:00")
+        self.assertEqual(paper._next_minute("2026-11-03T07:00:00"), "2026-11-03T07:00:00")
+
+    def test_writes_pull_first(self):
+        import argparse
+
+        import fineprint
+        from fineprint import init, lock
+
+        pulls = []
+        mock.patch.object(lock, "held_elsewhere", lambda: None).start()
+        self.addCleanup(mock.patch.stopall)
+        args = argparse.Namespace(action="check", quote=[], key=None, no_bars=True)
+        with mock.patch.object(init, "remote", lambda p: "https://example.com/private.git"), \
+                mock.patch.object(init, "sync", lambda msg, pull_only=False: pulls.append(pull_only)), \
+                mock.patch.object(paper, "check", lambda *a, **k: {}), mock.patch.object(fineprint, "out", lambda o: None):
+            fineprint.cmd_paper(args)
+        self.assertEqual(pulls, [True])
+
     def test_buy_stops_are_stop_limits_on_shares(self):
         with self.assertRaisesRegex(ValueError, "stop_limit"):
             self.order("CRWV", "buy", 10, "stop_market", stop=53.01)

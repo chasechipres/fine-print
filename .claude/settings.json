@@ -30,6 +30,12 @@
       "Bash(uv run fp record*)",
       "Bash(uv run fp wash*)",
       "Bash(uv run fp sync*)",
+      "Bash(uv run fp preflight*)",
+      "Bash(uv run fp size*)",
+      "Bash(uv run fp monitor*)",
+      "Bash(uv run fp paper*)",
+      "Bash(uv run fp lock*)",
+      "Bash(uv run fp peak show*)",
       "Bash(uv run fp init --check*)",
       "Edit(./private/notes/**)"
     ],

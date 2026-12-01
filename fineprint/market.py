@@ -109,8 +109,9 @@ def fundamentals(symbol: str) -> dict:
     return out
 
 
-def bars(symbol: str, interval: str = "15m") -> list[dict]:
-    """The last five days' intraday bars from Yahoo (start in ET, high, low, close, volume), or [] on failure."""
+def bars(symbol: str, interval: str) -> list[dict]:
+    """The last five days' intraday bars at `interval` ("1m", "5m", ...) from Yahoo (start in ET, high, low,
+    close, volume), or [] on failure."""
     from zoneinfo import ZoneInfo
 
     try:

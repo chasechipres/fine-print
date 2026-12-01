@@ -57,7 +57,7 @@ personal lands in the shared repo.
 | `reads/` | one read per candidate per day: the form Claude filled and the quotes behind it | Claude, via `fp read` |
 | `notes/` | weekly reviews | Claude |
 | `logs/` | `journal.jsonl` (every decision, citing its read), `wash_sales.jsonl` (loss exits) | Claude, via `fp` |
-| `state/` | `plans.json`, `ledger.jsonl`, `session.lock`, `paper.json` (synced); `account.json` (never leaves the machine) | `fp` and the hook |
+| `state/` | `plans.json`, `ledger.jsonl`, `session.lock`, `paper_account.json` (synced); `account.json` (never leaves the machine) | `fp` and the hook |
 
 **Pick how it's stored:**
 
