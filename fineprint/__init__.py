@@ -566,6 +566,8 @@ def main() -> None:
         return hook.main(args.stage)
     if args.cmd == "paper" and args.action == "start" and args.cash is None:
         p.error("paper start needs --cash")
+    if args.cmd == "init" and args.cash is not None and not args.fresh:
+        p.error("init --cash only works with --fresh (to start a paper account otherwise: fp paper start --cash N)")
     if args.cmd == "paper" and args.action in ("order", "cancel") and not args.key:
         p.error("paper order/cancel needs a symbol, contract or order id")
     if args.cmd == "paper" and args.action == "order" and (args.side is None or args.qty is None):

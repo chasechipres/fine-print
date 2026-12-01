@@ -156,12 +156,66 @@ class Fresh(Base):
         self.assertEqual(res["removed_local"], ["state/paper.json"])
         self.assertTrue(res["paper_active"])
 
+    def assertUntouched(self):
+        self.assertTrue((self.private / "notes" / "insights.md").exists())
+        self.assertTrue((self.private / "state" / "paper.json").exists())
+        self.assertFalse((self.private / init.FRESH_MARK).exists())
+
     def test_refuses_with_open_plans(self):
         self.old_folder()
         (self.private / "state" / "plans.json").write_text('[{"symbol": "GME", "status": "open"}]')
         with self.assertRaisesRegex(ValueError, "open plans \\(GME\\)"):
             init.fresh(1500, self.private, self.template)
-        self.assertTrue((self.private / "notes" / "insights.md").exists())  # nothing removed
+        self.assertUntouched()  # every check runs before anything is removed
+
+    def test_refuses_with_old_paper_positions_or_orders(self):
+        self.old_folder()
+        for state in ('{"active": true, "positions": {"GOOGL": {"qty": 3}}, "orders": []}',
+                      '{"active": true, "positions": {}, "orders": [{"key": "GOOGL", "state": "open"}]}'):
+            (self.private / "state" / "paper.json").write_text(state)
+            with self.assertRaisesRegex(ValueError, "positions or open orders"):
+                init.fresh(1500, self.private, self.template)
+            self.assertUntouched()
+
+    def test_never_leaves_a_paper_machine_without_a_paper_account(self):
+        self.old_folder()
+        with self.assertRaisesRegex(ValueError, "pass --cash"):
+            init.fresh(None, self.private, self.template)
+        self.assertUntouched()
+
+    def test_refuses_while_another_machine_holds_the_lock(self):
+        from datetime import datetime
+
+        self.old_folder()
+        (self.private / "state" / "session.lock").write_text(
+            json.dumps({"machine": "another-box", "time": datetime.now().isoformat(timespec="seconds")}))
+        with self.assertRaisesRegex(ValueError, "another-box holds the session lock"):
+            init.fresh(1500, self.private, self.template)
+        self.assertUntouched()
+
+    def test_keeps_the_owners_readme_and_reports_only_what_existed(self):
+        self.old_folder()
+        readme = self.private / "README.md"
+        readme.write_text(readme.read_text().replace("<!-- track-record:start -->",
+                                                     "My own note.\n\n<!-- track-record:start -->\n| old | row |"))
+        (self.private / "logs" / "calls.json").unlink()
+        init.sync("no calls", private=self.private)
+        res = init.fresh(1500, self.private, self.template)
+        text = readme.read_text()
+        self.assertIn("My own note.", text)
+        self.assertNotIn("| old | row |", text)
+        self.assertIn(init.EMPTY_RECORD, text)
+        self.assertNotIn("logs/calls.json", res["removed"])
+        self.assertIn("state/watches.json", res["removed"])
+        self.assertIsNone(json.loads((self.private / "state" / "session.lock").read_text())
+                          if (self.private / "state" / "session.lock").exists() else None)  # released
+
+    def test_cash_needs_fresh(self):
+        import fineprint
+
+        with mock.patch("sys.argv", ["fp", "init", "--cash", "1500"]), self.assertRaises(SystemExit), \
+                mock.patch("sys.stderr"):
+            fineprint.main()
 
 
 class Conflicts(Base):

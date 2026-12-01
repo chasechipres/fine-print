@@ -208,57 +208,84 @@ def sync(message: str, pull_only: bool = False, private: Path = paths.PRIVATE) -
 # The fresh start. Tracked files of the old strategy, and its old track record: git history keeps them all.
 OLD_TRACKED = ("notes/posts", "notes/insights.md", "notes/heatseeker-guide.md", "notes/reviews", "logs/calls.json",
                "state/watches.json", "logs/journal.jsonl", "state/ledger.jsonl", "state/plans.json")
-OLD_LOCAL = ("state/paper.json", "state/monitor.json", "logs/monitor.jsonl")  # never synced: each machine's own
+OLD_PAPER = "state/paper.json"  # the old paper account: local to each machine, never synced
+OLD_LOCAL = (OLD_PAPER, "state/monitor.json", "logs/monitor.jsonl")
 FRESH_MARK = "FRESH_START"  # in private/: this folder already made the move, so a second machine only cleans up
-FRESH_REPLACED = (".gitignore", "README.md")  # the old ones name the old files and the old track record
+EMPTY_RECORD = "_No closed trades yet. The first cycle fills this in._"
+
+
+def _old_paper(private: Path) -> dict | None:
+    import json
+
+    p = private / OLD_PAPER
+    return json.loads(p.read_text()) if p.exists() else None
 
 
 def fresh(cash: float | None = None, private: Path = paths.PRIVATE, template: Path = paths.TEMPLATE,
           today: str | None = None) -> dict:
-    """Move private/ from rh-gex-trader to fine-print. The first machine removes the old files, resets the
-    README and .gitignore, starts the paper account (with cash) and pushes; every later machine finds FRESH_MARK
-    after its pull and only removes its own local leftovers. Refuses with open plans or another machine's lock."""
+    """Move private/ from rh-gex-trader to fine-print. Every check runs before anything is removed, and the run
+    holds the session lock, so two machines can't both be the first. The first machine removes the old files,
+    resets the track record and .gitignore, starts the paper account (with cash) and pushes; every later machine
+    finds FRESH_MARK after its pull and only removes its own local leftovers. A machine that was paper trading is
+    never left without a paper account: that would let the hook through to real orders."""
     import json
     from datetime import date
 
-    from . import exits, lock, paper
+    from . import exits, lock, paper, record
 
     if not (private / ".git").exists():
         raise ValueError("private/ isn't set up; run `fp init` first")
     if remote(private):
         sync("", pull_only=True, private=private)
-    if why := lock.held_elsewhere(private / "state" / "session.lock"):
-        raise ValueError(f"{why}; run --fresh on the machine that holds it, or once it's released")
-    report: dict = {"removed_local": [p for p in OLD_LOCAL if (private / p).exists()]}
-    for p in report["removed_local"]:
-        (private / p).unlink()
-    first = not (private / FRESH_MARK).exists()
-    if first:
-        held = exits.open_plans(exits.load(private / "state" / "plans.json"))
-        if held:
-            raise ValueError(f"open plans ({', '.join(p['symbol'] for p in held)}): close every position and plan "
-                             "under the old strategy first")
-        removed = git("rm", "-r", "-q", "--ignore-unmatch", "--", *OLD_TRACKED, cwd=private, check=False)
-        if removed.returncode:
-            raise ValueError(f"git rm failed: {removed.stderr.strip()}")
-        report["removed"] = list(OLD_TRACKED)
-        for p in OLD_TRACKED:  # an untracked copy git rm left behind (an older .gitignore hid it)
-            target = private / p
-            if target.is_file():
-                target.unlink()
-        for name in FRESH_REPLACED:
-            (private / name).write_bytes((template / name).read_bytes())
-        mark = f"rh-gex-trader -> fine-print fresh start {today or date.today()}\n"
-        (private / FRESH_MARK).write_text(mark, encoding="utf-8")
-    report["created"] = copy_templates(template, private)
-    account = private / "state" / "paper_account.json"
-    if cash is not None:
-        if account.exists():
-            report["paper"] = "already started (synced from another machine); --cash ignored"
-        else:
-            paper.start(cash, account)
-            report["paper"] = f"started with ${cash:,.2f}"
-    report["first_machine"] = first
+    lock_path = private / "state" / "session.lock"
+    lock.acquire(lock_path)  # refuses while another machine holds it
+    try:
+        if remote(private):
+            sync("fresh start: lock", private=private)
+        account = private / "state" / "paper_account.json"
+        old = _old_paper(private)
+        if old and (old.get("positions") or any(o.get("state") == "open" for o in old.get("orders", []))):
+            raise ValueError(f"the old paper account ({OLD_PAPER}) still has positions or open orders: close them "
+                             "with the old code (or `fp paper` won't see them), then run --fresh")
+        if old and old.get("active") and not account.exists() and cash is None:
+            raise ValueError("this machine is paper trading and no fine-print paper account exists yet: pass "
+                             "--cash N to start it here, or run --fresh with --cash on the first machine and pull")
+        first = not (private / FRESH_MARK).exists()
+        if first:
+            held = exits.open_plans(exits.load(private / "state" / "plans.json"))
+            if held:
+                raise ValueError(f"open plans ({', '.join(p['symbol'] for p in held)}): close every position and "
+                                 "plan under the old strategy first")
+        # Checks done: from here on, change things.
+        report: dict = {"removed_local": [p for p in OLD_LOCAL if (private / p).exists()]}
+        for p in report["removed_local"]:
+            (private / p).unlink()
+        if first:
+            report["removed"] = [p for p in OLD_TRACKED if (private / p).exists()]
+            removed = git("rm", "-r", "-q", "--ignore-unmatch", "--", *OLD_TRACKED, cwd=private, check=False)
+            if removed.returncode:
+                raise ValueError(f"git rm failed: {removed.stderr.strip()}")
+            for p in OLD_TRACKED:  # an untracked copy git rm left behind (an older .gitignore hid it)
+                if (private / p).is_file():
+                    (private / p).unlink()
+            (private / ".gitignore").write_bytes((template / ".gitignore").read_bytes())
+            readme = private / "README.md"
+            try:  # only the track record resets; whatever else the owner wrote stays
+                record.write_readme(EMPTY_RECORD, readme)
+            except (FileNotFoundError, ValueError):
+                readme.write_bytes((template / "README.md").read_bytes())
+            mark = f"rh-gex-trader -> fine-print fresh start {today or date.today()}\n"
+            (private / FRESH_MARK).write_text(mark, encoding="utf-8")
+        report["created"] = copy_templates(template, private)
+        if cash is not None:
+            if account.exists():
+                report["paper"] = "already started (synced from another machine); --cash ignored"
+            else:
+                paper.start(cash, account)
+                report["paper"] = f"started with ${cash:,.2f}"
+        report["first_machine"] = first
+    finally:
+        lock.release(lock_path)
     report["sync"] = sync("fresh start: fine-print" if first else "fresh start: local cleanup", private=private)
     report["paper_active"] = account.exists() and json.loads(account.read_text()).get("active", False)
     return report
