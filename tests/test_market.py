@@ -4,7 +4,7 @@ from unittest import mock
 
 import pandas as pd
 
-from rhgex import market
+from fineprint import market
 
 
 def ticker(cal_date, reported_eps):

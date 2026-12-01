@@ -202,7 +202,7 @@ def record_portfolio(args: dict, resp) -> None:
     data = (_payload(resp) or {}).get("data") or {}
     value = _num(data.get("total_value"))
     if not acct or not value or not paths.ready(ACCOUNT):
-        return  # (no private/ yet: nowhere to record before `rhgex init`)
+        return  # (no private/ yet: nowhere to record before `fp init`)
     accounts = json.loads(ACCOUNT.read_text()) if ACCOUNT.exists() else {}
     accounts[acct] = dailyloss.record(accounts.get(acct), value, date.today().isoformat(),
                                       datetime.now().isoformat(timespec="seconds"))
@@ -227,7 +227,7 @@ def account_record(account_number) -> dict | None:
 def _decide(decision: str, reason: str) -> None:
     print(json.dumps({"hookSpecificOutput": {
         "hookEventName": "PreToolUse", "permissionDecision": decision,
-        "permissionDecisionReason": f"rhgex guardrails: {reason}"}}))
+        "permissionDecisionReason": f"fp guardrails: {reason}"}}))
 
 
 def pre(event: dict) -> None:
@@ -241,9 +241,9 @@ def pre(event: dict) -> None:
     if kind == "ask":
         return _decide("ask", ASK[name])
     if kind == "unknown":
-        return _decide("deny", f"unrecognized Robinhood tool {tool}; map it in rhgex/hook.py first")
+        return _decide("deny", f"unrecognized Robinhood tool {tool}; map it in fineprint/hook.py first")
     if paper.active():
-        return _decide("deny", "paper trading is on (private/state/paper.json): place it with `rhgex paper order` "
+        return _decide("deny", "paper trading is on (private/state/paper_account.json): place it with `fp paper order` "
                                "instead; real orders stay off until the owner ends paper trading")
     try:
         order = normalize(tool, args)
@@ -253,7 +253,7 @@ def pre(event: dict) -> None:
     ok, reason = guardrails.check(cfg, order, ledger_today(),
                                   account_value=account_value(args.get("account_number")))
     if ok and guardrails.is_opening(order) and not exits.has_entry_plan(order["symbol"]):
-        ok, reason = False, (f"no exit plan for {order['symbol']}; record one first with `rhgex plan add` "
+        ok, reason = False, (f"no exit plan for {order['symbol']}; record one first with `fp plan add` "
                              "(a plan added with --existing covers a held position, not a new entry)")
     if ok and guardrails.is_opening(order):
         ok, why = dailyloss.check(account_record(args.get("account_number")), date.today().isoformat(),
@@ -276,7 +276,7 @@ def post(event: dict) -> None:
                 f.writelines(json.dumps(r) + "\n" for r in rows)
         return
     if classify(tool) != "order" or not paths.ready(LEDGER):
-        return  # (no private/ yet: pre refuses every order until `rhgex init`, so there's nothing to count)
+        return  # (no private/ yet: pre refuses every order until `fp init`, so there's nothing to count)
     # The ledger is synced through git, so rows carry only what the daily caps need: no account number and
     # no raw response.
     entry = {"time": datetime.now().isoformat(timespec="seconds"), "date": date.today().isoformat(),

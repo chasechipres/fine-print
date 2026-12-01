@@ -3,7 +3,7 @@
 The hook records the account value on every get_portfolio call. The first value recorded on a calendar day is
 that day's start_value; the daily stop compares the latest value against it (max_daily_loss_pct). The highest
 value ever recorded is peak_value; the drawdown pause refuses entries once the latest value is
-max_drawdown_pct below it, until the owner reviews and runs `rhgex peak reset`. A deposit made mid-day hides
+max_drawdown_pct below it, until the owner reviews and runs `fp peak reset`. A deposit made mid-day hides
 losses up to its size; a withdrawal looks like a loss (the owner resets the peak after one).
 private/state/account.json is local to each machine, so each machine tracks its own peak.
 """
@@ -45,7 +45,7 @@ def check(rec: dict | None, today: str, pct: float = DEFAULT_PCT,
         dd = (peak - now) / peak * 100
         if dd >= dd_limit:
             return False, (f"drawdown pause: {dd:.1f}% below the peak (${peak:,.2f} -> ${now:,.2f}), limit "
-                           f"{dd_limit:g}%; exits only until the owner reviews and runs `rhgex peak reset`")
+                           f"{dd_limit:g}%; exits only until the owner reviews and runs `fp peak reset`")
     start = rec["start_value"]
     loss = (start - now) / start * 100
     if loss >= pct:

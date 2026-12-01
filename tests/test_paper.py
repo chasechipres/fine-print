@@ -7,7 +7,7 @@ from datetime import date
 from pathlib import Path
 from unittest import mock
 
-from rhgex import guardrails, hook, paper, record
+from fineprint import guardrails, hook, paper, record
 from tests import template_guardrails
 
 NOW = "2026-11-03T07:00:00"
@@ -87,6 +87,141 @@ class Paper(unittest.TestCase):
         out = paper.check({key: (0.50, 0.60)}, path=self.path, now=NOW)
         self.assertEqual(out["fills"], [])
         self.assertEqual(len(out["stuck_stops"]), 1)
+
+    def test_breakout_entry_rests_until_the_ask_reaches_the_stop(self):
+        r = self.order("CRWV", "buy", 10, "stop_limit", limit=53.20, stop=53.01, quotes={"CRWV": (52.80, 52.85)})
+        self.assertNotIn("fill", r)
+        out = paper.check({"CRWV": (53.05, 53.10)}, path=self.path, now=NOW)
+        self.assertEqual(out["fills"][0]["price"], 53.10)
+
+    def test_breakout_touched_by_a_high_fills_at_its_trigger(self):
+        self.order("CRWV", "buy", 10, "stop_limit", limit=53.20, stop=53.01, quotes={"CRWV": (52.80, 52.85)})
+        out = paper.check({"CRWV": (52.90, 52.95)}, path=self.path, highs=lambda s, t: 53.30, now=NOW)
+        self.assertEqual(out["fills"][0]["price"], 53.01)  # it came back: no better than the trigger
+
+    def test_breakout_past_its_limit_rests(self):
+        self.order("CRWV", "buy", 10, "stop_limit", limit=53.20, stop=53.01, quotes={"CRWV": (52.80, 52.85)})
+        out = paper.check({"CRWV": (53.50, 53.55)}, path=self.path, now=NOW)
+        self.assertEqual((out["fills"], out["stuck_stops"], out["entries_past_limit"]), ([], [], [1]))
+        self.assertEqual(paper.cancel("CRWV", path=self.path)["cancelled"], [1])
+
+    def test_minute_bars_from_the_placement_minute(self):
+        from datetime import datetime, timedelta
+
+        start = datetime.fromisoformat("2026-11-03T09:35:00").astimezone()
+        bars = [{"start": start + timedelta(minutes=i), "high": 50 + i, "low": 49 - i} for i in range(3)]
+        got = paper._bars_since("X", "2026-11-03T09:36:40", bars=lambda s: bars)
+        self.assertEqual([b["high"] for b in got], [51, 52])  # the 9:36 minute counts, 9:35 doesn't
+
+    def test_a_raised_stop_ignores_lows_from_before_it(self):
+        from datetime import datetime, timedelta
+
+        self.order("CRWV", "buy", 10, limit=53.10, quotes={"CRWV": (53.00, 53.05)})
+        self.order("CRWV", "sell", 10, "stop_market", stop=53.05)  # placed at NOW (07:00), e.g. at breakeven
+        t0 = datetime.fromisoformat(NOW).astimezone()
+        bars = [{"start": t0 - timedelta(minutes=2), "high": 53.2, "low": 52.9},   # before the stop existed
+                {"start": t0 + timedelta(minutes=1), "high": 53.4, "low": 53.1}]
+        lows = lambda s, since: min(b["low"] for b in paper._bars_since(s, since, bars=lambda _: bars))  # noqa: E731
+        out = paper.check({"CRWV": (53.30, 53.35)}, path=self.path, lows=lows, now=NOW)
+        self.assertEqual(out["fills"], [])
+
+    def test_a_stop_placed_mid_minute_ignores_that_minutes_low(self):
+        from datetime import datetime, timedelta
+
+        self.order("CRWV", "buy", 10, limit=53.10, quotes={"CRWV": (53.00, 53.05)})
+        placed = "2026-11-03T07:00:40"
+        paper.order("CRWV", "sell", 10, "stop_market", stop=53.05, quotes={}, path=self.path, cfg=self.cfg,
+                    today=TODAY, now=placed)
+        st = paper.load(self.path)
+        st["checked"] = "2026-11-03T06:59:00"  # an older check, so the placement time is the look-back start
+        paper.save(st, self.path)
+        minute = datetime.fromisoformat("2026-11-03T07:00:00").astimezone()
+        bars = [{"start": minute, "high": 53.2, "low": 52.9}]  # 07:00:00-07:00:59, the dip before 07:00:40
+        lows = lambda s, since: min([b["low"] for b in paper._bars_since(s, since, bars=lambda _: bars)],  # noqa: E731
+                                    default=None)
+        self.assertEqual(paper.check({"CRWV": (53.30, 53.35)}, path=self.path, lows=lows, now=NOW)["fills"], [])
+        bars.append({"start": minute + timedelta(minutes=1), "high": 53.1, "low": 53.0})  # after: it counts
+        self.assertEqual(paper.check({"CRWV": (53.30, 53.35)}, path=self.path, lows=lows, now=NOW)["fills"][0]["price"],
+                         53.05)
+
+    def test_a_breakout_placed_mid_minute_ignores_that_minutes_high(self):
+        from datetime import datetime
+
+        paper.order("CRWV", "buy", 10, "stop_limit", limit=53.20, stop=53.01, quotes={}, path=self.path,
+                    cfg=self.cfg, today=TODAY, has_plan=lambda s: True, now="2026-11-03T07:00:45")
+        st = paper.load(self.path)
+        st["checked"] = "2026-11-03T06:59:00"
+        paper.save(st, self.path)
+        bars = [{"start": datetime.fromisoformat("2026-11-03T07:00:00").astimezone(), "high": 53.30, "low": 52.8}]
+        highs = lambda s, since: max([b["high"] for b in paper._bars_since(s, since, bars=lambda _: bars)],  # noqa: E731
+                                     default=None)
+        out = paper.check({"CRWV": (52.80, 52.85)}, path=self.path, highs=highs, now=NOW)
+        self.assertEqual(out["fills"], [])  # 53.30 came before the order existed
+
+    def test_a_pull_conflict_still_refuses(self):
+        import argparse
+
+        import fineprint
+        from fineprint import init, lock
+
+        def fail(msg, pull_only=False):
+            raise ValueError("pull failed; stop and ask the user: CONFLICT (content): state/paper_account.json")
+
+        ran = []
+        with mock.patch.object(init, "remote", lambda p: "https://example.com/private.git"), \
+                mock.patch.object(init, "sync", fail), mock.patch.object(init, "conflicted", lambda p=None: False), \
+                mock.patch.object(lock, "held_elsewhere", lambda: None), \
+                mock.patch.object(paper, "check", lambda *a, **k: ran.append(1) or {}):
+            with self.assertRaisesRegex(SystemExit, "CONFLICT"):
+                fineprint.cmd_paper(argparse.Namespace(action="check", quote=[], key=None, no_bars=True))
+        self.assertEqual(ran, [])
+
+    def test_a_failed_pull_warns_and_goes_on(self):
+        import argparse
+        import io
+        from contextlib import redirect_stderr
+
+        import fineprint
+        from fineprint import init, lock
+
+        def fail(msg, pull_only=False):
+            raise ValueError("pull failed")
+
+        ran, err = [], io.StringIO()
+        with mock.patch.object(init, "remote", lambda p: "https://example.com/private.git"), \
+                mock.patch.object(init, "sync", fail), mock.patch.object(lock, "held_elsewhere", lambda: None), \
+                mock.patch.object(init, "conflicted", lambda p=None: False), \
+                mock.patch.object(paper, "check", lambda *a, **k: ran.append(1) or {}), \
+                mock.patch.object(fineprint, "out", lambda o: None), redirect_stderr(err):
+            fineprint.cmd_paper(argparse.Namespace(action="check", quote=[], key=None, no_bars=True))
+        self.assertEqual(ran, [1])
+        self.assertIn("couldn't pull", err.getvalue())
+
+    def test_next_minute(self):
+        self.assertEqual(paper._next_minute("2026-11-03T07:00:40"), "2026-11-03T07:01:00")
+        self.assertEqual(paper._next_minute("2026-11-03T07:00:00"), "2026-11-03T07:00:00")
+
+    def test_writes_pull_first(self):
+        import argparse
+
+        import fineprint
+        from fineprint import init, lock
+
+        pulls = []
+        mock.patch.object(lock, "held_elsewhere", lambda: None).start()
+        self.addCleanup(mock.patch.stopall)
+        args = argparse.Namespace(action="check", quote=[], key=None, no_bars=True)
+        with mock.patch.object(init, "remote", lambda p: "https://example.com/private.git"), \
+                mock.patch.object(init, "sync", lambda msg, pull_only=False: pulls.append(pull_only)), \
+                mock.patch.object(paper, "check", lambda *a, **k: {}), mock.patch.object(fineprint, "out", lambda o: None):
+            fineprint.cmd_paper(args)
+        self.assertEqual(pulls, [True])
+
+    def test_buy_stops_are_stop_limits_on_shares(self):
+        with self.assertRaisesRegex(ValueError, "stop_limit"):
+            self.order("CRWV", "buy", 10, "stop_market", stop=53.01)
+        with self.assertRaisesRegex(ValueError, "at or above its stop"):
+            self.order("CRWV", "buy", 10, "stop_limit", limit=52.90, stop=53.01)
 
     def test_daily_loss_stop_refuses_new_entries(self):
         self.order("CRWV", "buy", 20, limit=53.10, quotes={"CRWV": (53.00, 53.05)})

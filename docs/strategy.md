@@ -1,162 +1,93 @@
-# Strategy: how it picks a trade, and why
+# Strategy: stocks in play, read closely
 
-The reasoning behind the rules in [CLAUDE.md](../CLAUDE.md), for a small account (roughly $1,000-$5,000) funded
-with money you can lose and run for growth. The rules themselves live in CLAUDE.md; this page is the why.
+How a trade is found, why an LLM belongs in it, and how you'll know whether it works. The rules Claude follows
+are in [CLAUDE.md](../CLAUDE.md); the entry rules themselves are code, in `fineprint/gate.py`.
 
-- [The goal](#the-goal) · [The playbooks at a glance](#the-playbooks-at-a-glance) · [Swing trades](#swing-trades) · [Risk per trade](#risk-per-trade)
-- [How a setup becomes an order](#how-a-setup-becomes-an-order) · [What a small account changes](#what-a-small-account-changes)
-- [Why most ideas are skipped](#why-most-ideas-are-skipped) · [His dip levels: buy the reclaim](#his-dip-levels-buy-the-reclaim)
-- [Watching between cycles](#watching-between-cycles) · [How the rules learn](#how-the-rules-learn) · [What can still go wrong](#what-can-still-go-wrong)
+- [The idea](#the-idea) · [What Claude reads](#what-claude-reads) · [From read to order](#from-read-to-order)
+  · [Exits](#exits) · [How it's measured](#how-its-measured) · [What can still go wrong](#what-can-still-go-wrong)
 
-## The goal
+## The idea
 
-Grow a small account fast without letting one bad day end it. That means accepting a high loss rate per trade
-in exchange for winners that run, while hard limits (the hook) cap how much any order, day or drawdown can
-cost. The source supplies ideas; Claude decides; the hook has the last word.
+On a normal day most stocks drift with the market. A **stock in play** has its own story: earnings, a guidance
+change, a contract, an approval. It gaps at the open on heavy volume, and the buyers behind it (funds
+repositioning after real news) don't finish in one minute, so its moves follow through more often than a random
+stock's. That's the effect a simple opening-range breakout trades.
 
-## The playbooks at a glance
+On a scanner, every gapper looks the same. The difference is in the fine print:
 
-Every idea starts as one of his levels, then has to fit one of three playbooks. Anything else is a `skip` or a
-`watch`.
-
-| Playbook | When | Entry | Stop | Exit | Vehicle |
-|---|---|---|---|---|---|
-| **Swing with the trend** | His dip in an uptrend, or a breakout; trend, his thesis and the gamma read agree | At or near his level, or the trigger just past it | Where his thesis is wrong | Half at the target or +100%, trail the rest; time stop, expiry and earnings exits | Option that fits, else 2x fund if shares are capped, else shares |
-| **[Reclaim](#his-dip-levels-buy-the-reclaim)** | His dip level in a downtrend | Only after a 15-minute close back above it on volume | His invalidation, or half an ATR below his level | Target, stop, or **sold by 15:45 ET the same day** | Shares, or a 2x fund if capped; never options |
-| **Breakdown** | A "must hold" level lost, in negative gamma, still below it at two checks | After the second check | Just above the lost level | His next level down or the put wall | Put, else the stock's inverse fund |
-
-All three need reward:risk of at least 1.5 from the entry and risk 5% of the account. The limits below
-(entries per day, open risk, theme, leveraged funds) apply across all of them.
-
-## Swing trades
-
-Trades last days to about two weeks: long enough for a gamma level to play out, short enough to skip most
-overnight news. Entries happen during regular hours only; between cycles a watcher catches level crosses within
-about a minute and the exit checks follow a heartbeat (see [Watching between cycles](#watching-between-cycles)),
-and resting stops cover the hours nobody is watching. The exception is a [reclaim](#his-dip-levels-buy-the-reclaim):
-it's a same-day trade, sold by 15:45 ET. Shares get a 10-trading-day time stop (5 for
-leveraged funds); options are closed two days before expiry.
-
-## Risk per trade
-
-Every trade is sized so a full loss costs **5% of the account**, whatever the vehicle. At 5% a losing streak of
-five costs about a quarter of the account, which is survivable; the 20% daily loss stop and 30% drawdown pause
-stop the bleeding before that compounds. Growth comes from using the whole 5% on good setups and letting
-winners run (half sold at +100% or the target, the rest trailed), not from betting more per trade.
-
-## How a setup becomes an order
-
-Once a setup passes the checks, the structure is chosen in this order:
-
-| Order | Structure | Why it's here |
+| Gapper | Catalyst | The read |
 |---|---|---|
-| 1 | **Option** (`fit`): a call or put, or a 1:1 debit spread | Built-in leverage with a loss capped at the premium; a spread cuts the cost on expensive names. |
-| 2 | **2x leveraged fund** on the stock (`lev`); an **inverse** fund for bearish reads | Only when no option fits *and* plain shares would be capped below the 5% risk by the per-order limit: the fund fits the same risk in half the cash. Inverse funds are the only way to be bearish, since the account can't short. |
-| 3 | **Plain shares** | When the stock is cheap enough that shares take the full 5% risk under the cap, or no liquid fund exists. |
-| 4 | **Skip** | Nothing fits the budget, or the setup fails a check. |
+| A +9% | raised full-year guidance 12%, the beat came from operations | real and new: trade the breakout |
+| B +11% | a "strategic partnership" press release with no dollar figure | promotion: skip |
+| C −8% | a downgrade repeating a concern known for a month | stale: skip (longs only) |
+| D +15% | a buyout at a fixed price | pinned: no room to move, skip |
 
-Spreads are currently refused by Robinhood's agent API ([#23](https://github.com/chasechipres/rh-gex-trader/issues/23));
-each spread is still attempted, so the first acceptance shows it's fixed.
+A day trader reads these for twenty minutes before the open. Claude reads all of them the same way every day,
+which is the only edge it brings: reading, not speed or prediction. It never competes with fast feeds; the trade
+itself waits for the open and is mechanical.
 
-## What a small account changes
+## What Claude reads
 
-- **Options often don't fit.** At 5% of $1,500 the budget is about $75, which buys a call on a $10-$30 stock
-  but almost nothing near the money on a $200-$400 one. Narrow spreads were the answer for expensive names.
-- **The per-order cap binds before the risk budget does.** Shares are sized by the stop distance, so a tight
-  stop on an expensive stock asks for more cash than one order may use (75% of the account by default). A 2x
-  fund reaches the same risk with half the cash; that's the case funds exist for here.
-- **Fixed costs matter more.** A wide bid/ask spread or a slippy stop is a bigger share of a small trade's risk,
-  which is why legs and funds must be liquid (preflight checks both).
-
-As the account grows, more option structures fit and fewer share trades get capped, so the order above leans
-further toward options on its own.
-
-## Why most ideas are skipped
-
-The source posts levels, not trades. An idea becomes an order only when his thesis, the price action and an
-independent gamma read agree, the trend agrees (or a reversal is confirmed by price and volume), the post is
-fresh, and there's a stop and a target at least 1.5 times as far away. Watches wait for price to reach his
-level instead of chasing it. `calls stats` scores his calls by setup type, and a setup type that rarely works
-gets less benefit of the doubt.
-
-## His dip levels: buy the reclaim
-
-His most frequent setup is a level to buy during a selloff: a long-gamma floor, a king, an "optimal entry". In a
-downtrend that's catching a falling knife, and the trend rule used to skip nearly all of them. Some bounced the
-same day as he said; others kept falling, and held for days most gave it back.
-
-So these are traded only on a **confirmed reclaim**, the standard failed-breakdown entry ("spring", "undercut and
-rally"): price trades at or below his level, never through his invalidation, and then a 15-minute bar closes back
-above the level on above-average volume. The stop is his invalidation, not the swept low; the target is his next
-level; reward:risk is at least 1.5 and sizing is the normal 5%. The position is **sold by 15:45 ET the same day**.
-
-Why this version, from a replay of one week of his dip calls on 15-minute bars:
-
-| Version | What happened |
-|---|---|
-| Buy at his level, same day | Most trades, but bought every call that kept falling |
-| Reclaim, stop just under the swept low | Normal wicks stopped out most of them |
-| **Reclaim, his stop, same day** | Fewest trades, skipped every call that broke his invalidation first, smallest losses |
-| Same reclaim, held for days | Worse: overnight gaps went through the stops |
-
-One week is thin evidence, so the journal tags these `[reclaim]` and the weekly review scores them against the
-other versions.
-
-About half his dip calls name no invalidation. For those the stop is **half the stock's daily ATR below his
-level**, the same distance the playbook already uses for watch stops (`calls add` logs it as the call's
-invalidation, marked `invalid_from: atr`). In the replay, that added the calls where
-he said a level "must hold" but named nothing below it; a stop at his next level down added almost nothing, and a
-full ATR was too wide to pass 1.5 reward:risk (a wider stop can't sneak a trade in, it fails the check). The stop
-is set when the watch is added, before price gets there, so it can't be fitted to what price did. Each thesis says
-`stop: his` or `stop: atr`, and the weekly review keeps them apart; if the ATR stops lose more than 3R in total
-over their first 5 trades, the review proposes dropping them.
-
-Reclaims are bought with **shares** (a 2x fund when shares would be capped), never options: an option held for
-a few hours pays its bid/ask spread twice and its time value for nothing. And because reclaims are longs bought
-on the same bounces, each one notes the market's move from the open at entry: last week's winners all came on
-one market-wide bounce day, so the replay checks whether a market filter would have helped before one is added.
-
-## Watching between cycles
-
-Most of what an exit check reacts to is a price crossing a level, which code can see without a model.
-`rhgex monitor` (the watcher) polls quotes every minute during regular hours and exits, waking the session, only
-when something needs a look: a watch trigger, a confirmed reclaim, a plan's stop, target or 1R level, or a
-`[reclaim]` position at 15:45 ET. Each event fires once per level and day.
-
-What it can't see still needs a model check on a heartbeat: order states and stuck stops, option marks, the
-account value, earnings and expiry dates, a fading thesis. The heartbeat scales with what's at risk:
-
-| Held | Heartbeat | Why |
+| Source | How | For |
 |---|---|---|
-| Options, spreads, fractional shares, anything without a resting stop | 15 min | The check is their stop, or it needs Robinhood data |
-| Shares or 2x funds with resting stops | 30 min | The broker's stop protects them; the watcher catches the levels |
-| Only watches, or nothing | 60 min (30 before 15:30 ET) | The watcher catches triggers within about a minute; the 30-minute cap is for reading his new posts |
+| The gappers | Robinhood's scanner (`preview_scan`), at 9:00 ET | the candidates: gap ≥ 4%, price ≥ $5, market cap ≥ $300M, liquid |
+| Today's reporters | Robinhood's earnings calendar | earnings catalysts |
+| Same-day filings | `fp news` → SEC EDGAR (8-K and its press-release exhibit, Form 4, offerings) | the primary document behind the move |
+| Headlines | `fp news` → Alpaca's news API (Benzinga) | moves with no filing: analyst actions, partnerships, sector news |
+| Older filings | Robinhood's filing tools | context: last quarter's guidance, risk factors |
 
-Its quotes come from Yahoo (a script can't call Robinhood) and can lag, so an event is a reason to look, never a
-trade: every action is confirmed on a Robinhood quote first. If quotes stop, it says so (`FEED_DOWN`) and the
-loop falls back to 15-minute checks, so a dead watcher never looks like a quiet market.
+Each candidate gets one **read**, a fixed form saved with `fp read add`: the catalyst type, whether it's new, its
+materiality (1-5, with a written rubric), whether the gap is smaller than, about right for, or bigger than the
+news, red flags (dilution, going concern, a pending offering, promotion), the exact quotes behind each field, and
+a confidence. A second pass argues the other side and can only lower the read. Every field must come from a
+quote; a fact the sources don't state is `null`, never a guess.
 
-## How the rules learn
+## From read to order
 
-Rules change only on evidence, and only by the owner's decision; Claude proposes them in the weekly review.
+1. **Gate** (`fp gate`): the catalyst is earnings, guidance, a contract with a dollar figure, an approval or a
+   product; it's new; materiality is at least 4 after the challenge; the stock gapped up at least 4%; the gap
+   fits or understates the news; no red flags; confidence at least 0.5. Any FAIL is a skip, journaled with the
+   read it cites.
+2. **Shortlist:** at most 3 a day (the hook's daily cap), ranked by materiality, then how much the gap
+   understates the news.
+3. **The opening range:** the first 5 minutes' high and low. `fp orb` turns them into a buy stop-limit a cent
+   above the high (its limit a tenth of the range higher), a stop at the low, and a target at 2R. Size: **5% of
+   the account** at risk, counted from the limit (the worst fill), capped by the hook's order limit.
+4. **Preflight and plan:** `fp preflight` checks the account-level rules (blocked symbols, reward:risk ≥ 1.5,
+   earnings, open risk, sector, revenge trades, the daily count); the exit plan is on file before the order, or
+   the hook refuses it.
+5. **The order rests at the broker.** Claude's latency doesn't matter: the breakout triggers it. One that hasn't
+   triggered by 10:30 ET is cancelled.
 
-| Evidence | Tool | What it answers |
-|---|---|---|
-| His calls, scored | `calls add` / `calls stats` | How often each kind of call he makes hits its target before its invalidation |
-| Tagged trades | `record`, the **By setup tag** table | How each playbook and trial actually did (`[reclaim]`, `[breakdown]`, `[leveraged trial]`, and reclaims by stop type) |
-| His dip calls, replayed | `replay` | Dip-buy vs reclaim vs reclaim held on 15-minute bars (plus what-ifs: a 1.2 R:R floor, a near touch), by stop type and by the market at entry: a bigger sample than live trades |
-| The watcher | `monitor --stats` | Wake-ups it caused vs a 15-minute loop, and which events fired |
-| Limits that bound | the journal's skips | Whether the entry cap, theme cap or Robinhood's spread refusal is costing trades |
+## Exits
 
-A trial has a review date or a trade count; at either, the review proposes keep, change or drop.
+- a protective stop at the range's low, resting at the broker as soon as the entry fills
+- the stop moves to breakeven at 1R; the 2R target sells it all
+- everything is sold by **15:50 ET** the same day: overnight holds aren't part of this strategy yet
+- the watcher (`fp monitor`) polls prices with no model in it and wakes Claude only when a level is crossed
+
+## How it's measured
+
+The weekly review asks one question above all: **do the reads predict anything?** `fp calibrate` lines every
+read up with the P/L of the trade that cited it: do materiality 5s beat 4s, does a gap that understates the news
+beat one that fits, which catalysts work. After about 30 trades:
+
+- **If the scores separate winners from losers,** the reads add an edge: tighten the gate toward the best scores.
+- **If they don't,** the reads aren't adding anything and the strategy is just the breakout rule. Then the
+  question is whether that rule alone is worth keeping, and the review says so plainly.
+
+Skipped reads count too: a sample of the stocks the gate passed over is checked against their day, so the review
+sees what the gate missed as well as what it caught.
 
 ## What can still go wrong
 
-- **Gaps.** A stop only caps the loss if price trades through it. An overnight gap can blow past it, and on a
-  2x fund the gap counts double. No holding through earnings and the shorter fund time stop are the defenses.
-- **Days without a session.** Only resting stops protect positions; spreads and fractional shares have none.
-- **No posts.** If X logs out of Chrome, the cycle can't read him; it notifies you and trades nothing new from
-  posts until you log back in. Exits and watches keep working.
-- **The source.** His levels are an input with a mixed record; the journal and `calls stats` show how much to
-  trust them.
-- **Real money.** Fund the account with what you can lose. That balance is the true limit.
+- **Small edges, real costs.** Fast-moving names slip on fills; the paper engine fills conservatively (stops at
+  the trigger or worse, limits at the ask) so paper results aren't flattering.
+- **Correlation.** Three longs on one morning are partly one market bet; the shortlist is capped and every
+  trade's thesis notes the market at entry, so the review can test a market filter before anyone adds one.
+- **Data gaps.** Same-day filings can lag on Robinhood; `fp news` reads EDGAR directly, and a missing source is
+  reported, not guessed around. A move with no findable catalyst is `none_found`, which the gate refuses.
+- **The morning has to happen.** A missed pre-market cycle means no trades that day, not worse trades: nothing is
+  entered without a read saved that morning.
+- **Usage.** Reading 15 names a day uses Claude tokens; the weekly review tracks it, and the challenge pass can
+  run on a smaller model.

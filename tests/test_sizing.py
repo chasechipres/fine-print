@@ -1,6 +1,6 @@
 import unittest
 
-from rhgex import sizing
+from fineprint import sizing
 
 
 class Sizing(unittest.TestCase):
