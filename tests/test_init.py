@@ -269,6 +269,15 @@ class Fresh(Base):
         on_remote = run_out("git", "ls-tree", "-r", "--name-only", "origin/main", cwd=self.private).split()
         self.assertNotIn("state/session.lock", on_remote)  # the release went up on its own
 
+    def test_the_lock_is_published_even_if_an_old_gitignore_hides_it(self):
+        self.with_remote()
+        gi = self.private / ".gitignore"
+        gi.write_text(gi.read_text().replace("!state/session.lock", ""))
+        (self.private / "state" / "session.lock").write_text('{"machine": "pc", "time": "2026-12-02T09:00:00"}')
+        init._publish(self.private, init.LOCK_FILE, "take")
+        on_remote = run_out("git", "ls-tree", "-r", "--name-only", "origin/main", cwd=self.private).split()
+        self.assertIn("state/session.lock", on_remote)
+
     def test_a_conflicting_pull_is_aborted(self):
         self.with_remote()
         other = Path(tempfile.mkdtemp())
@@ -278,9 +287,10 @@ class Fresh(Base):
         (other / "private" / "state" / "session.lock").write_text('{"machine": "vm", "time": "2026-12-02T09:00:00"}')
         init._publish(other / "private", init.LOCK_FILE, "vm takes the lock")
         (self.private / "state" / "session.lock").write_text('{"machine": "pc", "time": "2026-12-02T09:00:01"}')
+        run("git", "config", "pull.rebase", "false", cwd=self.private)  # merge on pull, as many setups do
         with self.assertRaisesRegex(ValueError, "pull failed"):
             init._publish(self.private, init.LOCK_FILE, "pc takes the lock")
-        self.assertFalse(init.conflicted(self.private))
+        self.assertFalse(init.conflicted(self.private))  # the conflicting merge was started, then aborted
         self.assertNotEqual(subprocess.run(["git", "rev-parse", "-q", "--verify", "MERGE_HEAD"], cwd=self.private,
                                            capture_output=True, env=init.clean_env()).returncode, 0)
 
@@ -299,10 +309,10 @@ class Fresh(Base):
         self.assertNotIn("!logs/calls.json", rules)  # the old strategy's goes
         self.assertIn("!state/paper_account.json", rules)
         text = readme.read_text()
-        self.assertIn("[fine-print](https://github.com/me/fine-print)", text)
+        self.assertIn("[fine-print](https://github.com/me/rh-gex-trader)", text)  # GitHub redirects the URL
         self.assertIn("`fp record --readme`", text)
         self.assertIn("Commit with fp sync; synced to fine-print-private.", text)
-        self.assertNotIn("rh-gex-trader", text)
+        self.assertNotIn("rh-gex-trader", text.replace("https://github.com/me/rh-gex-trader", ""))
         self.assertNotIn("rhgex", text)
 
 

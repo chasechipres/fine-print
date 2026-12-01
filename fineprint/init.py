@@ -223,21 +223,27 @@ def _old_paper(private: Path) -> dict | None:
     return json.loads(p.read_text()) if p.exists() else None
 
 
-def _publish(private: Path, rel: str, message: str) -> None:
-    """Commit and push one file (or its removal) alone, leaving every other change in private/ uncommitted. A pull
-    that stops on a conflict is aborted, so private/ is never left mid-merge."""
-    if not remote(private):
-        return
-    git("add", "-A", "--", rel, cwd=private)
-    if git("diff", "--cached", "--quiet", "--", rel, cwd=private, check=False).returncode:
-        res = git("commit", "-q", "-m", message, "--", rel, cwd=private, check=False)
-        if res.returncode:
-            raise ValueError(f"commit refused: {(res.stdout + res.stderr).strip()}")
+def _pull_or_abort(private: Path) -> None:
+    """Pull private/; a pull that stops on a conflict is aborted, so private/ is never left mid-merge."""
     res = git("pull", "--no-edit", "-q", cwd=private, check=False)
     if res.returncode:
         if git("rev-parse", "-q", "--verify", "MERGE_HEAD", cwd=private, check=False).returncode == 0:
             git("merge", "--abort", cwd=private, check=False)
-        raise ValueError(f"pull failed: {(res.stdout + res.stderr).strip()}")
+        raise ValueError(f"pull failed (private/ left as it was): {(res.stdout + res.stderr).strip()}")
+
+
+def _publish(private: Path, rel: str, message: str) -> None:
+    """Commit and push one file (or its removal) alone, leaving every other change in private/ uncommitted."""
+    if not remote(private):
+        return
+    res = git("add", "-A", "-f", "--", rel, cwd=private, check=False)  # -f: even if an old .gitignore hides it
+    if res.returncode:
+        raise ValueError(f"git add {rel} failed: {(res.stdout + res.stderr).strip()}")
+    if git("diff", "--cached", "--quiet", "--", rel, cwd=private, check=False).returncode:
+        res = git("commit", "-q", "-m", message, "--", rel, cwd=private, check=False)
+        if res.returncode:
+            raise ValueError(f"commit refused: {(res.stdout + res.stderr).strip()}")
+    _pull_or_abort(private)
     res = git("push", "-q", cwd=private, check=False)
     if res.returncode:
         raise ValueError(f"push failed: {(res.stdout + res.stderr).strip()}")
@@ -254,11 +260,15 @@ def _merged_gitignore(old: str, template: str) -> str:
 
 
 def _renamed_readme(text: str) -> str:
-    """The README's own words, pointed at fine-print instead of rh-gex-trader: the name, links and commands."""
+    """The README's own words, pointed at fine-print instead of rh-gex-trader: the name and commands. URLs are left
+    as they are: GitHub redirects a renamed repo's old address, so they work before and after the public rename."""
     import re
 
-    text = text.replace("rh-gex-trader", "fine-print")  # also rh-gex-trader-private and github.com/.../rh-gex-trader
-    return re.sub(r"\brhgex\b", "fp", text)
+    def words(part: str) -> str:
+        return re.sub(r"\brhgex\b", "fp", part.replace("rh-gex-trader", "fine-print"))
+
+    parts = re.split(r"(https?://[^\s)>\]]+)", text)  # odd indexes are URLs
+    return "".join(p if i % 2 else words(p) for i, p in enumerate(parts))
 
 
 def _fresh_checks(private: Path, cash: float | None) -> bool:
@@ -297,7 +307,7 @@ def fresh(cash: float | None = None, private: Path = paths.PRIVATE, template: Pa
     if not (private / ".git").exists():
         raise ValueError("private/ isn't set up; run `fp init` first")
     if remote(private):
-        sync("", pull_only=True, private=private)
+        _pull_or_abort(private)
     _fresh_checks(private, cash)  # refuse early: no lock taken, nothing pushed
     lock_path = private / LOCK_FILE
     lock.acquire(lock_path)  # refuses while another machine holds it
