@@ -1,7 +1,7 @@
 [project]
-name = "rh-gex-trader"
-version = "0.1.0"
-description = "Claude Code trading agent: GEX insights + technicals/fundamentals, Robinhood MCP execution behind hard guardrails"
+name = "fine-print"
+version = "0.2.0"
+description = "Claude Code trading agent: reads the news and filings behind stocks in play, code decides, Robinhood MCP executes behind hard guardrails"
 readme = "README.md"
 authors = [
     { name = "Chase Chipres" }
@@ -11,8 +11,16 @@ dependencies = [
     "yfinance>=1.7.0",
 ]
 
-[tool.uv]
-package = false
+[project.scripts]
+fp = "fineprint:main"
+
+[build-system]
+requires = ["uv_build>=0.8,<0.13"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "fineprint"
+module-root = ""
 
 [dependency-groups]
 dev = [

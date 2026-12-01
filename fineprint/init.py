@@ -1,16 +1,13 @@
 """Set up and sync private/: your own limits, blocked symbols, notes, journal and exit plans.
 
-`rhgex init` is safe to re-run: it creates whatever is missing from templates/private/, never overwrites a file,
+`fp init` is safe to re-run: it creates whatever is missing from templates/private/, never overwrites a file,
 and ends with a status report. Three ways in:
-    rhgex init                      new private folder, tracked only on this machine (a local git repo)
-    rhgex init --github             same, plus a private GitHub repo <you>/rh-gex-trader-private to sync through
-    rhgex init --clone              a second machine: clone <you>/rh-gex-trader-private
+    fp init                      new private folder, tracked only on this machine (a local git repo)
+    fp init --github             same, plus a private GitHub repo <you>/fine-print-private to sync through
+    fp init --clone              a second machine: clone <you>/fine-print-private
 <you> is whoever `gh` is logged in as; pass a NAME or URL to either flag to use another repo.
---migrate also copies the files from before the split (guardrails.toml, state/, logs/, notes/) into private/,
-from disk or, once a pull has deleted them, from git history, and fills private/README.md's track record. The report's `from_history` names the commit each
-recovered file came from; check it, and pass --from REV to read them from a commit you choose instead.
 
-`rhgex sync` commits private/ and, when it has a remote, pulls and pushes it. Every cycle uses it.
+`fp sync` commits private/ and, when it has a remote, pulls and pushes it. Every cycle uses it.
 """
 
 import functools
@@ -21,25 +18,11 @@ from pathlib import Path
 
 from . import paths
 
-# Files kept in the public repo before the split -> where they live in private/ now.
-LEGACY = {
-    "guardrails.toml": "guardrails.toml",
-    "state/plans.json": "state/plans.json",
-    "state/ledger.jsonl": "state/ledger.jsonl",
-    "state/session.lock": "state/session.lock",
-    "logs/journal.jsonl": "logs/journal.jsonl",
-    "logs/wash_sales.jsonl": "logs/wash_sales.jsonl",
-    "notes/insights.md": "notes/insights.md",
-    "notes/heatseeker-guide.md": "notes/heatseeker-guide.md",
-    "notes/posts": "notes/posts",
-    "notes/reviews": "notes/reviews",
-}
-LOCAL_ONLY = {"state/account.json": "state/account.json"}  # never in git; carried over on every machine
 # Files under the ignored state/ and logs/ that every machine needs. `sync` un-ignores any of them an older
-# .gitignore still hides (init never overwrites it), so a watch or a scored call never stays on one machine.
-SYNCED = ("state/plans.json", "state/ledger.jsonl", "state/session.lock", "state/watches.json",
-          "logs/journal.jsonl", "logs/wash_sales.jsonl", "logs/calls.json")
-REPO_NAME = "rh-gex-trader-private"  # every user's private repo, under their own GitHub account
+# .gitignore still hides (init never overwrites it), so the paper account or a plan never stays on one machine.
+SYNCED = ("state/plans.json", "state/ledger.jsonl", "state/session.lock", "state/paper.json",
+          "logs/journal.jsonl", "logs/wash_sales.jsonl")
+REPO_NAME = "fine-print-private"  # every user's private repo, under their own GitHub account
 AUTO = "auto"  # --clone with no URL: <gh user>/REPO_NAME
 
 
@@ -84,55 +67,13 @@ def clone_url(clone: str) -> str:
     return f"https://github.com/{gh_user()}/{REPO_NAME}.git" if clone == AUTO else clone
 
 
-def _write_new(dest: Path, data: bytes, template: Path | None = None) -> bool:
-    """Write dest unless it exists. With template, a dest still identical to its template copy is replaced too."""
-    if dest.exists() and not (template and template.is_file() and dest.read_bytes() == template.read_bytes()):
+def _write_new(dest: Path, data: bytes) -> bool:
+    """Write dest unless it exists."""
+    if dest.exists():
         return False
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_bytes(data)
     return True
-
-
-def _from_history(rel: str, root: Path, rev: str = "") -> tuple[dict[str, bytes], str]:
-    """rel's content (a file, or every file under a folder) at rev, or else just before the commit that deleted it,
-    and which commit that was ("<short sha> <subject>")."""
-    if not rev:
-        # --first-parent: follow this branch's own line (the commit that merged the split), never a side branch.
-        sha = git("log", "--first-parent", "--diff-filter=D", "-1", "--format=%H", "--", rel, cwd=root,
-                  check=False).stdout.strip()
-        if not sha:
-            return {}, ""
-        rev = f"{sha}^"
-    names = git("ls-tree", "-r", "--name-only", rev, "--", rel, cwd=root, check=False).stdout.split()
-    if not names:
-        return {}, ""
-    source = git("log", "-1", "--format=%h %s", rev, cwd=root).stdout.strip()
-    return {n: subprocess.run(["git", "show", f"{rev}:{n}"], cwd=root, check=True, capture_output=True,
-                              env=clean_env()).stdout for n in names}, source
-
-
-def copy_legacy(mapping: dict[str, str], root: Path, private: Path, history: bool,
-                template: Path | None = None, rev: str = "", sources: dict | None = None) -> list[str]:
-    """Copy each old path into private/, from disk or (history=True) from git. With rev, git wins over disk.
-    sources, if given, collects old path -> the commit a file came from."""
-    copied = []
-    for old, new in mapping.items():
-        src, source = root / old, ""
-        if history and rev:
-            files, source = _from_history(old, root, rev)
-        elif src.is_file():
-            files = {old: src.read_bytes()}
-        elif src.is_dir():
-            files = {p.relative_to(root).as_posix(): p.read_bytes() for p in src.rglob("*") if p.is_file()}
-        else:
-            files, source = _from_history(old, root) if history else ({}, "")
-        written = [n for n, data in files.items()
-                   if _write_new(private / (new + n[len(old):]), data,
-                                 template / (new + n[len(old):]) if template else None)]
-        copied += written
-        if written and source and sources is not None:
-            sources[old] = source
-    return copied
 
 
 def copy_templates(template: Path, private: Path) -> list[str]:
@@ -169,32 +110,15 @@ def status(private: Path = paths.PRIVATE, template: Path = paths.TEMPLATE) -> di
         "exists": private.is_dir(),
         "git_repo": (private / ".git").exists(),
         "guardrails": (private / "guardrails.toml").exists(),
-        "sync": url or "local only: commits stay on this machine (add a remote with `rhgex init --github`)",
+        "sync": url or "local only: commits stay on this machine (add a remote with `fp init --github`)",
         "missing_template_files": missing,
         "new_limits_to_add": missing_limits(private, template),
     }
 
 
-def fill_track_record(private: Path) -> float | None:
-    """Rebuild private/README.md's track record from the journal and the latest recorded account value."""
-    import json
-
-    from . import exits, record
-
-    accounts = private / "state" / "account.json"
-    recs = [r for r in json.loads(accounts.read_text()).values() if r.get("total_value")] if accounts.exists() else []
-    value = max(recs, key=lambda r: (r.get("date", ""), r.get("time", "")))["total_value"] if recs else None
-    entries = record.load(private / "logs" / "journal.jsonl")
-    plans = exits.load(private / "state" / "plans.json")
-    record.write_readme(record.render(record.summarize(entries, plans), value), private / "README.md")
-    return value
-
-
-def init(clone: str = "", github: str = "", migrate: bool = False, root: Path = paths.ROOT,
-         private: Path = paths.PRIVATE, template: Path = paths.TEMPLATE, rev: str = "") -> dict:
+def init(clone: str = "", github: str = "", root: Path = paths.ROOT, private: Path = paths.PRIVATE,
+         template: Path = paths.TEMPLATE) -> dict:
     report: dict = {}
-    if rev and git("rev-parse", "--verify", "-q", f"{rev}^{{commit}}", cwd=root, check=False).returncode:
-        raise ValueError(f"--from {rev}: no such commit")
     if clone:
         if private.exists() and any(private.iterdir()):
             raise ValueError(f"{private} already exists and isn't empty; move it aside to clone into it")
@@ -202,16 +126,7 @@ def init(clone: str = "", github: str = "", migrate: bool = False, root: Path = 
         git("clone", clone, str(private), cwd=root)
         report["cloned"] = clone
     private.mkdir(exist_ok=True)
-    if migrate:
-        sources: dict[str, str] = {}
-        report["migrated"] = copy_legacy(LEGACY, root, private, history=True, template=template, rev=rev,
-                                         sources=sources)
-        if sources:
-            report["from_history"] = sources
-    report["carried_over"] = copy_legacy(LOCAL_ONLY, root, private, history=False)
     report["created"] = copy_templates(template, private)
-    if migrate:
-        report["track_record_account_value"] = fill_track_record(private)
     if not (private / ".git").exists():
         git("init", "-q", "-b", "main", cwd=private)
     git("config", "core.hooksPath", "../.githooks", cwd=private)  # the secret scan runs on private commits too
@@ -222,7 +137,7 @@ def init(clone: str = "", github: str = "", migrate: bool = False, root: Path = 
             git("config", key, theirs, cwd=private)
     if not git("rev-parse", "--verify", "-q", "HEAD", cwd=private, check=False).stdout.strip():
         git("add", "-A", cwd=private)
-        git("commit", "-q", "-m", "private: initial setup from rhgex init", cwd=private)
+        git("commit", "-q", "-m", "private: initial setup from fineprint init", cwd=private)
     if github and not remote(private):
         subprocess.run(["gh", "repo", "create", github, "--private", "--source", str(private),
                         "--remote", "origin", "--push"], check=True, capture_output=True, text=True, env=clean_env())
@@ -244,7 +159,7 @@ def unignore_synced(private: Path) -> list[str]:
 def sync(message: str, pull_only: bool = False, private: Path = paths.PRIVATE) -> dict:
     """Commit private/, then pull and push it if it has a remote. A conflict stops here for the user."""
     if not (private / ".git").exists():
-        raise ValueError("private/ isn't set up; run `uv run python -m rhgex init` (see README)")
+        raise ValueError("private/ isn't set up; run `uv run fp init` (see README)")
     out: dict = {"committed": False, "pulled": False, "pushed": False}
     if not pull_only:
         if added := unignore_synced(private):

@@ -16,19 +16,21 @@
       "Edit(./private/state/**)"
     ],
     "allow": [
-      "Bash(uv run python -m rhgex research*)",
-      "Bash(uv run python -m rhgex gex*)",
-      "Bash(uv run python -m rhgex check*)",
-      "Bash(uv run python -m rhgex blocks*)",
-      "Bash(uv run python -m rhgex journal*)",
-      "Bash(uv run python -m rhgex exits*)",
-      "Bash(uv run python -m rhgex plan*)",
-      "Bash(uv run python -m rhgex record*)",
-      "Bash(uv run python -m rhgex calls*)",
-      "Bash(uv run python -m rhgex wash*)",
-      "Bash(uv run python -m rhgex watch*)",
-      "Bash(uv run python -m rhgex sync*)",
-      "Bash(uv run python -m rhgex init --check*)",
+      "Bash(uv run fp research*)",
+      "Bash(uv run fp news*)",
+      "Bash(uv run fp read*)",
+      "Bash(uv run fp gate*)",
+      "Bash(uv run fp orb*)",
+      "Bash(uv run fp calibrate*)",
+      "Bash(uv run fp check*)",
+      "Bash(uv run fp blocks*)",
+      "Bash(uv run fp journal*)",
+      "Bash(uv run fp exits*)",
+      "Bash(uv run fp plan*)",
+      "Bash(uv run fp record*)",
+      "Bash(uv run fp wash*)",
+      "Bash(uv run fp sync*)",
+      "Bash(uv run fp init --check*)",
       "Edit(./private/notes/**)"
     ],
     "ask": [
@@ -36,11 +38,11 @@
       "Bash(git push -f*)",
       "Bash(git push * --force*)",
       "Bash(git push * -f*)",
-      "Edit(./rhgex/hook.py)",
-      "Edit(./rhgex/guardrails.py)",
-      "Edit(./rhgex/dailyloss.py)",
-      "Edit(./rhgex/exits.py)",
-      "Edit(./rhgex/paths.py)",
+      "Edit(./fineprint/hook.py)",
+      "Edit(./fineprint/guardrails.py)",
+      "Edit(./fineprint/dailyloss.py)",
+      "Edit(./fineprint/exits.py)",
+      "Edit(./fineprint/paths.py)",
       "Edit(./private/guardrails.toml)",
       "Edit(./templates/private/guardrails.toml)",
       "Edit(./.claude/settings.json)"
@@ -67,7 +69,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "cd \"$CLAUDE_PROJECT_DIR\" && { PY=.venv/bin/python; [ -x .venv/Scripts/python.exe ] && PY=.venv/Scripts/python.exe; \"$PY\" -m rhgex hook pre; } || { echo 'rhgex guardrail hook failed to run; blocking Robinhood call' >&2; exit 2; }"
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && { PY=.venv/bin/python; [ -x .venv/Scripts/python.exe ] && PY=.venv/Scripts/python.exe; \"$PY\" -m fineprint hook pre; } || { echo 'fine-print guardrail hook failed to run; blocking Robinhood call' >&2; exit 2; }"
           }
         ]
       }
@@ -78,7 +80,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "cd \"$CLAUDE_PROJECT_DIR\" && PY=.venv/bin/python; [ -x .venv/Scripts/python.exe ] && PY=.venv/Scripts/python.exe; \"$PY\" -m rhgex hook post"
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && PY=.venv/bin/python; [ -x .venv/Scripts/python.exe ] && PY=.venv/Scripts/python.exe; \"$PY\" -m fineprint hook post"
           }
         ]
       }

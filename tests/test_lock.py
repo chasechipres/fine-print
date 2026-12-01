@@ -3,7 +3,7 @@ import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from rhgex import lock
+from fineprint import lock
 
 NOW = datetime(2026, 10, 14, 7, 13)
 

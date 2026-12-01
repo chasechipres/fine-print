@@ -7,7 +7,7 @@ from datetime import date
 from pathlib import Path
 from unittest import mock
 
-from rhgex import guardrails, hook, paper, record
+from fineprint import guardrails, hook, paper, record
 from tests import template_guardrails
 
 NOW = "2026-11-03T07:00:00"
@@ -87,6 +87,29 @@ class Paper(unittest.TestCase):
         out = paper.check({key: (0.50, 0.60)}, path=self.path, now=NOW)
         self.assertEqual(out["fills"], [])
         self.assertEqual(len(out["stuck_stops"]), 1)
+
+    def test_breakout_entry_rests_until_the_ask_reaches_the_stop(self):
+        r = self.order("CRWV", "buy", 10, "stop_limit", limit=53.20, stop=53.01, quotes={"CRWV": (52.80, 52.85)})
+        self.assertNotIn("fill", r)
+        out = paper.check({"CRWV": (53.05, 53.10)}, path=self.path, now=NOW)
+        self.assertEqual(out["fills"][0]["price"], 53.10)
+
+    def test_breakout_touched_by_a_high_fills_at_its_trigger(self):
+        self.order("CRWV", "buy", 10, "stop_limit", limit=53.20, stop=53.01, quotes={"CRWV": (52.80, 52.85)})
+        out = paper.check({"CRWV": (52.90, 52.95)}, path=self.path, highs=lambda s, t: 53.30, now=NOW)
+        self.assertEqual(out["fills"][0]["price"], 53.01)  # it came back: no better than the trigger
+
+    def test_breakout_past_its_limit_rests(self):
+        self.order("CRWV", "buy", 10, "stop_limit", limit=53.20, stop=53.01, quotes={"CRWV": (52.80, 52.85)})
+        out = paper.check({"CRWV": (53.50, 53.55)}, path=self.path, now=NOW)
+        self.assertEqual((out["fills"], len(out["stuck_stops"])), ([], 1))
+        self.assertEqual(paper.cancel("CRWV", path=self.path)["cancelled"], [1])
+
+    def test_buy_stops_are_stop_limits_on_shares(self):
+        with self.assertRaisesRegex(ValueError, "stop_limit"):
+            self.order("CRWV", "buy", 10, "stop_market", stop=53.01)
+        with self.assertRaisesRegex(ValueError, "at or above its stop"):
+            self.order("CRWV", "buy", 10, "stop_limit", limit=52.90, stop=53.01)
 
     def test_daily_loss_stop_refuses_new_entries(self):
         self.order("CRWV", "buy", 20, limit=53.10, quotes={"CRWV": (53.00, 53.05)})
