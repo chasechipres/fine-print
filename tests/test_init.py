@@ -232,11 +232,57 @@ class Fresh(Base):
         with self.assertRaisesRegex(ValueError, "positions or open orders"):
             init.fresh(1500, self.private, self.template)
         on_remote = run_out("git", "ls-tree", "-r", "--name-only", "origin/main", cwd=self.private).split()
-        self.assertNotIn("state/session.lock", on_remote)  # taken, then released, both pushed
+        self.assertNotIn("state/session.lock", on_remote)
         self.assertIn("CLAUDE.md", run_out("git", "status", "--porcelain", cwd=self.private))  # still uncommitted
         log = run_out("git", "log", "--format=%s", "-3", cwd=self.private)
-        self.assertIn("release the session lock", log)
-        self.assertIn("take the session lock", log)
+        self.assertNotIn("session lock", log)  # refused before taking the lock: nothing pushed at all
+
+    def test_a_refusal_after_the_lock_releases_it_on_the_remote(self):
+        self.with_remote()
+        checks = iter([True, ValueError("another machine moved first")])
+
+        def fake_checks(private, cash):
+            r = next(checks)
+            if isinstance(r, Exception):
+                raise r
+            return r
+
+        with mock.patch.object(init, "_fresh_checks", fake_checks), self.assertRaisesRegex(ValueError, "moved first"):
+            init.fresh(1500, self.private, self.template)
+        on_remote = run_out("git", "ls-tree", "-r", "--name-only", "origin/main", cwd=self.private).split()
+        self.assertNotIn("state/session.lock", on_remote)
+        log = run_out("git", "log", "--format=%s", "-2", cwd=self.private)
+        self.assertIn("stopped, release the session lock", log)
+
+    def test_a_failed_final_sync_still_releases_the_lock(self):
+        self.with_remote()
+
+        def failing_sync(message, pull_only=False, private=None):
+            if message.startswith("fresh start: fine-print"):
+                raise ValueError("push failed: network")
+            return init.__dict__["_real_sync"](message, pull_only, private)
+
+        init._real_sync = init.sync
+        self.addCleanup(delattr, init, "_real_sync")
+        with mock.patch.object(init, "sync", failing_sync), self.assertRaisesRegex(ValueError, "run `fp sync`"):
+            init.fresh(1500, self.private, self.template)
+        on_remote = run_out("git", "ls-tree", "-r", "--name-only", "origin/main", cwd=self.private).split()
+        self.assertNotIn("state/session.lock", on_remote)  # the release went up on its own
+
+    def test_a_conflicting_pull_is_aborted(self):
+        self.with_remote()
+        other = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, other, ignore_errors=True)
+        init.init(clone=str(self.root / "remote.git"), root=other, private=other / "private", template=self.template)
+        (other / "private" / "state").mkdir(exist_ok=True)
+        (other / "private" / "state" / "session.lock").write_text('{"machine": "vm", "time": "2026-12-02T09:00:00"}')
+        init._publish(other / "private", init.LOCK_FILE, "vm takes the lock")
+        (self.private / "state" / "session.lock").write_text('{"machine": "pc", "time": "2026-12-02T09:00:01"}')
+        with self.assertRaisesRegex(ValueError, "pull failed"):
+            init._publish(self.private, init.LOCK_FILE, "pc takes the lock")
+        self.assertFalse(init.conflicted(self.private))
+        self.assertNotEqual(subprocess.run(["git", "rev-parse", "-q", "--verify", "MERGE_HEAD"], cwd=self.private,
+                                           capture_output=True, env=init.clean_env()).returncode, 0)
 
     def test_merges_gitignore_and_points_the_readme_at_fine_print(self):
         self.old_folder()
@@ -244,8 +290,8 @@ class Fresh(Base):
         gi.write_text(gi.read_text() + "!logs/calls.json\nscratch/\n")
         readme = self.private / "README.md"
         readme.write_text("This is your private half of [rh-gex-trader](https://github.com/me/rh-gex-trader), "
-                          "refreshed by `rhgex record --readme`.\n\n<!-- track-record:start -->\nold\n"
-                          "<!-- track-record:end -->\n")
+                          "refreshed by `rhgex record --readme`. Commit with rhgex sync; synced to "
+                          "rh-gex-trader-private.\n\n<!-- track-record:start -->\nold\n<!-- track-record:end -->\n")
         init.sync("old readme", private=self.private)
         init.fresh(1500, self.private, self.template)
         rules = gi.read_text().splitlines()
@@ -255,7 +301,9 @@ class Fresh(Base):
         text = readme.read_text()
         self.assertIn("[fine-print](https://github.com/me/fine-print)", text)
         self.assertIn("`fp record --readme`", text)
+        self.assertIn("Commit with fp sync; synced to fine-print-private.", text)
         self.assertNotIn("rh-gex-trader", text)
+        self.assertNotIn("rhgex", text)
 
 
 class Conflicts(Base):

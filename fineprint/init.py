@@ -224,7 +224,8 @@ def _old_paper(private: Path) -> dict | None:
 
 
 def _publish(private: Path, rel: str, message: str) -> None:
-    """Commit and push one file (or its removal) alone, leaving every other change in private/ uncommitted."""
+    """Commit and push one file (or its removal) alone, leaving every other change in private/ uncommitted. A pull
+    that stops on a conflict is aborted, so private/ is never left mid-merge."""
     if not remote(private):
         return
     git("add", "-A", "--", rel, cwd=private)
@@ -232,10 +233,14 @@ def _publish(private: Path, rel: str, message: str) -> None:
         res = git("commit", "-q", "-m", message, "--", rel, cwd=private, check=False)
         if res.returncode:
             raise ValueError(f"commit refused: {(res.stdout + res.stderr).strip()}")
-    for step in (("pull", "--no-edit", "-q"), ("push", "-q")):
-        res = git(*step, cwd=private, check=False)
-        if res.returncode:
-            raise ValueError(f"{step[0]} failed: {(res.stdout + res.stderr).strip()}")
+    res = git("pull", "--no-edit", "-q", cwd=private, check=False)
+    if res.returncode:
+        if git("rev-parse", "-q", "--verify", "MERGE_HEAD", cwd=private, check=False).returncode == 0:
+            git("merge", "--abort", cwd=private, check=False)
+        raise ValueError(f"pull failed: {(res.stdout + res.stderr).strip()}")
+    res = git("push", "-q", cwd=private, check=False)
+    if res.returncode:
+        raise ValueError(f"push failed: {(res.stdout + res.stderr).strip()}")
 
 
 def _merged_gitignore(old: str, template: str) -> str:
@@ -249,49 +254,57 @@ def _merged_gitignore(old: str, template: str) -> str:
 
 
 def _renamed_readme(text: str) -> str:
-    """The README's own words, pointed at fine-print instead of rh-gex-trader."""
+    """The README's own words, pointed at fine-print instead of rh-gex-trader: the name, links and commands."""
     import re
 
-    text = re.sub(r"\[rh-gex-trader\]\(([^)]*?)/rh-gex-trader\)", r"[fine-print](\1/fine-print)", text)
-    return text.replace("`rhgex ", "`fp ")
+    text = text.replace("rh-gex-trader", "fine-print")  # also rh-gex-trader-private and github.com/.../rh-gex-trader
+    return re.sub(r"\brhgex\b", "fp", text)
+
+
+def _fresh_checks(private: Path, cash: float | None) -> bool:
+    """Every reason to refuse --fresh, checked before anything changes. Returns whether this is the first machine."""
+    from . import exits
+
+    old = _old_paper(private)
+    if old and (old.get("positions") or any(o.get("state") == "open" for o in old.get("orders", []))):
+        raise ValueError(f"the old paper account ({OLD_PAPER}) still has positions or open orders: close them "
+                         "with the old code (or `fp paper` won't see them), then run --fresh")
+    if old and old.get("active") and not (private / "state" / "paper_account.json").exists() and cash is None:
+        raise ValueError("this machine is paper trading and no fine-print paper account exists yet: pass "
+                         "--cash N to start it here, or run --fresh with --cash on the first machine and pull")
+    first = not (private / FRESH_MARK).exists()
+    if first:
+        held = exits.open_plans(exits.load(private / "state" / "plans.json"))
+        if held:
+            raise ValueError(f"open plans ({', '.join(p['symbol'] for p in held)}): close every position and "
+                             "plan under the old strategy first")
+    return first
 
 
 def fresh(cash: float | None = None, private: Path = paths.PRIVATE, template: Path = paths.TEMPLATE,
           today: str | None = None) -> dict:
-    """Move private/ from rh-gex-trader to fine-print. Every check runs before anything is removed, and the run
-    holds the session lock (published on its own, then released and published again even when a check refuses),
-    so two machines can't both be the first. The first machine removes the old files, resets the track record,
-    merges .gitignore, starts the paper account (with cash) and pushes; every later machine finds FRESH_MARK after
-    its pull and only removes its own local leftovers. A machine that was paper trading is never left without a
-    paper account: that would let the hook through to real orders."""
+    """Move private/ from rh-gex-trader to fine-print. The checks run before anything changes (a refusal never
+    touches the remote), then again under the session lock, which is published on its own so two machines can't
+    both be the first, and released and published again however the run ends. The first machine removes the old
+    files, resets the track record, merges .gitignore, starts the paper account (with cash) and pushes; every later
+    machine finds FRESH_MARK after its pull and only removes its own local leftovers. A machine that was paper
+    trading is never left without a paper account: that would let the hook through to real orders."""
     import json
     from datetime import date
 
-    from . import exits, lock, paper, record
+    from . import lock, paper, record
 
     if not (private / ".git").exists():
         raise ValueError("private/ isn't set up; run `fp init` first")
     if remote(private):
         sync("", pull_only=True, private=private)
+    _fresh_checks(private, cash)  # refuse early: no lock taken, nothing pushed
     lock_path = private / LOCK_FILE
     lock.acquire(lock_path)  # refuses while another machine holds it
+    account = private / "state" / "paper_account.json"
     try:
         _publish(private, LOCK_FILE, "fresh start: take the session lock")
-        account = private / "state" / "paper_account.json"
-        old = _old_paper(private)
-        if old and (old.get("positions") or any(o.get("state") == "open" for o in old.get("orders", []))):
-            raise ValueError(f"the old paper account ({OLD_PAPER}) still has positions or open orders: close them "
-                             "with the old code (or `fp paper` won't see them), then run --fresh")
-        if old and old.get("active") and not account.exists() and cash is None:
-            raise ValueError("this machine is paper trading and no fine-print paper account exists yet: pass "
-                             "--cash N to start it here, or run --fresh with --cash on the first machine and pull")
-        first = not (private / FRESH_MARK).exists()
-        if first:
-            held = exits.open_plans(exits.load(private / "state" / "plans.json"))
-            if held:
-                raise ValueError(f"open plans ({', '.join(p['symbol'] for p in held)}): close every position and "
-                                 "plan under the old strategy first")
-        # Checks done: from here on, change things.
+        first = _fresh_checks(private, cash)  # again: the pull may have brought another machine's move
         report: dict = {"removed_local": [p for p in OLD_LOCAL if (private / p).exists()]}
         for p in report["removed_local"]:
             (private / p).unlink()
@@ -331,6 +344,11 @@ def fresh(cash: float | None = None, private: Path = paths.PRIVATE, template: Pa
             pass
         raise
     lock.release(lock_path)
-    report["sync"] = sync("fresh start: fine-print" if first else "fresh start: local cleanup", private=private)
+    try:  # the release goes up on its own first, so a failed final sync can't leave the lock published
+        _publish(private, LOCK_FILE, "fresh start: release the session lock")
+        report["sync"] = sync("fresh start: fine-print" if first else "fresh start: local cleanup", private=private)
+    except ValueError as e:
+        raise ValueError(f"the fresh start is done here but didn't reach the private repo ({e}); run `fp sync` "
+                         "once the connection works, before any session starts on another machine") from e
     report["paper_active"] = account.exists() and json.loads(account.read_text()).get("active", False)
     return report
