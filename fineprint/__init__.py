@@ -397,7 +397,10 @@ def cmd_init(args) -> None:
     from . import init
 
     try:
-        out(init.status() if args.check else init.init(args.clone, args.github))
+        if args.fresh:
+            out(init.fresh(args.cash))
+        else:
+            out(init.status() if args.check else init.init(args.clone, args.github))
     except (ValueError, OSError) as e:
         sys.exit(f"refused: {e}")
     except subprocess.CalledProcessError as e:
@@ -532,6 +535,9 @@ def main() -> None:
     it.add_argument("--clone", nargs="?", const="auto", default="", metavar="URL",
                     help="another machine: clone your private repo (default: <your gh login>/fine-print-private)")
     it.add_argument("--check", action="store_true", help="only report what's set up and what's missing")
+    it.add_argument("--fresh", action="store_true",
+                    help="once per machine: move private/ from rh-gex-trader to fine-print (old files out, new paper)")
+    it.add_argument("--cash", type=float, help="with --fresh: start the paper account with this much")
 
     sy = sub.add_parser("sync", help="commit private/, then pull and push it when it has a remote")
     sy.add_argument("-m", "--message", default="cycle: notes, journal, plans", help="commit message")

@@ -1,9 +1,8 @@
 """Paper trading: a simulated account that takes the orders the playbook would send to Robinhood.
 
 While private/state/paper_account.json is active, the hook refuses every real place_equity_order /
-place_option_order, and orders go through `fp paper order` instead. The file syncs through the private repo; an
-older machine's local, never-synced paper.json is left alone, and only keeps paper mode on (the hook refusing
-real orders) until paper_account.json exists there. Robinhood is still the data
+place_option_order, and orders go through `fp paper order` instead. The file syncs through the private repo
+(`fp init --fresh --cash N` starts it once, when a machine moves to fine-print). Robinhood is still the data
 source: quotes come from get_equity_quotes / get_option_quotes and are passed in as `--quote KEY=BID,ASK`.
 
 The same guardrails apply as to a real order (blocked symbols, size and daily caps against the paper account's
@@ -36,39 +35,20 @@ from pathlib import Path
 from . import dailyloss, exits, guardrails, paths
 
 PAPER = paths.STATE / "paper_account.json"
-LEGACY = paths.STATE / "paper.json"  # local-only, from before the account synced; only active() still reads it
 CONTRACT_RE = re.compile(r"^([A-Z.]+) (\d{4}-\d{2}-\d{2}) (\d+(?:\.\d+)?)([CP])$")
 TYPES = ("market", "limit", "stop_market", "stop_limit")
 
 
 def active(path: Path | None = None) -> bool:
-    """Whether paper trading is on. Until a machine has the synced paper_account.json, an active paper.json from
-    before the rename still counts, so the hook keeps refusing real orders through the switch (fail closed)."""
-    if path is not None:
-        return _flag(path)
-    return _flag(PAPER) if PAPER.exists() else _flag(LEGACY)
-
-
-def _flag(path: Path) -> bool:
+    path = path or PAPER
     return path.exists() and json.loads(path.read_text()).get("active", False)
-
-
-def legacy_only() -> bool:
-    """Paper mode comes only from an old local paper.json: the synced account hasn't reached this machine."""
-    return not PAPER.exists() and _flag(LEGACY)
-
-
-LEGACY_HINT = ("this machine is in paper mode from an old local state/paper.json, and the synced paper account "
-               "(state/paper_account.json) isn't here yet: run `fp sync --pull`. If no machine has started one, "
-               "start it once with `fp paper start` on the machine that holds the session lock, never on two")
 
 
 def load(path: Path | None = None) -> dict:
     path = path or PAPER
     if not path.exists():
-        if path == PAPER and legacy_only():
-            raise ValueError(LEGACY_HINT)
-        raise ValueError("paper trading isn't started; run `fp paper start --cash 1500`")
+        raise ValueError("paper trading isn't started here: `fp sync --pull` if another machine started it, else "
+                         "`fp paper start --cash 1500` (or `fp init --fresh --cash 1500` when moving from rh-gex-trader)")
     return json.loads(path.read_text())
 
 

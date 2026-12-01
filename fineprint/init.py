@@ -7,6 +7,11 @@ and ends with a status report. Three ways in:
     fp init --clone              a second machine: clone <you>/fine-print-private
 <you> is whoever `gh` is logged in as; pass a NAME or URL to either flag to use another repo.
 
+`fp init --fresh [--cash N]` moves a private folder from rh-gex-trader to fine-print, once per machine: it
+removes the old strategy's files (posts, insights, scored calls, watches) and the old track record (journal,
+ledger, plans), keeps guardrails.toml, CLAUDE.md and the wash-sale log, and starts the fine-print paper account.
+Git history keeps everything it removes.
+
 `fp sync` commits private/ and, when it has a remote, pulls and pushes it. Every cycle uses it.
 """
 
@@ -23,7 +28,6 @@ from . import paths
 SYNCED = ("state/plans.json", "state/ledger.jsonl", "state/session.lock", "state/paper_account.json",
           "logs/journal.jsonl", "logs/wash_sales.jsonl")
 REPO_NAME = "fine-print-private"  # every user's private repo, under their own GitHub account
-LEGACY_REPO_NAME = "rh-gex-trader-private"  # the name before the rename; --clone falls back to it
 AUTO = "auto"  # --clone with no URL: <gh user>/REPO_NAME
 
 
@@ -64,19 +68,8 @@ def gh_user() -> str:
     return res.stdout.strip()
 
 
-def repo_exists(full_name: str) -> bool:
-    res = subprocess.run(["gh", "repo", "view", full_name, "--json", "name"], capture_output=True, text=True,
-                         env=clean_env())
-    return res.returncode == 0
-
-
 def clone_url(clone: str) -> str:
-    """--clone with no URL: <gh user>/REPO_NAME, or the pre-rename LEGACY_REPO_NAME when only that one exists."""
-    if clone != AUTO:
-        return clone
-    user = gh_user()
-    legacy_only = not repo_exists(f"{user}/{REPO_NAME}") and repo_exists(f"{user}/{LEGACY_REPO_NAME}")
-    return f"https://github.com/{user}/{LEGACY_REPO_NAME if legacy_only else REPO_NAME}.git"
+    return f"https://github.com/{gh_user()}/{REPO_NAME}.git" if clone == AUTO else clone
 
 
 def _write_new(dest: Path, data: bytes) -> bool:
@@ -210,3 +203,62 @@ def sync(message: str, pull_only: bool = False, private: Path = paths.PRIVATE) -
             raise ValueError(f"push failed: {(res.stdout + res.stderr).strip()}")
         out["pushed"] = True
     return out
+
+
+# The fresh start. Tracked files of the old strategy, and its old track record: git history keeps them all.
+OLD_TRACKED = ("notes/posts", "notes/insights.md", "notes/heatseeker-guide.md", "notes/reviews", "logs/calls.json",
+               "state/watches.json", "logs/journal.jsonl", "state/ledger.jsonl", "state/plans.json")
+OLD_LOCAL = ("state/paper.json", "state/monitor.json", "logs/monitor.jsonl")  # never synced: each machine's own
+FRESH_MARK = "FRESH_START"  # in private/: this folder already made the move, so a second machine only cleans up
+FRESH_REPLACED = (".gitignore", "README.md")  # the old ones name the old files and the old track record
+
+
+def fresh(cash: float | None = None, private: Path = paths.PRIVATE, template: Path = paths.TEMPLATE,
+          today: str | None = None) -> dict:
+    """Move private/ from rh-gex-trader to fine-print. The first machine removes the old files, resets the
+    README and .gitignore, starts the paper account (with cash) and pushes; every later machine finds FRESH_MARK
+    after its pull and only removes its own local leftovers. Refuses with open plans or another machine's lock."""
+    import json
+    from datetime import date
+
+    from . import exits, lock, paper
+
+    if not (private / ".git").exists():
+        raise ValueError("private/ isn't set up; run `fp init` first")
+    if remote(private):
+        sync("", pull_only=True, private=private)
+    if why := lock.held_elsewhere(private / "state" / "session.lock"):
+        raise ValueError(f"{why}; run --fresh on the machine that holds it, or once it's released")
+    report: dict = {"removed_local": [p for p in OLD_LOCAL if (private / p).exists()]}
+    for p in report["removed_local"]:
+        (private / p).unlink()
+    first = not (private / FRESH_MARK).exists()
+    if first:
+        held = exits.open_plans(exits.load(private / "state" / "plans.json"))
+        if held:
+            raise ValueError(f"open plans ({', '.join(p['symbol'] for p in held)}): close every position and plan "
+                             "under the old strategy first")
+        removed = git("rm", "-r", "-q", "--ignore-unmatch", "--", *OLD_TRACKED, cwd=private, check=False)
+        if removed.returncode:
+            raise ValueError(f"git rm failed: {removed.stderr.strip()}")
+        report["removed"] = list(OLD_TRACKED)
+        for p in OLD_TRACKED:  # an untracked copy git rm left behind (an older .gitignore hid it)
+            target = private / p
+            if target.is_file():
+                target.unlink()
+        for name in FRESH_REPLACED:
+            (private / name).write_bytes((template / name).read_bytes())
+        mark = f"rh-gex-trader -> fine-print fresh start {today or date.today()}\n"
+        (private / FRESH_MARK).write_text(mark, encoding="utf-8")
+    report["created"] = copy_templates(template, private)
+    account = private / "state" / "paper_account.json"
+    if cash is not None:
+        if account.exists():
+            report["paper"] = "already started (synced from another machine); --cash ignored"
+        else:
+            paper.start(cash, account)
+            report["paper"] = f"started with ${cash:,.2f}"
+    report["first_machine"] = first
+    report["sync"] = sync("fresh start: fine-print" if first else "fresh start: local cleanup", private=private)
+    report["paper_active"] = account.exists() and json.loads(account.read_text()).get("active", False)
+    return report

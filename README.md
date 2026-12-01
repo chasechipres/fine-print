@@ -82,3 +82,7 @@ pull changes `CLAUDE.md` or `.claude/`, Claude finishes the exit check, skips ne
 `templates/private/guardrails.toml` (the code's defaults apply until you do).
 
 This project was rh-gex-trader, which traded on a paid X account's gamma posts. Its history is still in git.
+**Moving a machine from rh-gex-trader:** pull, `uv sync`, then run `uv run fp init --fresh` once, before any
+session starts there. It removes the old strategy's files and track record from `private/` (git history keeps
+them; the wash-sale log stays) and starts the fine-print paper account. Add `--cash 1500` on the first machine
+only; the others pick the account up from the private repo.

@@ -103,8 +103,7 @@ uv run fp lock release && uv run fp sync -m "handoff"
   symbol, side, cost and order id).
 - **Shared plans, reads and paper account.** Exit plans, today's reads and `state/paper_account.json` sync too.
   A private folder made before the paper account synced gets it added to its `.gitignore` allow-list by its next
-  `fp sync`; an old local `state/paper.json` from before is left alone, and keeps the hook refusing real orders
-  until the synced paper account arrives.
+  `fp sync`.
 - **Local on purpose:** `private/state/account.json` (account values), so each machine keeps its own drawdown peak.
 - **Time zones:** cron uses each machine's clock. If they differ, say so in `private/CLAUDE.md`.
 

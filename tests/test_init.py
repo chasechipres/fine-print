@@ -18,6 +18,10 @@ def run(*args, cwd):
     subprocess.run(args, cwd=cwd, check=True, capture_output=True, env=init.clean_env())
 
 
+def run_out(*args, cwd) -> str:
+    return subprocess.run(args, cwd=cwd, check=True, capture_output=True, text=True, env=init.clean_env()).stdout
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         # Run inside a git hook (pre-commit runs these tests), git's GIT_DIR / GIT_INDEX_FILE would aim every
@@ -84,15 +88,6 @@ class UsernameDefault(Base):
             init.gh_user()
         self.assertIn("gh auth login", str(e.exception))
 
-    def test_clone_falls_back_to_the_pre_rename_repo(self):
-        with mock.patch.object(init, "gh_user", lambda: "me"):
-            with mock.patch.object(init, "repo_exists", lambda name: name == f"me/{init.LEGACY_REPO_NAME}"):
-                self.assertEqual(init.clone_url(init.AUTO), f"https://github.com/me/{init.LEGACY_REPO_NAME}.git")
-            with mock.patch.object(init, "repo_exists", lambda name: True):  # both: the new name wins
-                self.assertEqual(init.clone_url(init.AUTO), f"https://github.com/me/{init.REPO_NAME}.git")
-            with mock.patch.object(init, "repo_exists", lambda name: False):
-                self.assertEqual(init.clone_url(init.AUTO), f"https://github.com/me/{init.REPO_NAME}.git")
-
     def test_cli_flags_without_values_use_the_defaults(self):
         import fineprint
         seen = {}
@@ -105,6 +100,68 @@ class UsernameDefault(Base):
             with mock.patch.object(fineprint, "cmd_init", lambda a: parsed.update(vars(a))):
                 fineprint.main()
         self.assertEqual(parsed["clone"], init.AUTO)
+
+
+class Fresh(Base):
+    OLD = {"notes/posts/2026-10-13-0946-orcl.md": "post", "notes/insights.md": "x", "notes/heatseeker-guide.md": "x",
+           "logs/journal.jsonl": "{}\n", "state/ledger.jsonl": "{}\n", "state/plans.json": "[]",
+           "logs/calls.json": "[]", "state/watches.json": "[]", "logs/wash_sales.jsonl": "{\"symbol\": \"GME\"}\n"}
+
+    def old_folder(self):
+        self.init()
+        for rel, text in self.OLD.items():
+            (self.private / rel).parent.mkdir(parents=True, exist_ok=True)
+            (self.private / rel).write_text(text)
+        (self.private / "state" / "paper.json").write_text('{"active": true}')  # local, never synced
+        init.sync("old", private=self.private)
+
+    def tracked(self, private):
+        return run_out("git", "ls-files", cwd=private).split()
+
+    def test_first_machine_removes_the_old_strategy_and_starts_paper(self):
+        self.old_folder()
+        res = init.fresh(1500, self.private, self.template, today="2026-12-02")
+        self.assertTrue(res["first_machine"])
+        for rel in self.OLD:
+            if rel != "logs/wash_sales.jsonl":
+                self.assertFalse((self.private / rel).exists(), rel)
+        self.assertFalse((self.private / "state" / "paper.json").exists())
+        self.assertTrue((self.private / "logs" / "wash_sales.jsonl").exists())  # a tax record: kept
+        self.assertTrue((self.private / "guardrails.toml").exists())
+        self.assertIn("2026-12-02", (self.private / init.FRESH_MARK).read_text())
+        self.assertTrue(res["paper_active"])
+        tracked = self.tracked(self.private)
+        self.assertIn("state/paper_account.json", tracked)
+        self.assertNotIn("logs/journal.jsonl", tracked)
+        self.assertIn("track-record:start", (self.private / "README.md").read_text())
+        (self.private / "logs" / "journal.jsonl").write_text('{"symbol": "ORCL"}\n')  # fine-print trading began
+        self.assertFalse(init.fresh(None, self.private, self.template)["first_machine"])
+        self.assertTrue((self.private / "logs" / "journal.jsonl").exists())  # a rerun never wipes the new record
+
+    def test_a_second_machine_only_cleans_up(self):
+        bare = self.root / "remote.git"
+        run("git", "init", "-q", "--bare", "-b", "main", str(bare), cwd=self.root)
+        self.old_folder()
+        run("git", "remote", "add", "origin", str(bare), cwd=self.private)
+        run("git", "push", "-q", "-u", "origin", "main", cwd=self.private)
+        other = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, other, ignore_errors=True)
+        init.init(clone=str(bare), root=other, private=other / "private", template=self.template)
+        (other / "private" / "state" / "paper.json").write_text('{"active": true}')
+        init.fresh(1500, self.private, self.template)
+        res = init.fresh(2000, other / "private", self.template)
+        self.assertFalse(res["first_machine"])
+        self.assertFalse((other / "private" / "notes" / "insights.md").exists())  # came with the pull
+        self.assertIn("already started", res["paper"])
+        self.assertEqual(res["removed_local"], ["state/paper.json"])
+        self.assertTrue(res["paper_active"])
+
+    def test_refuses_with_open_plans(self):
+        self.old_folder()
+        (self.private / "state" / "plans.json").write_text('[{"symbol": "GME", "status": "open"}]')
+        with self.assertRaisesRegex(ValueError, "open plans \\(GME\\)"):
+            init.fresh(1500, self.private, self.template)
+        self.assertTrue((self.private / "notes" / "insights.md").exists())  # nothing removed
 
 
 class Conflicts(Base):
