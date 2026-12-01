@@ -21,6 +21,7 @@ class InplayLong(unittest.TestCase):
         self.assertEqual(failed(form(red_flags=["dilution"])), {"red_flags"})
         self.assertEqual(failed(form(confidence=0.4)), {"confidence"})
         self.assertEqual(failed(form(gap_pct=-3.0)), {"gap_up"})
+        self.assertEqual(failed(form(gap_pct=None)), {"gap_up"})  # a read without the gap can't pass a long
 
     def test_challenge_only_lowers(self):
         weakened = {"verdict": "weakened", "notes": "the contract is a renewal"}
@@ -46,6 +47,13 @@ class Orb(unittest.TestCase):
         # the plan is added from the trigger, so it clears the reward:risk floor there too
         self.assertGreaterEqual(exits.reward_risk("bullish", o["entry_stop"], o["stop"], o["target"]),
                                 exits.MIN_REWARD_RISK)
+
+    def test_narrow_range_caps_the_limit_at_the_reward_risk_floor(self):
+        o = gate.orb(10.02, 10.00)  # the cent of slack alone would leave 1.25 at the limit
+        self.assertEqual((o["entry_stop"], o["entry_limit"], o["target"]), (10.03, 10.03, 10.09))
+        self.assertGreaterEqual(o["reward_risk_at_limit"], exits.MIN_REWARD_RISK)
+        for high, low in ((10.05, 10.0), (50.0, 49.9), (123.45, 121.0)):
+            self.assertGreaterEqual(gate.orb(high, low)["reward_risk_at_limit"], exits.MIN_REWARD_RISK)
 
     def test_sized_from_the_limit(self):
         o = gate.orb(50.00, 49.00, account=5000, pct=2)

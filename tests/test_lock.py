@@ -24,6 +24,30 @@ class Lock(unittest.TestCase):
             lock.acquire(self.path, "mac", NOW + timedelta(minutes=150))
         self.assertEqual(lock.acquire(self.path, "mac", NOW + timedelta(hours=3))["machine"], "mac")  # stale
 
+    def test_held_elsewhere(self):
+        self.assertIsNone(lock.held_elsewhere(self.path, "pc", NOW))
+        lock.acquire(self.path, "pc", NOW)
+        self.assertIsNone(lock.held_elsewhere(self.path, "pc", NOW))
+        self.assertIn("pc holds the session lock", lock.held_elsewhere(self.path, "vm", NOW))
+        self.assertIsNone(lock.held_elsewhere(self.path, "vm", NOW + timedelta(hours=3)))
+
+    def test_paper_writes_refused_while_another_machine_holds_it(self):
+        import argparse
+        from unittest import mock
+
+        import fineprint
+        from fineprint import paper
+
+        args = lambda action, quote=(): argparse.Namespace(action=action, quote=list(quote), key=None)  # noqa: E731
+        with mock.patch.object(lock, "LOCK", self.path), mock.patch.object(lock, "machine", lambda: "laptop"):
+            lock.acquire(self.path, "vm")
+            for a in (args("check"), args("status", ["NVDA=1,2"]), args("cancel")):
+                with self.assertRaisesRegex(SystemExit, "vm holds the session lock"):
+                    fineprint.cmd_paper(a)
+            with mock.patch.object(paper, "status", lambda q: {"ok": True}), \
+                    mock.patch.object(fineprint, "out", lambda o: None):
+                fineprint.cmd_paper(args("status"))  # reading is fine
+
     def test_same_machine_refreshes(self):
         lock.acquire(self.path, "pc", NOW)
         self.assertEqual(lock.acquire(self.path, "pc", NOW + timedelta(minutes=5))["time"], "2026-10-14T07:18:00")

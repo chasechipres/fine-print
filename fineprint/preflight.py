@@ -64,7 +64,10 @@ def read_checks(c: Candidate, ctx: Context) -> list[tuple[str, bool, str]]:
     sym = c.symbol.upper()
     if r["ticker"] != sym or rid[:10] != ctx.today.isoformat():
         return [("read", False, f"{rid} isn't today's read for {sym}")]
-    failed = [g["check"] for g in gate.evaluate(r, c.strategy) if not g["ok"]]
+    try:
+        failed = [g["check"] for g in gate.evaluate(r, c.strategy) if not g["ok"]]
+    except ValueError as e:  # an unknown strategy
+        return [("read", True, rid), ("gate", False, str(e))]
     return [("read", True, f"{rid} (revision {r.get('revision', 0)})"),
             ("gate", not failed, f"{c.strategy}: " + (f"fails {', '.join(failed)}" if failed else "passes"))]
 

@@ -105,6 +105,16 @@ class Paper(unittest.TestCase):
         self.assertEqual((out["fills"], len(out["stuck_stops"])), ([], 1))
         self.assertEqual(paper.cancel("CRWV", path=self.path)["cancelled"], [1])
 
+    def test_bars_include_the_one_the_order_was_placed_in(self):
+        from datetime import datetime, timedelta
+
+        start = datetime.fromisoformat("2026-11-03T09:35:00").astimezone()
+        bars = [{"start": start + timedelta(minutes=5 * i), "high": 50 + i, "low": 49 - i} for i in range(3)]
+        got = paper._bars_since("X", "2026-11-03T09:36:00", bars=lambda s: bars)
+        self.assertEqual([b["high"] for b in got], [50, 51, 52])  # 9:35-9:40 holds the 9:36 placement
+        got = paper._bars_since("X", "2026-11-03T09:40:00", bars=lambda s: bars)
+        self.assertEqual([b["high"] for b in got], [51, 52])
+
     def test_buy_stops_are_stop_limits_on_shares(self):
         with self.assertRaisesRegex(ValueError, "stop_limit"):
             self.order("CRWV", "buy", 10, "stop_market", stop=53.01)

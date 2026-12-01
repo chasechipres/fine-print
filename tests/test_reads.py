@@ -31,6 +31,9 @@ class Validate(unittest.TestCase):
         errs = reads.validate(form(materiality=6, gap_fits_news="huge", red_flags=["vibes"], confidence=True))
         self.assertEqual([e.split(":")[0] for e in errs], ["materiality", "gap_fits_news", "red_flags", "confidence"])
 
+    def test_not_an_object(self):
+        self.assertEqual(reads.validate([form()]), ["the read must be a JSON object"])
+
     def test_a_catalyst_needs_quotes_and_sources(self):
         self.assertIn("quotes", reads.validate(form(quotes=[]))[0])
         self.assertEqual(reads.validate(form(catalyst_type="none_found", quotes=[], sources=[])), [])

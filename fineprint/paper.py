@@ -13,11 +13,11 @@ Fills, kept on the conservative side:
   the bid is at or above it); until then it rests.
 - limit, options: a buy fills at min(limit, ask) once the limit is at or above the mid (liquid strikes fill at
   the mid); a sell at max(limit, bid) once the limit is at or below the mid.
-- stop_market sell: triggers when the bid is at or below the stop, or a 15-minute bar's low since the last
+- stop_market sell: triggers when the bid is at or below the stop, or a 5-minute bar's low since the last
   check touched it. It fills at the stop if price has come back above it, else at the bid (a gap fills worse).
 - stop_limit sell: triggers the same way, then rests as a limit sell at its limit (it can get stuck, as on
   Robinhood).
-- stop_limit buy (an opening-range breakout entry): triggers when the ask is at or above the stop, or a 15-minute
+- stop_limit buy (an opening-range breakout entry): triggers when the ask is at or above the stop, or a 5-minute
   bar's high since the last check touched it, then fills at the ask but never below the stop (a breakout that
   came back fills at its trigger) and never above the limit; past the limit it rests, as on Robinhood. Buy stops
   are stop_limit only: the hook needs a limit price to bound an opening order's cost.
@@ -285,7 +285,7 @@ def cancel(target: str, path: Path | None = None, now: str | None = None) -> dic
 
 
 def check(quotes: dict, path: Path | None = None, lows=None, highs=None, now: str | None = None) -> dict:
-    """Run open orders against the quotes (and, for stops, each stock's 15-minute lows or highs since the last
+    """Run open orders against the quotes (and, for stops, each stock's 5-minute lows or highs since the last
     check: lows for sell stops, highs for buy stops)."""
     path = path or PAPER
     state, now = load(path), now or _now()
@@ -336,20 +336,28 @@ def status(quotes: dict | None = None, path: Path | None = None, now: str | None
     return summary(state)
 
 
-def _bars_since(symbol: str, since: str) -> list[dict]:
-    from .market import bars15
+BAR_MINUTES = 5
 
-    t0 = datetime.fromisoformat(since).astimezone().replace(second=0)
-    return [b for b in bars15(symbol) if b["start"] >= t0]
+
+def _bars_since(symbol: str, since: str, bars=None) -> list[dict]:
+    """Yahoo's 5-minute bars that end after `since` (local ISO time): the bar the order was placed in counts too,
+    so a touch minutes after placement isn't missed (at worst its few minutes before placement count as well)."""
+    from datetime import timedelta
+
+    from .market import bars as yahoo_bars
+
+    t0 = datetime.fromisoformat(since).astimezone()
+    got = bars(symbol) if bars else yahoo_bars(symbol, f"{BAR_MINUTES}m")
+    return [b for b in got if b["start"] + timedelta(minutes=BAR_MINUTES) > t0]
 
 
 def yahoo_lows(symbol: str, since: str) -> float | None:
-    """The lowest 15-minute low from `since` (local ISO time) to now, from Yahoo; None if unavailable."""
+    """The lowest 5-minute low from `since` (local ISO time) to now, from Yahoo; None if unavailable."""
     lows = [b["low"] for b in _bars_since(symbol, since)]
     return min(lows) if lows else None
 
 
 def yahoo_highs(symbol: str, since: str) -> float | None:
-    """The highest 15-minute high from `since` (local ISO time) to now, from Yahoo; None if unavailable."""
+    """The highest 5-minute high from `since` (local ISO time) to now, from Yahoo; None if unavailable."""
     highs = [b["high"] for b in _bars_since(symbol, since)]
     return max(highs) if highs else None

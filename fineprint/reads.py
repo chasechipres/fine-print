@@ -21,7 +21,7 @@ Form fields (all required; null where the source doesn't say):
     confidence          0-1: how sure the read is
     challenge           the second pass: {"verdict": "holds" | "weakened" | "broken", "notes": "..."}; it can
                         only lower a read, never raise it
-Optional: gap_pct (the pre-market gap, %), summary (one line).
+Optional: gap_pct (the pre-market gap, %; the inplay-long gate fails a read without it), summary (one line).
 """
 
 import json
@@ -44,6 +44,8 @@ REQUIRED = ("ticker", "catalyst_type", "is_new", "materiality", "dollar_size_sta
 
 def validate(form: dict) -> list[str]:
     """Every problem with a form, or [] when it's complete and well formed."""
+    if not isinstance(form, dict):
+        return ["the read must be a JSON object"]
     errs = [f"missing field {k}" for k in REQUIRED if k not in form]
     if errs:
         return errs

@@ -14,16 +14,20 @@ SAVED = "read:2026-12-02/ORCL"
 def load(rid):
     if rid != "2026-12-02/ORCL":
         raise ValueError(f"no read {rid}")
-    return {"id": rid}
+    return {"id": rid, "ticker": "ORCL"}
 
 
 class CheckSource(unittest.TestCase):
-    def check(self, action, source):
-        check_source(action, source, load)
+    def check(self, action, source, symbol="orcl"):
+        check_source(action, source, symbol, load)
 
     def test_saved_read_passes(self):
         self.check("trade", SAVED)
         self.check("skip", SAVED)
+
+    def test_read_must_be_on_the_same_ticker(self):
+        with self.assertRaisesRegex(ValueError, "a read on ORCL, not NVDA"):
+            self.check("trade", SAVED, "NVDA")
 
     def test_unsaved_read_refused(self):
         with self.assertRaisesRegex(ValueError, "no read 2026-12-02/NVDA"):

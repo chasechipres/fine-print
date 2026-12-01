@@ -11,6 +11,7 @@ Set them in the shell, or in a .env file at the repo root (git-ignored; never co
 what's new; `fp news --text URL` fetches one filing or article as plain text for the read.
 """
 
+import functools
 import html
 import json
 import os
@@ -55,12 +56,20 @@ def sec_headers() -> dict:
     return {"User-Agent": ua, "Accept-Encoding": "identity"}
 
 
-def cik(symbol: str, get=_get) -> int:
+@functools.cache
+def _ciks(get) -> dict[str, int]:
+    """EDGAR's ticker -> CIK map, fetched once per process (it's about a megabyte)."""
     data = json.loads(get(TICKERS_URL, sec_headers()))
-    for row in data.values():
-        if row["ticker"].upper() == symbol.upper():
-            return int(row["cik_str"])
-    raise ValueError(f"{symbol} has no CIK in EDGAR's ticker list")
+    return {row["ticker"].upper(): int(row["cik_str"]) for row in data.values()}
+
+
+def cik(symbol: str, get=_get) -> int:
+    # EDGAR writes share classes with a dash (BRK-B); Robinhood with a dot (BRK.B)
+    sym = symbol.upper().replace(".", "-")
+    found = _ciks(get).get(sym)
+    if found is None:
+        raise ValueError(f"{symbol} has no CIK in EDGAR's ticker list")
+    return found
 
 
 def filings(symbol: str, hours: float = 36, now: datetime | None = None, get=_get) -> list[dict]:

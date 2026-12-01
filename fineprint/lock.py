@@ -24,14 +24,22 @@ def read(path: Path = LOCK) -> dict | None:
     return json.loads(path.read_text()) if path.exists() else None
 
 
-def acquire(path: Path = LOCK, me: str | None = None, now: datetime | None = None) -> dict:
+def held_elsewhere(path: Path | None = None, me: str | None = None, now: datetime | None = None) -> str | None:
+    """Why another machine holds a fresh lock (under STALE_HOURS old), or None when this machine may act."""
     me, now = me or machine(), now or datetime.now()
-    held = read(path)
+    held = read(path or LOCK)
     if held and held["machine"] != me:
         age = now - datetime.fromisoformat(held["time"])
         if age < timedelta(hours=STALE_HOURS):
-            raise ValueError(f"{held['machine']} holds the session lock since {held['time']} "
-                             f"({int(age.total_seconds() // 60)} min ago); place no orders from this machine")
+            return (f"{held['machine']} holds the session lock since {held['time']} "
+                    f"({int(age.total_seconds() // 60)} min ago)")
+    return None
+
+
+def acquire(path: Path = LOCK, me: str | None = None, now: datetime | None = None) -> dict:
+    me, now = me or machine(), now or datetime.now()
+    if why := held_elsewhere(path, me, now):
+        raise ValueError(f"{why}; place no orders from this machine")
     lock = {"machine": me, "time": now.isoformat(timespec="seconds")}
     paths.ensure(path.parent)
     path.write_text(json.dumps(lock))

@@ -53,6 +53,11 @@ class Preflight(unittest.TestCase):
         self.assertFalse(checks["gate"]["ok"])
         self.assertIn("materiality", checks["gate"]["detail"])
 
+    def test_unknown_strategy_is_a_fail_not_a_crash(self):
+        checks = {c["check"]: c for c in preflight.evaluate(good(strategy="inplay"), ctx())}
+        self.assertFalse(checks["gate"]["ok"])
+        self.assertIn("unknown strategy", checks["gate"]["detail"])
+
     def test_earnings_soon(self):
         self.assertIn("earnings", failed(preflight.evaluate(good(), ctx(earnings=lambda s: date(2026, 12, 4)))))
         self.assertNotIn("earnings", failed(preflight.evaluate(good(), ctx(earnings=lambda s: date(2026, 12, 2)))))

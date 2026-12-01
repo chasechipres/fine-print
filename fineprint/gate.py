@@ -11,7 +11,9 @@ Strategies:
 the range's high, a stop at its low and a target at TARGET_R times the risk, sized by sizing.shares.
 """
 
-from . import sizing
+import math
+
+from . import exits, sizing
 
 ORB_MINUTES = 5
 ENTRY_CUTOFF = "10:30"     # ET: an entry that hasn't triggered by now is cancelled
@@ -48,8 +50,8 @@ def inplay_long(read: dict) -> list[tuple[str, bool, str]]:
     if cat == "earnings":
         checks.append(("beat_quality", read["quality"] in ("operational", "mixed"), str(read["quality"])))
     gap = read.get("gap_pct")
-    if gap is not None:
-        checks.append(("gap_up", gap > 0, f"{gap:+.1f}% (a long needs a gap up)"))
+    checks.append(("gap_up", gap is not None and gap > 0,
+                   f"{gap:+.1f}% (a long needs a gap up)" if gap is not None else "gap_pct missing from the read"))
     return checks
 
 
@@ -69,13 +71,18 @@ def passes(read: dict, strategy: str = "inplay-long") -> bool:
 def orb(high: float, low: float, account: float | None = None, pct: float = sizing.SHARE_RISK_PCT,
         max_cost: float | None = None) -> dict:
     """The opening-range breakout order for a range from low to high. Prices round to the cent; the stop-limit's
-    limit is the worst fill, so risk and size are counted from it."""
+    limit is the worst fill, so risk and size are counted from it, and it never goes past the price where
+    reward:risk falls below exits.MIN_REWARD_RISK (on a narrow range the slack alone would)."""
     if not 0 < low < high:
         raise ValueError(f"the range needs 0 < low < high (got {low} - {high})")
     rng = high - low
     trigger = round(high + 0.01, 2)
-    limit = round(trigger + max(LIMIT_SLACK * rng, 0.01), 2)
     target = round(trigger + TARGET_R * (trigger - low), 2)
+    min_rr = exits.MIN_REWARD_RISK
+    cap = math.floor((target + min_rr * low) / (1 + min_rr) * 100 + 1e-9) / 100
+    limit = min(round(trigger + max(LIMIT_SLACK * rng, 0.01), 2), cap)
+    if limit < trigger:
+        raise ValueError(f"no limit at or above the trigger {trigger} keeps reward:risk at {min_rr}")
     out = {"entry_stop": trigger, "entry_limit": limit, "stop": round(low, 2), "target": target,
            "reward_risk_at_limit": round((target - limit) / (limit - low), 2), "cancel_by_et": ENTRY_CUTOFF}
     if account is not None:

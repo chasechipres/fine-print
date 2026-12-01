@@ -7,7 +7,7 @@ printing one JSON line per event:
   breakout entry hasn't filled yet fires too: a STOP_HIT then means the entry should be cancelled
 - ENTRY_LEVEL: before 10:30 ET, an `[inplay]` plan's entry price (its breakout trigger) is reached, so the exit check
   can confirm the fill (live) or run `fp paper check` (paper) and place the protective stop
-- SAME_DAY_EXIT: an `[inplay]` position is still open at 15:45 ET
+- SAME_DAY_EXIT: an `[inplay]` position (the tag anywhere among the thesis's leading tags) is still open at 15:45 ET
 
 It also exits, with one final line, when there's nothing to watch (IDLE), at the end of its heartbeat
 (HEARTBEAT, `--minutes`), at the close (CLOSED), or when quotes stop coming (FEED_DOWN): a watcher that has
@@ -27,7 +27,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from . import exits, gate, paths
+from . import exits, gate, paths, record
 
 ET = ZoneInfo("America/New_York")
 FIRED = paths.STATE / "monitor.json"
@@ -66,7 +66,7 @@ def events(open_plans: list[dict], prices: dict[str, float], now: datetime) -> l
                     level = p["target"] if sig == "TARGET_HIT" else p["stop"]
                     out.append({"event": sig, "symbol": p["symbol"], "underlying": p.get("underlying"),
                                 "level": level, "price": px})
-        inplay = p.get("thesis", "").startswith("[inplay]")
+        inplay = "inplay" in record.tags(p)
         if inplay and px is not None and p.get("price") is not None and hhmm(now) < gate.ENTRY_CUTOFF and (
                 px >= p["price"] if p["direction"] == "bullish" else px <= p["price"]):
             out.append({"event": "ENTRY_LEVEL", "symbol": p["symbol"], "level": p["price"], "price": px})

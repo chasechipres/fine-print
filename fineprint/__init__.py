@@ -116,7 +116,9 @@ def cmd_read(args) -> None:
         if args.action == "add":
             text = Path(args.file).read_text(encoding="utf-8") if args.file else sys.stdin.read()
             form = json.loads(text)
-            if args.symbol and form.get("ticker", "").upper() != args.symbol.upper():
+            if not isinstance(form, dict):
+                sys.exit("refused: the read must be one JSON object (the form), not a list or a value")
+            if args.symbol and str(form.get("ticker", "")).upper() != args.symbol.upper():
                 sys.exit(f"refused: the form's ticker {form.get('ticker')!r} isn't {args.symbol.upper()}")
             day = date.fromisoformat(args.date) if args.date else None
             out(reads.save(form, day, replace=args.replace))
@@ -293,20 +295,23 @@ def cmd_wash(args) -> None:
         sys.exit(f"refused: {e}")
 
 
-def check_source(action: str, source: str, load=None) -> None:
-    """A trade or skip cites the saved read behind it ("read:YYYY-MM-DD/SYMBOL"); an exit may cite nothing."""
+def check_source(action: str, source: str, symbol: str, load=None) -> None:
+    """A trade or skip cites the saved read behind it ("read:YYYY-MM-DD/SYMBOL", for this symbol); an exit may cite
+    nothing."""
     from . import reads
 
     rid = reads.cited(source)
     if action in ("trade", "skip") and not rid:
         raise ValueError("--source must cite the read behind this decision: read:YYYY-MM-DD/SYMBOL (`fp read list`)")
     if rid:
-        (load or reads.load)(rid)  # ValueError when it isn't saved
+        r = (load or reads.load)(rid)  # ValueError when it isn't saved
+        if r.get("ticker") != symbol.upper():
+            raise ValueError(f"{rid} is a read on {r.get('ticker')}, not {symbol.upper()}")
 
 
 def cmd_journal(args) -> None:
     try:
-        check_source(args.action, args.source)
+        check_source(args.action, args.source, args.symbol)
     except ValueError as e:
         sys.exit(f"refused: {e}")
     if args.action == "trade" and not args.type:
@@ -351,10 +356,15 @@ def cmd_record(args) -> None:
 
 
 def cmd_paper(args) -> None:
-    from . import paper
+    from . import lock, paper
 
     try:
         quotes = paper.parse_quotes(args.quote)
+        # paper.json syncs through git: only the machine running the day writes it, or two copies conflict
+        writes = args.action != "status" or bool(quotes)
+        if writes and (why := lock.held_elsewhere()):
+            sys.exit(f"refused: {why}; the paper account is written only by the machine that holds it "
+                     "(`fp paper status` without quotes still reads it)")
         if args.action == "start":
             out(paper.start(args.cash))
         elif args.action == "order":
@@ -526,7 +536,7 @@ def main() -> None:
     pp.add_argument("--quote", action="append", default=[], metavar="KEY=BID,ASK",
                     help="live Robinhood quote; repeat per symbol or contract")
     pp.add_argument("--no-bars", action="store_true",
-                    help="check: don't read Yahoo 15-minute lows/highs for stops (lows for sell stops, highs for buy stops)")
+                    help="check: don't read Yahoo 5-minute lows/highs for stops (lows for sell stops, highs for buy stops)")
 
     h = sub.add_parser("hook")
     h.add_argument("stage", choices=["pre", "post"])

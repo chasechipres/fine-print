@@ -103,6 +103,8 @@ One read per candidate per day, saved with `fp read add` before any decision. Fi
    challenge can only lower a read, never raise it. When a subagent is available, give it only the form and the
    sources for this pass, so it isn't anchored by your reasoning; a smaller model is fine for it.
 5. **Confidence** is how sure you are of the fields, not of the trade.
+6. **`gap_pct`** is the pre-market gap from the scan, in %. The form allows leaving it out, but the
+   `inplay-long` gate fails a read without it.
 
 ## Exit check (every cycle starts here)
 

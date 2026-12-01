@@ -63,7 +63,8 @@ The full rules are in [CLAUDE.md](../CLAUDE.md).
 refuses every real order, and Claude places them with `fp paper order` instead: same plans, same guardrails, same
 daily loss stop, with live Robinhood quotes for fills. Paper fills are conservative: buys at the ask, sells at the
 bid, a breakout that came back fills at its trigger, a stop gapped through fills at the bid. The paper account
-syncs through your private repo, so every machine sees the same one. Ending paper trading is your call: tell
+syncs through your private repo, so every machine sees the same one; while another machine holds the session
+lock, `fp paper` refuses to change it here, so two copies never conflict. Ending paper trading is your call: tell
 Claude, or set `"active": false` in `private/state/paper.json` yourself.
 
 ## Using more than one machine

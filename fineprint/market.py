@@ -109,12 +109,12 @@ def fundamentals(symbol: str) -> dict:
     return out
 
 
-def bars15(symbol: str) -> list[dict]:
-    """The last five days' 15-minute bars from Yahoo (start in ET, high, low, close, volume), or [] on failure."""
+def bars(symbol: str, interval: str = "15m") -> list[dict]:
+    """The last five days' intraday bars from Yahoo (start in ET, high, low, close, volume), or [] on failure."""
     from zoneinfo import ZoneInfo
 
     try:
-        h = yf.Ticker(yahoo_symbol(symbol)).history(period="5d", interval="15m")
+        h = yf.Ticker(yahoo_symbol(symbol)).history(period="5d", interval=interval)
     except Exception:
         return []
     et = ZoneInfo("America/New_York")

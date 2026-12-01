@@ -83,6 +83,12 @@ class Events(Base):
         self.assertEqual(self.run_monitor({"CRWV": 59.9}, minutes=2, start=early)[0], "HEARTBEAT")  # below it
         self.assertEqual(self.run_monitor({"CRWV": 60.2}, minutes=2)[0], "HEARTBEAT")  # 10:30: entries are over
 
+    def test_same_day_exit_with_the_tag_after_another(self):
+        self.plan("CRWV", "stock", "bullish", 58, 65, "[trial] [inplay] guidance raise", price=60.5)
+        state, _ = self.run_monitor({"CRWV": 61}, minutes=5, start=MON.replace(hour=15, minute=40))
+        self.assertEqual(state, "EVENT")
+        self.assertEqual(json.loads(self.lines[0])["event"], "SAME_DAY_EXIT")
+
     def test_no_same_day_exit_without_the_tag(self):
         self.plan("CRWV", "stock", "bullish", 58, 65, "a swing", price=60.5)
         state, _ = self.run_monitor({"CRWV": 61}, minutes=5, start=MON.replace(hour=15, minute=40))

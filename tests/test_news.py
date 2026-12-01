@@ -54,6 +54,14 @@ class Edgar(unittest.TestCase):
         with mock.patch.dict(os.environ, {"FP_SEC_USER_AGENT": "fine-print"}), self.assertRaisesRegex(ValueError, "contact"):
             news.filings("ORCL", get=fake_get([]))
 
+    def test_ticker_list_fetched_once_and_share_classes_match(self):
+        seen = []
+        get = fake_get(seen)
+        TICKERS["1"] = {"cik_str": 1067983, "ticker": "BRK-B", "title": "Berkshire"}
+        self.addCleanup(TICKERS.pop, "1")
+        self.assertEqual((news.cik("orcl", get), news.cik("BRK.B", get)), (320193, 1067983))
+        self.assertEqual(sum(1 for url, _ in seen if url == news.TICKERS_URL), 1)
+
     def test_unknown_ticker(self):
         with self.assertRaisesRegex(ValueError, "no CIK"):
             news.cik("ZZZZ", get=fake_get([]))
