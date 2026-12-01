@@ -366,7 +366,11 @@ def cmd_paper(args) -> None:
         # Pull first, so the lock and the account checked here are the latest pushed, not this disk's old copy.
         writes = args.action != "status" or bool(quotes)
         if writes and init.remote(paths.PRIVATE):
-            init.sync("", pull_only=True)
+            try:
+                init.sync("", pull_only=True)
+            except ValueError as e:  # a network or GitHub hiccup must never stop paper stops and exits
+                print(f"warning: couldn't pull private/ first ({e}); going on with this machine's copy",
+                      file=sys.stderr)
         if writes and (why := lock.held_elsewhere()):
             sys.exit(f"refused: {why}; the paper account is written only by the machine that holds it "
                      "(`fp paper status` without quotes still reads it)")

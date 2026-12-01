@@ -144,6 +144,49 @@ class Paper(unittest.TestCase):
         self.assertEqual(paper.check({"CRWV": (53.30, 53.35)}, path=self.path, lows=lows, now=NOW)["fills"][0]["price"],
                          53.05)
 
+    def test_a_breakout_placed_mid_minute_ignores_that_minutes_high(self):
+        from datetime import datetime
+
+        paper.order("CRWV", "buy", 10, "stop_limit", limit=53.20, stop=53.01, quotes={}, path=self.path,
+                    cfg=self.cfg, today=TODAY, has_plan=lambda s: True, now="2026-11-03T07:00:45")
+        st = paper.load(self.path)
+        st["checked"] = "2026-11-03T06:59:00"
+        paper.save(st, self.path)
+        bars = [{"start": datetime.fromisoformat("2026-11-03T07:00:00").astimezone(), "high": 53.30, "low": 52.8}]
+        highs = lambda s, since: max([b["high"] for b in paper._bars_since(s, since, bars=lambda _: bars)],  # noqa: E731
+                                     default=None)
+        out = paper.check({"CRWV": (52.80, 52.85)}, path=self.path, highs=highs, now=NOW)
+        self.assertEqual(out["fills"], [])  # 53.30 came before the order existed
+
+    def test_old_paper_json_keeps_paper_mode_until_the_synced_one_exists(self):
+        legacy = Path(self.dir.name) / "legacy.json"
+        new = Path(self.dir.name) / "new.json"
+        legacy.write_text('{"active": true}')
+        with mock.patch.object(paper, "LEGACY", legacy), mock.patch.object(paper, "PAPER", new):
+            self.assertTrue(paper.active())
+            new.write_text('{"active": false}')  # the synced account wins once it's there
+            self.assertFalse(paper.active())
+
+    def test_a_failed_pull_warns_and_goes_on(self):
+        import argparse
+        import io
+        from contextlib import redirect_stderr
+
+        import fineprint
+        from fineprint import init, lock
+
+        def fail(msg, pull_only=False):
+            raise ValueError("pull failed")
+
+        ran, err = [], io.StringIO()
+        with mock.patch.object(init, "remote", lambda p: "https://example.com/private.git"), \
+                mock.patch.object(init, "sync", fail), mock.patch.object(lock, "held_elsewhere", lambda: None), \
+                mock.patch.object(paper, "check", lambda *a, **k: ran.append(1) or {}), \
+                mock.patch.object(fineprint, "out", lambda o: None), redirect_stderr(err):
+            fineprint.cmd_paper(argparse.Namespace(action="check", quote=[], key=None, no_bars=True))
+        self.assertEqual(ran, [1])
+        self.assertIn("couldn't pull", err.getvalue())
+
     def test_next_minute(self):
         self.assertEqual(paper._next_minute("2026-11-03T07:00:40"), "2026-11-03T07:01:00")
         self.assertEqual(paper._next_minute("2026-11-03T07:00:00"), "2026-11-03T07:00:00")

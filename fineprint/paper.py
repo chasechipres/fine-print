@@ -2,7 +2,8 @@
 
 While private/state/paper_account.json is active, the hook refuses every real place_equity_order /
 place_option_order, and orders go through `fp paper order` instead. The file syncs through the private repo; an
-older machine's local, never-synced paper.json is left alone and no longer read. Robinhood is still the data
+older machine's local, never-synced paper.json is left alone, and only keeps paper mode on (the hook refusing
+real orders) until paper_account.json exists there. Robinhood is still the data
 source: quotes come from get_equity_quotes / get_option_quotes and are passed in as `--quote KEY=BID,ASK`.
 
 The same guardrails apply as to a real order (blocked symbols, size and daily caps against the paper account's
@@ -35,12 +36,20 @@ from pathlib import Path
 from . import dailyloss, exits, guardrails, paths
 
 PAPER = paths.STATE / "paper_account.json"
+LEGACY = paths.STATE / "paper.json"  # local-only, from before the account synced; only active() still reads it
 CONTRACT_RE = re.compile(r"^([A-Z.]+) (\d{4}-\d{2}-\d{2}) (\d+(?:\.\d+)?)([CP])$")
 TYPES = ("market", "limit", "stop_market", "stop_limit")
 
 
 def active(path: Path | None = None) -> bool:
-    path = path or PAPER
+    """Whether paper trading is on. Until a machine has the synced paper_account.json, an active paper.json from
+    before the rename still counts, so the hook keeps refusing real orders through the switch (fail closed)."""
+    if path is not None:
+        return _flag(path)
+    return _flag(PAPER) if PAPER.exists() else _flag(LEGACY)
+
+
+def _flag(path: Path) -> bool:
     return path.exists() and json.loads(path.read_text()).get("active", False)
 
 
@@ -298,11 +307,12 @@ def check(quotes: dict, path: Path | None = None, lows=None, highs=None, now: st
             continue
         low = high = None
         if o["type"].startswith("stop") and parse_key(o["key"])["asset"] == "stock":
+            # A stop placed (or raised) mid-minute must not see that minute's earlier prices: start at the next
+            # whole minute. A touch in the rest of that minute is caught only if it still shows in the quote.
             t0 = max(since, o["placed"])
+            t0 = _next_minute(t0) if t0 == o["placed"] else t0
             if o["side"] == "sell" and lows:
-                # A sell stop placed (or raised) mid-minute must not see that minute's earlier low: start at the
-                # next whole minute. A buy stop keeps its placement minute, so a breakout right after counts.
-                low = lows(o["key"], _next_minute(t0) if t0 == o["placed"] else t0)
+                low = lows(o["key"], t0)
             elif o["side"] == "buy" and highs:
                 high = highs(o["key"], t0)
         px = _fill_price(o, *quotes[o["key"]], low=low, high=high)
