@@ -210,12 +210,52 @@ class Fresh(Base):
         self.assertIsNone(json.loads((self.private / "state" / "session.lock").read_text())
                           if (self.private / "state" / "session.lock").exists() else None)  # released
 
-    def test_cash_needs_fresh(self):
+    def test_cash_needs_fresh_and_fresh_runs_alone(self):
         import fineprint
 
-        with mock.patch("sys.argv", ["fp", "init", "--cash", "1500"]), self.assertRaises(SystemExit), \
-                mock.patch("sys.stderr"):
-            fineprint.main()
+        for argv in (["fp", "init", "--cash", "1500"], ["fp", "init", "--fresh", "--clone"],
+                     ["fp", "init", "--fresh", "--github"], ["fp", "init", "--fresh", "--check"]):
+            with mock.patch("sys.argv", argv), self.assertRaises(SystemExit), mock.patch("sys.stderr"):
+                fineprint.main()
+
+    def with_remote(self):
+        bare = self.root / "remote.git"
+        run("git", "init", "-q", "--bare", "-b", "main", str(bare), cwd=self.root)
+        self.old_folder()
+        run("git", "remote", "add", "origin", str(bare), cwd=self.private)
+        run("git", "push", "-q", "-u", "origin", "main", cwd=self.private)
+
+    def test_a_refused_run_unpublishes_its_lock_and_commits_nothing_else(self):
+        self.with_remote()
+        (self.private / "CLAUDE.md").write_text("my half-done edit")
+        (self.private / "state" / "paper.json").write_text('{"active": true, "positions": {"GOOGL": {}}}')
+        with self.assertRaisesRegex(ValueError, "positions or open orders"):
+            init.fresh(1500, self.private, self.template)
+        on_remote = run_out("git", "ls-tree", "-r", "--name-only", "origin/main", cwd=self.private).split()
+        self.assertNotIn("state/session.lock", on_remote)  # taken, then released, both pushed
+        self.assertIn("CLAUDE.md", run_out("git", "status", "--porcelain", cwd=self.private))  # still uncommitted
+        log = run_out("git", "log", "--format=%s", "-3", cwd=self.private)
+        self.assertIn("release the session lock", log)
+        self.assertIn("take the session lock", log)
+
+    def test_merges_gitignore_and_points_the_readme_at_fine_print(self):
+        self.old_folder()
+        gi = self.private / ".gitignore"
+        gi.write_text(gi.read_text() + "!logs/calls.json\nscratch/\n")
+        readme = self.private / "README.md"
+        readme.write_text("This is your private half of [rh-gex-trader](https://github.com/me/rh-gex-trader), "
+                          "refreshed by `rhgex record --readme`.\n\n<!-- track-record:start -->\nold\n"
+                          "<!-- track-record:end -->\n")
+        init.sync("old readme", private=self.private)
+        init.fresh(1500, self.private, self.template)
+        rules = gi.read_text().splitlines()
+        self.assertIn("scratch/", rules)  # the owner's own rule stays
+        self.assertNotIn("!logs/calls.json", rules)  # the old strategy's goes
+        self.assertIn("!state/paper_account.json", rules)
+        text = readme.read_text()
+        self.assertIn("[fine-print](https://github.com/me/fine-print)", text)
+        self.assertIn("`fp record --readme`", text)
+        self.assertNotIn("rh-gex-trader", text)
 
 
 class Conflicts(Base):

@@ -210,8 +210,10 @@ OLD_TRACKED = ("notes/posts", "notes/insights.md", "notes/heatseeker-guide.md", 
                "state/watches.json", "logs/journal.jsonl", "state/ledger.jsonl", "state/plans.json")
 OLD_PAPER = "state/paper.json"  # the old paper account: local to each machine, never synced
 OLD_LOCAL = (OLD_PAPER, "state/monitor.json", "logs/monitor.jsonl")
+OLD_IGNORE_RULES = ("!state/watches.json", "!logs/calls.json")  # the old strategy's sync rules, dropped
 FRESH_MARK = "FRESH_START"  # in private/: this folder already made the move, so a second machine only cleans up
 EMPTY_RECORD = "_No closed trades yet. The first cycle fills this in._"
+LOCK_FILE = "state/session.lock"
 
 
 def _old_paper(private: Path) -> dict | None:
@@ -221,13 +223,47 @@ def _old_paper(private: Path) -> dict | None:
     return json.loads(p.read_text()) if p.exists() else None
 
 
+def _publish(private: Path, rel: str, message: str) -> None:
+    """Commit and push one file (or its removal) alone, leaving every other change in private/ uncommitted."""
+    if not remote(private):
+        return
+    git("add", "-A", "--", rel, cwd=private)
+    if git("diff", "--cached", "--quiet", "--", rel, cwd=private, check=False).returncode:
+        res = git("commit", "-q", "-m", message, "--", rel, cwd=private, check=False)
+        if res.returncode:
+            raise ValueError(f"commit refused: {(res.stdout + res.stderr).strip()}")
+    for step in (("pull", "--no-edit", "-q"), ("push", "-q")):
+        res = git(*step, cwd=private, check=False)
+        if res.returncode:
+            raise ValueError(f"{step[0]} failed: {(res.stdout + res.stderr).strip()}")
+
+
+def _merged_gitignore(old: str, template: str) -> str:
+    """The template's rules, plus any rule of the owner's own (not a comment, not an old-strategy rule)."""
+    theirs = set(template.splitlines())
+    mine = [line for line in old.splitlines() if line.strip() and not line.startswith("#")
+            and line not in theirs and line not in OLD_IGNORE_RULES]
+    if not mine:
+        return template
+    return template.rstrip("\n") + "\n# kept from your own .gitignore\n" + "\n".join(mine) + "\n"
+
+
+def _renamed_readme(text: str) -> str:
+    """The README's own words, pointed at fine-print instead of rh-gex-trader."""
+    import re
+
+    text = re.sub(r"\[rh-gex-trader\]\(([^)]*?)/rh-gex-trader\)", r"[fine-print](\1/fine-print)", text)
+    return text.replace("`rhgex ", "`fp ")
+
+
 def fresh(cash: float | None = None, private: Path = paths.PRIVATE, template: Path = paths.TEMPLATE,
           today: str | None = None) -> dict:
     """Move private/ from rh-gex-trader to fine-print. Every check runs before anything is removed, and the run
-    holds the session lock, so two machines can't both be the first. The first machine removes the old files,
-    resets the track record and .gitignore, starts the paper account (with cash) and pushes; every later machine
-    finds FRESH_MARK after its pull and only removes its own local leftovers. A machine that was paper trading is
-    never left without a paper account: that would let the hook through to real orders."""
+    holds the session lock (published on its own, then released and published again even when a check refuses),
+    so two machines can't both be the first. The first machine removes the old files, resets the track record,
+    merges .gitignore, starts the paper account (with cash) and pushes; every later machine finds FRESH_MARK after
+    its pull and only removes its own local leftovers. A machine that was paper trading is never left without a
+    paper account: that would let the hook through to real orders."""
     import json
     from datetime import date
 
@@ -237,11 +273,10 @@ def fresh(cash: float | None = None, private: Path = paths.PRIVATE, template: Pa
         raise ValueError("private/ isn't set up; run `fp init` first")
     if remote(private):
         sync("", pull_only=True, private=private)
-    lock_path = private / "state" / "session.lock"
+    lock_path = private / LOCK_FILE
     lock.acquire(lock_path)  # refuses while another machine holds it
     try:
-        if remote(private):
-            sync("fresh start: lock", private=private)
+        _publish(private, LOCK_FILE, "fresh start: take the session lock")
         account = private / "state" / "paper_account.json"
         old = _old_paper(private)
         if old and (old.get("positions") or any(o.get("state") == "open" for o in old.get("orders", []))):
@@ -268,10 +303,14 @@ def fresh(cash: float | None = None, private: Path = paths.PRIVATE, template: Pa
             for p in OLD_TRACKED:  # an untracked copy git rm left behind (an older .gitignore hid it)
                 if (private / p).is_file():
                     (private / p).unlink()
-            (private / ".gitignore").write_bytes((template / ".gitignore").read_bytes())
+            gi = private / ".gitignore"
+            old_rules = gi.read_text(encoding="utf-8") if gi.exists() else ""
+            gi.write_text(_merged_gitignore(old_rules, (template / ".gitignore").read_text(encoding="utf-8")),
+                          encoding="utf-8")
             readme = private / "README.md"
-            try:  # only the track record resets; whatever else the owner wrote stays
+            try:  # only the track record resets; whatever else the owner wrote stays, pointed at fine-print
                 record.write_readme(EMPTY_RECORD, readme)
+                readme.write_text(_renamed_readme(readme.read_text(encoding="utf-8")), encoding="utf-8")
             except (FileNotFoundError, ValueError):
                 readme.write_bytes((template / "README.md").read_bytes())
             mark = f"rh-gex-trader -> fine-print fresh start {today or date.today()}\n"
@@ -284,8 +323,14 @@ def fresh(cash: float | None = None, private: Path = paths.PRIVATE, template: Pa
                 paper.start(cash, account)
                 report["paper"] = f"started with ${cash:,.2f}"
         report["first_machine"] = first
-    finally:
+    except BaseException:
         lock.release(lock_path)
+        try:  # never leave the lock published by a run that stopped: it would block the other machine for hours
+            _publish(private, LOCK_FILE, "fresh start: stopped, release the session lock")
+        except Exception:
+            pass
+        raise
+    lock.release(lock_path)
     report["sync"] = sync("fresh start: fine-print" if first else "fresh start: local cleanup", private=private)
     report["paper_active"] = account.exists() and json.loads(account.read_text()).get("active", False)
     return report
