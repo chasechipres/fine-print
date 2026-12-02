@@ -35,6 +35,7 @@ itself waits for the open and is mechanical.
 | Same-day filings | `fp news` → SEC EDGAR (8-K and its press-release exhibit, Form 4, offerings) | the primary document behind the move |
 | Headlines | `fp news` → Alpaca's news API (Benzinga) | moves with no filing: analyst actions, partnerships, sector news |
 | Older filings | Robinhood's filing tools | context: last quarter's guidance, risk factors |
+| Past 1-minute bars | `fp fades` → Alpaca's consolidated (SIP) bars, Yahoo when the keys aren't set | fade tracking |
 
 Each candidate gets one **read**, a fixed form saved with `fp read add`: the catalyst type, whether it's new, its
 materiality (1-5, with a written rubric), whether the gap is smaller than, about right for, or bigger than the
