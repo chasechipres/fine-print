@@ -226,17 +226,23 @@ rejects or warns about one, tell the user. Protection comes first.
 1. Exit check step 3 for anything that closed today. Every `[inplay]` position should be flat; if one isn't,
    say why and protect it.
 2. `fp record --readme --account-value <value>` and `fp calibrate --since <Monday>`.
-3. `fp sync -m "day: <entries, exits, P/L>"`.
-4. A short summary: reads, what passed the gate, trades and their P/L, the account value, what's scheduled.
+3. `uv run fp fades --date <today>`: fade tracking, measurement only (no orders). It logs a simulated same-day
+   short for each of today's reads to `private/logs/fades.jsonl`; a read it leaves `incomplete` or `no_data`
+   gets filled in by a later run (`--since <date>`).
+4. `fp sync -m "day: <entries, exits, P/L>"`.
+5. A short summary: reads, what passed the gate, trades and their P/L, the account value, what's scheduled.
 
 ## Weekly review (Friday after the close, or every 10 closed trades)
 
-Write `private/notes/reviews/YYYY-MM-DD.md` from the journal, `fp record` and `fp calibrate`:
+Write `private/notes/reviews/YYYY-MM-DD.md` from the journal, `fp record`, `fp calibrate` and `fp fades --summary`:
 
 - P/L, win rate and average R for `[inplay]` trades; how many reads, how many passed the gate, how many triggered
 - **calibration:** do materiality 5s beat 4s, does `gap_fits_news: under` beat `fits`, which catalysts work. If
   after about 30 trades the scores don't separate winners from losers, say so plainly: the reads aren't adding
   an edge, and the strategy is just the breakout rule
+- **fades:** do `over` gaps fade from the opening-range break-down? `fp fades --summary`: trigger rate, win rate
+  and average R for `over` against `fits` and all reads, and by catalyst. Judge it after about 30 triggered
+  `over` samples; until then report the counts, not a verdict. It's measurement only: no short trades
 - skipped reads that ran anyway (a sample, checked against their day's chart): what the gate missed
 - the watcher (`fp monitor --stats`), Claude usage, data-source gaps (`fp news` errors)
 - rule changes worth proposing. Propose them to the user; don't change the rules on your own.
