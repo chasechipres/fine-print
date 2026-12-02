@@ -26,7 +26,7 @@ from . import paths
 # Files under the ignored state/ and logs/ that every machine needs. `sync` un-ignores any of them an older
 # .gitignore still hides (init never overwrites it), so the paper account or a plan never stays on one machine.
 SYNCED = ("state/plans.json", "state/ledger.jsonl", "state/session.lock", "state/paper_account.json",
-          "logs/journal.jsonl", "logs/wash_sales.jsonl")
+          "logs/journal.jsonl", "logs/wash_sales.jsonl", "logs/fades.jsonl")
 REPO_NAME = "fine-print-private"  # every user's private repo, under their own GitHub account
 AUTO = "auto"  # --clone with no URL: <gh user>/REPO_NAME
 

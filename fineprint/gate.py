@@ -17,6 +17,7 @@ from . import exits, sizing
 
 ORB_MINUTES = 5
 ENTRY_CUTOFF = "10:30"     # ET: an entry that hasn't triggered by now is cancelled
+SAME_DAY_EXIT = "15:50"    # ET: an [inplay] position is sold by now, whatever the P/L
 TARGET_R = 2.0             # target = entry + TARGET_R x (entry - stop)
 LIMIT_SLACK = 0.1          # the stop-limit's limit sits this share of the range above its trigger
 MIN_CONFIDENCE = 0.5

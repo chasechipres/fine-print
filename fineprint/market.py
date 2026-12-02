@@ -112,12 +112,29 @@ def fundamentals(symbol: str) -> dict:
 def bars(symbol: str, interval: str) -> list[dict]:
     """The last five days' intraday bars at `interval` ("1m", "5m", ...) from Yahoo (start in ET, high, low,
     close, volume), or [] on failure."""
-    from zoneinfo import ZoneInfo
-
     try:
         h = yf.Ticker(yahoo_symbol(symbol)).history(period="5d", interval=interval)
     except Exception:
         return []
+    return _bar_rows(h)
+
+
+def day_bars(symbol: str, day: date) -> list[dict]:
+    """One regular session's 1-minute bars from Yahoo, in the same shape as bars(). Yahoo keeps 1-minute history
+    for about the last 30 days; older days (or a failed lookup) come back []."""
+    from datetime import timedelta
+
+    try:
+        h = yf.Ticker(yahoo_symbol(symbol)).history(start=day.isoformat(), end=(day + timedelta(days=1)).isoformat(),
+                                                    interval="1m", prepost=False)
+    except Exception:
+        return []
+    return _bar_rows(h)
+
+
+def _bar_rows(h) -> list[dict]:
+    from zoneinfo import ZoneInfo
+
     et = ZoneInfo("America/New_York")
     return [{"start": t.to_pydatetime().astimezone(et), "high": float(r.High), "low": float(r.Low),
              "close": float(r.Close), "volume": float(r.Volume)} for t, r in h.iterrows()]

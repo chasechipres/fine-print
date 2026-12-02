@@ -32,6 +32,7 @@ uv run fp read list                             # today's reads
 uv run fp gate ORCL                             # does today's read pass?
 uv run fp orb ORCL --high 50 --low 49 --account 1500   # the breakout order and its size
 uv run fp calibrate                             # reads and their trades' P/L by score
+uv run fp fades --summary                       # do gaps bigger than their news fade? (no orders)
 uv run fp blocks                                # blocked symbols, limits, today's orders
 uv run fp exits                                 # open plans vs current prices
 uv run fp monitor --minutes 15                  # the watcher: exits with a JSON line on a level cross
@@ -114,6 +115,7 @@ uv run fp lock release && uv run fp sync -m "handoff"
 | `private/README.md` | **Track record:** account (or paper) value, win rate, realized P/L, each closed trade, results by confidence and type |
 | `private/logs/journal.jsonl` | every decision (trade, skip, exit) with its thesis, confidence and the read it cites |
 | `private/reads/` | every read: what Claude found, the quotes, the scores |
+| `private/logs/fades.jsonl` | fade tracking: a simulated same-day short on each read's day, for the weekly review |
 | `private/notes/reviews/` | weekly review: P/L, calibration, what the gate missed, rule changes Claude proposes |
 
 Only exits logged with a P/L count, so skipped ideas and open positions can't inflate the record. Refresh it any
