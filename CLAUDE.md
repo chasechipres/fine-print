@@ -288,6 +288,13 @@ or other Claude attribution lines (session links, "Generated with Claude Code"),
 says: the commit-msg hook and the PR's `pr-text` check refuse them. Nothing personal goes in the public repo.
 `private/` syncs with `fp sync`, never through a PR.
 
+**Watch CI to the end, and re-run runner timeouts.** After pushing to a PR, wait for every check
+(`gh pr checks <PR> --watch`, in the background when it may take minutes). A job that failed or was cancelled
+without running the tests (no runner picked it up, e.g. "not acquired by Runner" or "capacity constraints" in
+`gh api repos/{owner}/{repo}/check-runs/<job id>/annotations`, or it timed out before a step ran) is GitHub's
+problem, not the code's: re-run it with `gh run rerun <run id> --failed` and watch again, up to 3 times, then
+tell the user. A failing test is a real failure: fix it, never re-run it hoping it passes.
+
 **After a merge, clean up:** merge with `gh pr merge --squash --delete-branch` (it deletes the remote branch),
 then `git switch main && git pull --ff-only && git fetch --prune`. Delete the local branch with
 `git branch -D <branch>` once `git diff main <branch>` is empty: a squash merge makes `git branch -d` refuse,
