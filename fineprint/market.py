@@ -10,6 +10,8 @@ from .indicators import atr, ema, rsi
 # yfinance logs HTTP errors (e.g. no fundamentals for ETFs) to stderr; we report gaps in the JSON instead.
 logging.getLogger("yfinance").setLevel(logging.CRITICAL)
 
+ALPACA_BARS_URL = "https://data.alpaca.markets/v2/stocks/{symbol}/bars"
+
 # Index symbols as Yahoo names them.
 YAHOO = {"SPX": "^SPX", "XSP": "^XSP", "NDX": "^NDX", "RUT": "^RUT", "VIX": "^VIX"}
 
@@ -120,8 +122,52 @@ def bars(symbol: str, interval: str) -> list[dict]:
 
 
 def day_bars(symbol: str, day: date) -> list[dict]:
-    """One regular session's 1-minute bars from Yahoo, in the same shape as bars(). Yahoo keeps 1-minute history
-    for about the last 30 days; older days (or a failed lookup) come back []."""
+    """One regular session's 1-minute bars, in the same shape as bars(): from Alpaca's consolidated feed when its
+    keys are set (years of history), else from Yahoo (about the last 30 days). [] when neither has the day."""
+    try:
+        rows = alpaca_day_bars(symbol, day)
+        if rows:
+            return rows
+    except Exception:
+        pass
+    return yahoo_day_bars(symbol, day)
+
+
+ALPACA_DELAY_MIN = 16  # the free plan refuses SIP bars from the latest 15 minutes; ask for nothing newer
+
+
+def alpaca_day_bars(symbol: str, day: date, get=None, now=None) -> list[dict]:
+    """One regular session's 1-minute bars from Alpaca's consolidated (SIP) feed, the same free keys as the news.
+    The free plan serves years of history but not the latest 15 minutes, so a session still running ends that far
+    back. ValueError without the keys."""
+    import json
+    import os
+    import urllib.parse
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
+
+    from . import news
+
+    news.load_env()
+    key, secret = os.environ.get("ALPACA_API_KEY_ID"), os.environ.get("ALPACA_API_SECRET_KEY")
+    if not key or not secret:
+        raise ValueError("set ALPACA_API_KEY_ID and ALPACA_API_SECRET_KEY for Alpaca bars")
+    et = ZoneInfo("America/New_York")
+    start, end = (datetime(day.year, day.month, day.day, h, m, tzinfo=et) for h, m in ((9, 30), (16, 0)))
+    end = min(end, (now or datetime.now(et)) - timedelta(minutes=ALPACA_DELAY_MIN))
+    if end <= start:
+        return []
+    q = urllib.parse.urlencode({"timeframe": "1Min", "start": start.isoformat(), "end": end.isoformat(),
+                                "feed": "sip", "adjustment": "raw", "limit": 10000})
+    url = ALPACA_BARS_URL.format(symbol=urllib.parse.quote(symbol.upper())) + "?" + q
+    data = json.loads((get or news._get)(url, {"APCA-API-KEY-ID": key, "APCA-API-SECRET-KEY": secret}))
+    return [{"start": datetime.fromisoformat(b["t"].replace("Z", "+00:00")).astimezone(et), "high": float(b["h"]),
+             "low": float(b["l"]), "close": float(b["c"]), "volume": float(b["v"])} for b in data.get("bars") or []]
+
+
+def yahoo_day_bars(symbol: str, day: date) -> list[dict]:
+    """One regular session's 1-minute bars from Yahoo, which keeps them for about the last 30 days; older days
+    (or a failed lookup) come back []."""
     from datetime import timedelta
 
     try:

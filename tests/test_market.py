@@ -38,5 +38,68 @@ class NextEarnings(unittest.TestCase):
         self.assertEqual(self.run_with(t), self.today)
 
 
+def alpaca_payload(*bars):
+    import json
+    return json.dumps({"bars": [{"t": t, "o": 1, "h": h, "l": l, "c": c, "v": 100} for t, h, l, c in bars]}).encode()
+
+
+class DayBars(unittest.TestCase):
+    day = date(2025, 6, 2)
+    keys = {"ALPACA_API_KEY_ID": "id", "ALPACA_API_SECRET_KEY": "secret"}
+
+    def setUp(self):
+        patcher = mock.patch("fineprint.news.load_env")  # never read the developer's own .env
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_alpaca_bars_in_et_from_the_sip_feed(self):
+        seen = {}
+
+        def get(url, headers):
+            seen.update(url=url, headers=headers)
+            return alpaca_payload(("2025-06-02T13:30:00Z", 10.0, 9.5, 9.7), ("2025-06-02T13:31:00Z", 9.9, 9.4, 9.5))
+
+        with mock.patch.dict("os.environ", self.keys):
+            rows = market.alpaca_day_bars("gtlb", self.day, get=get)
+        self.assertEqual([r["start"].strftime("%H:%M") for r in rows], ["09:30", "09:31"])
+        self.assertEqual((rows[1]["high"], rows[1]["low"], rows[1]["close"]), (9.9, 9.4, 9.5))
+        self.assertIn("/stocks/GTLB/bars?", seen["url"])
+        self.assertIn("feed=sip", seen["url"])
+        self.assertIn("timeframe=1Min", seen["url"])
+        self.assertEqual(seen["headers"]["APCA-API-KEY-ID"], "id")
+
+    def test_a_running_session_stops_short_of_the_delay(self):
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+
+        et = ZoneInfo("America/New_York")
+        urls = []
+        with mock.patch.dict("os.environ", self.keys):
+            market.alpaca_day_bars("GTLB", self.day, get=lambda u, h: urls.append(u) or b"{}",
+                                   now=datetime(2025, 6, 2, 13, 0, tzinfo=et))
+            self.assertIn("end=2025-06-02T12%3A44%3A00-04%3A00", urls[0])
+            self.assertEqual(market.alpaca_day_bars("GTLB", self.day, get=lambda u, h: 1 / 0,
+                                                    now=datetime(2025, 6, 2, 9, 40, tzinfo=et)), [])
+
+    def test_alpaca_needs_keys(self):
+        with mock.patch.dict("os.environ", {}, clear=True), self.assertRaises(ValueError):
+            market.alpaca_day_bars("GTLB", self.day, get=lambda *a: b"{}")
+
+    def test_falls_back_to_yahoo_without_keys_or_bars(self):
+        yahoo = [{"start": None, "high": 1.0, "low": 1.0, "close": 1.0, "volume": 0.0}]
+        with mock.patch.object(market, "yahoo_day_bars", return_value=yahoo) as y:
+            with mock.patch.dict("os.environ", {}, clear=True):
+                self.assertEqual(market.day_bars("GTLB", self.day), yahoo)
+            with mock.patch.object(market, "alpaca_day_bars", return_value=[]):
+                self.assertEqual(market.day_bars("GTLB", self.day), yahoo)
+            self.assertEqual(y.call_count, 2)
+
+    def test_alpaca_wins_when_it_has_the_day(self):
+        alpaca = [{"start": None, "high": 2.0, "low": 2.0, "close": 2.0, "volume": 0.0}]
+        with mock.patch.object(market, "alpaca_day_bars", return_value=alpaca),                 mock.patch.object(market, "yahoo_day_bars") as y:
+            self.assertEqual(market.day_bars("GTLB", self.day), alpaca)
+        y.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

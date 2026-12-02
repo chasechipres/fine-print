@@ -51,7 +51,7 @@ fine-print/                 shared (this repo)
 │   ├── lock.py             one machine at a time
 │   ├── record.py           track record
 │   ├── washlog.py          wash-sale log (logging only)
-│   ├── market.py           technicals, fundamentals and intraday bars (Yahoo Finance)
+│   ├── market.py           technicals, fundamentals and intraday bars (Yahoo; past 1-minute bars from Alpaca)
 │   └── indicators.py       EMA, RSI, ATR
 ├── templates/private/      what `fp init` copies into private/
 ├── tests/                  unit tests, plus doc facts vs the code

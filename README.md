@@ -15,7 +15,7 @@ private git repo inside this folder.
 
 **You need:** a Robinhood **agentic** sub-account (paper trading still reads its quotes),
 [Claude Code](https://claude.com/claude-code) on a Pro or Max plan, a GitHub account, and a free
-[Alpaca](https://alpaca.markets) account for its news API.
+[Alpaca](https://alpaca.markets) account for its news and price-history APIs.
 
 1. **Install and clone** ([Setup](docs/setup.md#install)), then start `claude` in the folder.
 2. **Type `/setup`.** It checks your tools, runs `uv sync` and the git hooks, makes your private folder (a

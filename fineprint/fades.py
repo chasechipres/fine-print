@@ -16,8 +16,8 @@ gate.py and read from its constants:
 
 Every read of the day is simulated, so "fits" (and "under") are the control group for "over". Results go to
 private/logs/fades.jsonl, one line per read, once: a read already logged isn't simulated again, and a day that
-isn't over yet (or has no bars) isn't logged, so a later run fills it in. Yahoo keeps 1-minute bars for about 30
-days, so this runs every day in the after-close cycle; older days can't be backfilled.
+isn't over yet (or has no bars) isn't logged, so a later run fills it in. Bars come from Alpaca when its keys are
+set (years of history, so a missed day can be filled in later with --since), else from Yahoo (about 30 days).
 """
 
 import json
