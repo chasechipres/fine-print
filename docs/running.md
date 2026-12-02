@@ -17,7 +17,7 @@ problems.
 | `run the open cycle per CLAUDE.md` | Opening ranges, breakout orders (9:36 ET) |
 | `run an exit check per CLAUDE.md` | Exits only: quick and cheap |
 | `/loop run an exit check per CLAUDE.md` | Self-paced exit checks: the watcher (`fp monitor`) wakes it when a level is crossed or an entry triggers, plus a heartbeat of 10 min (an entry resting, or no stop yet), 15 min (positions with stops) or 60 min (nothing open) |
-| `run the after-close cycle per CLAUDE.md` | Journal, track record, calibration (16:10 ET) |
+| `run the after-close cycle per CLAUDE.md` | Journal, track record, calibration, fade tracking (16:10 ET) |
 
 **A day:** type `/trading-day` before 9:00am ET. It schedules the open and after-close cycles and the exit loop,
 which stops after the close and schedules tomorrow's cycles. Leave the session open and the computer awake; it
@@ -52,7 +52,7 @@ flowchart TD
     P -->|no| K
     P -->|yes| E["plan add → buy stop-limit<br/>→ GTC stop once filled"]
     E --> X["exit loop<br/>cancel unfilled at 10:30 · 2R target · flat by 15:50"]
-    X --> C["16:10 after-close<br/>record · calibrate · fp sync"]
+    X --> C["16:10 after-close<br/>record · calibrate · fades · fp sync"]
     K --> C
 ```
 
