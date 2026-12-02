@@ -44,13 +44,14 @@ fine-print/                 shared (this repo)
 │   ├── news.py             SEC filings (EDGAR) and news headlines (Alpaca) for the reads
 │   ├── reads.py            the catalyst read: the form Claude fills, stored and calibrated
 │   ├── gate.py             a strategy's entry rules, and the opening-range order
+│   ├── fades.py            fade tracking: a simulated same-day short per read (measurement only)
 │   ├── sizing.py           position size for a fixed % risk
 │   ├── preflight.py        pre-trade checklist
 │   ├── leveraged.py        single-stock leveraged funds, so a fund on a blocked stock is blocked too
 │   ├── lock.py             one machine at a time
 │   ├── record.py           track record
 │   ├── washlog.py          wash-sale log (logging only)
-│   ├── market.py           technicals, fundamentals and 15-minute bars (Yahoo Finance)
+│   ├── market.py           technicals, fundamentals and intraday bars (Yahoo Finance)
 │   └── indicators.py       EMA, RSI, ATR
 ├── templates/private/      what `fp init` copies into private/
 ├── tests/                  unit tests, plus doc facts vs the code

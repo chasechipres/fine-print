@@ -7,6 +7,7 @@ Claude reads the news and filings behind each stock in play and fills a fixed fo
   gate      run a saved read through a strategy's entry rules (any FAIL: no trade)
   orb       the opening-range breakout order: entry stop-limit, stop, target and size
   calibrate do the reads' scores predict anything? reads and their trades' P/L by score
+  fades     do gaps bigger than their news fade? a simulated same-day short per read (no orders)
   research  technicals + fundamentals for one or more tickers (Yahoo)
   check     dry-run an order (JSON) through the exact PreToolUse hook
   blocks    blocked symbols, logged wash-sale windows, limits and today's orders
@@ -179,6 +180,17 @@ def cmd_calibrate(args) -> None:
     from . import gate, reads, record
 
     out(reads.calibration(reads.all_reads(since=args.since), record.load(), verdict=gate.passes))
+
+
+def cmd_fades(args) -> None:
+    from . import fades
+
+    if args.summary:
+        lo, hi = args.date or args.since or "", args.date or "9999-12-31"
+        out(fades.summary([r for r in fades.load() if lo <= r["date"] <= hi]))
+        return
+    today = date.today().isoformat()
+    out(fades.run(args.date or args.since or today, args.date or today))
 
 
 def cmd_lock(args) -> None:
@@ -450,6 +462,12 @@ def main() -> None:
     cb = sub.add_parser("calibrate", help="reads and their trades' P/L by materiality, gap fit and catalyst")
     cb.add_argument("--since", help="first read date YYYY-MM-DD")
 
+    fd = sub.add_parser("fades", help="simulate a same-day short on each read's day (measurement only), or --summary")
+    when = fd.add_mutually_exclusive_group()
+    when.add_argument("--date", help="one day's reads, YYYY-MM-DD (default: today)")
+    when.add_argument("--since", help="every read from YYYY-MM-DD through today")
+    fd.add_argument("--summary", action="store_true", help="aggregate private/logs/fades.jsonl instead of simulating")
+
     c = sub.add_parser("check")
     c.add_argument("tool", choices=sorted(["place_equity_order", "place_option_order"]))
     c.add_argument("order_json", help="the tool's arguments as JSON, exactly as you'd send them")
@@ -583,7 +601,7 @@ def main() -> None:
     if args.cmd == "wash" and args.action == "add" and (not args.symbol or args.loss is None):
         p.error("wash add needs a symbol and --loss")
     {"research": cmd_research, "news": cmd_news, "read": cmd_read, "gate": cmd_gate, "orb": cmd_orb,
-     "calibrate": cmd_calibrate, "check": cmd_check, "blocks": cmd_blocks, "plan": cmd_plan, "exits": cmd_exits,
-     "wash": cmd_wash, "journal": cmd_journal, "monitor": cmd_monitor, "record": cmd_record, "size": cmd_size,
-     "lock": cmd_lock, "peak": cmd_peak, "preflight": cmd_preflight, "init": cmd_init, "sync": cmd_sync,
-     "paper": cmd_paper}[args.cmd](args)
+     "calibrate": cmd_calibrate, "fades": cmd_fades, "check": cmd_check, "blocks": cmd_blocks, "plan": cmd_plan,
+     "exits": cmd_exits, "wash": cmd_wash, "journal": cmd_journal, "monitor": cmd_monitor, "record": cmd_record,
+     "size": cmd_size, "lock": cmd_lock, "peak": cmd_peak, "preflight": cmd_preflight, "init": cmd_init,
+     "sync": cmd_sync, "paper": cmd_paper}[args.cmd](args)

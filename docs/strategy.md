@@ -79,6 +79,12 @@ beat one that fits, which catalysts work. After about 30 trades:
 Skipped reads count too: a sample of the stocks the gate passed over is checked against their day, so the review
 sees what the gate missed as well as what it caught.
 
+**Fade tracking** asks the opposite question, without trading it: do gaps the read scores `over` (bigger than
+the news) fade? `fp fades` simulates a mechanical same-day short on every read's day, the mirror of the
+breakout: entry on the first 1-minute close below the opening range by 10:30 ET, a stop at the range's high, a
+2R target, out by 15:50 ET. `fits` reads are the control group. It places no orders; a short side gets built
+only if about 30 samples show `over` gaps fading better than the rest.
+
 ## What can still go wrong
 
 - **Small edges, real costs.** Fast-moving names slip on fills; the paper engine fills conservatively (stops at
