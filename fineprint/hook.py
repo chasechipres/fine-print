@@ -1,7 +1,8 @@
 """Claude Code hooks for the Robinhood MCP server (robinhood-trading).
 
 pre:  PreToolUse. Read/preview tools, cancels and watchlist/alert/scan tools pass. place_equity_order and
-      place_option_order are normalized and run through guardrails.check. Everything else is denied or sent
+      place_option_order are normalized and run through guardrails.window (regular session only, entries until the
+      entry cutoff) and guardrails.check. Everything else is denied or sent
       to the user (fail closed): an unknown tool, an unparseable order, or a crashing hook never gets through.
 post: PostToolUse. Records placed orders in private/state/ledger.jsonl, which the daily limits read, and each
       account's value from get_portfolio in private/state/account.json, which the percentage limits read.
@@ -249,6 +250,9 @@ def pre(event: dict) -> None:
         order = normalize(tool, args)
     except Exception as e:
         return _decide("deny", f"could not parse order ({type(e).__name__}: {e}); refusing")
+    ok, reason = guardrails.window(order, guardrails.now_et(), args.get("market_hours"))
+    if not ok:
+        return _decide("deny", reason)
     cfg = guardrails.load()
     ok, reason = guardrails.check(cfg, order, ledger_today(),
                                   account_value=account_value(args.get("account_number")))
