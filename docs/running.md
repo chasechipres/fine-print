@@ -31,7 +31,8 @@ uv run fp news ORCL --hours 36                  # today's filings and headlines
 uv run fp read list                             # today's reads
 uv run fp gate ORCL                             # does today's read pass?
 uv run fp orb ORCL --high 50 --low 49 --account 1500   # the breakout order and its size
-uv run fp calibrate                             # reads and their trades' P/L by score
+uv run fp overnight ORCL --price 55 --gap-pct 6.5   # did the gap form by 4 AM ET? overnight volume (for the read)
+uv run fp calibrate                             # reads and their trades' P/L by score and overnight data
 uv run fp fades --summary                       # do gaps bigger than their news fade? (no orders)
 uv run fp blocks                                # blocked symbols, limits, today's orders
 uv run fp exits                                 # open plans vs current prices

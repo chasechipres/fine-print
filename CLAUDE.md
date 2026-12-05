@@ -53,6 +53,7 @@ uv run fp journal SYMBOL exit --pnl -6.50 --pnl-pct -4 --thesis "..." --confiden
 uv run fp paper start --cash 1500 | paper status | paper check --quote SYM=BID,ASK ...
 uv run fp paper order SYMBOL --side buy --qty N --type stop_limit --stop PX --limit PX --quote SYM=BID,ASK
 uv run fp paper cancel SYMBOL|ORDER_ID
+uv run fp overnight SYMBOL --price PX --gap-pct G   # for the read: did the gap form by 4 AM ET? overnight volume
 uv run fp calibrate [--since YYYY-MM-DD]    # do the reads' scores predict anything?
 uv run fp research SYMBOL                   # technicals + fundamentals (Yahoo): trend, ATR, sector, earnings
 uv run fp size --account PX --entry PX --stop PX
@@ -83,7 +84,9 @@ One read per candidate per day, saved with `fp read add` before any decision. Fi
  "red_flags": [], "quotes": ["Raises FY revenue guidance to $1.2B from $1.1B"],
  "sources": ["https://www.sec.gov/Archives/edgar/data/.../ex99-1.htm"], "confidence": 0.7,
  "challenge": {"verdict": "holds", "notes": "the strongest case against, in a sentence or two"},
- "gap_pct": 6.5, "summary": "one line"}
+ "gap_pct": 6.5, "summary": "one line",
+ "overnight": {"gap_at_4am_pct": 4.1, "overnight_share": 0.631, "gap_formed": "overnight", "overnight_volume": 182000,
+               "premarket_volume_avg": 95000, "overnight_volume_rel": 1.92, "source": "alpaca"}}
 ```
 
 1. **Extract, don't judge.** Quote the exact sentence behind each field. Read the primary document (the 8-K's
@@ -103,8 +106,12 @@ One read per candidate per day, saved with `fp read add` before any decision. Fi
    challenge can only lower a read, never raise it. When a subagent is available, give it only the form and the
    sources for this pass, so it isn't anchored by your reasoning; a smaller model is fine for it.
 5. **Confidence** is how sure you are of the fields, not of the trade.
-6. **`gap_pct`** is the pre-market gap from the scan, in %. The form allows leaving it out, but the
-   `inplay-long` gate fails a read without it.
+6. **`gap_pct`** is the pre-market gap from the scan, in %, from the official 4 PM close. The form allows leaving
+   it out, but the `inplay-long` gate fails a read without it.
+7. **`overnight`:** `fp overnight SYMBOL --price <scan price> --gap-pct <gap_pct>` prints where the gap formed (the
+   price at 4:00 ET vs the scan, as a share of the gap) and the overnight volume (21:00-04:00 ET) against a normal
+   pre-market. Put its `overnight` object in the read as printed. Measurement only: the gate doesn't use it. Null
+   fields mean the data source had no bars for them (no overnight data); save the read anyway.
 
 ## Exit check (every cycle starts here)
 
@@ -186,7 +193,7 @@ one line and stop (after steps 5 and 6, if they apply).
    gap already show up here; don't add the ones that don't (the gate's 4% floor fails them). Drop anything
    `fp blocks` blocks. Keep the 15 most active.
 4. **Read each candidate** (The read, above): `fp news SYMBOL`, then the primary documents with
-   `fp news --text URL`. Save each with `fp read add`. A candidate with no catalyst still gets a short read
+   `fp news --text URL`, and `fp overnight SYMBOL --price PX --gap-pct G` with the scan's price and gap. Save each with `fp read add`. A candidate with no catalyst still gets a short read
    (`none_found`), so calibration sees what was passed over.
 5. **Gate:** `fp gate SYMBOL` for each. Journal every read that fails as a `skip` citing it
    (`--source read:YYYY-MM-DD/SYMBOL`, the reason in the thesis). Rank the ones that pass by materiality, then
@@ -218,6 +225,10 @@ For each shortlisted ticker, in rank order:
    stop_market --stop <stop>`). Notify the user that the entry filled.
 8. Start the exit loop if it isn't running: `/loop run an exit check per CLAUDE.md` (self-paced).
 
+**Trading window:** the hook (and `fp paper order`) refuses orders outside the regular session: entries
+9:30-10:30 ET, exits until 16:00 ET, weekdays, `market_hours` `regular_hours` only (never `extended_hours` or
+`all_day_hours`). The 23/5 overnight session (21:00-04:00 ET) is for measurement, not trading.
+
 Same-day exits are fine: FINRA's pattern day trader rule ($25k minimum) ended June 4, 2026. If Robinhood still
 rejects or warns about one, tell the user. Protection comes first.
 
@@ -237,7 +248,9 @@ rejects or warns about one, tell the user. Protection comes first.
 Write `private/notes/reviews/YYYY-MM-DD.md` from the journal, `fp record`, `fp calibrate` and `fp fades --summary`:
 
 - P/L, win rate and average R for `[inplay]` trades; how many reads, how many passed the gate, how many triggered
-- **calibration:** do materiality 5s beat 4s, does `gap_fits_news: under` beat `fits`, which catalysts work. If
+- **calibration:** do materiality 5s beat 4s, does `gap_fits_news: under` beat `fits`, which catalysts work, do
+  gaps that formed `overnight` behave differently from `premarket` ones (`by_gap_formed`, `by_overnight_volume`;
+  report counts until there are enough samples, and propose no gate change from them yet). If
   after about 30 trades the scores don't separate winners from losers, say so plainly: the reads aren't adding
   an edge, and the strategy is just the breakout rule
 - **fades:** do `over` gaps fade from the opening-range break-down? `fp fades --summary`: trigger rate, win rate

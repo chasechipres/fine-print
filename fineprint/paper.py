@@ -237,6 +237,9 @@ def order(key: str, side: str, qty: float, typ: str, limit: float | None = None,
     o = {"id": state["next_id"], "key": k["key"], "side": side, "qty": qty, "type": typ, "limit": limit, "stop": stop,
          "placed": now, "state": "open"}
     norm = _normalized(o)
+    ok, reason = guardrails.window(norm, guardrails.now_et())
+    if not ok:
+        return {"refused": reason}
     ok, reason = guardrails.check(cfg or guardrails.load(), norm, _ledger_today(state, now[:10]), today=today,
                                   account_value=value(state))
     if ok and side == "buy":

@@ -21,7 +21,8 @@ Form fields (all required; null where the source doesn't say):
     confidence          0-1: how sure the read is
     challenge           the second pass: {"verdict": "holds" | "weakened" | "broken", "notes": "..."}; it can
                         only lower a read, never raise it
-Optional: gap_pct (the pre-market gap, %; the inplay-long gate fails a read without it), summary (one line).
+Optional: gap_pct (the pre-market gap, %; the inplay-long gate fails a read without it), summary (one line),
+overnight (where the gap formed and the overnight volume: the object `fp overnight` prints; see overnight.py).
 """
 
 import json
@@ -29,7 +30,7 @@ import re
 from datetime import date, datetime
 from pathlib import Path
 
-from . import paths
+from . import overnight, paths
 
 READS = paths.READS
 TICKER_RE = re.compile(r"[A-Z0-9][A-Z0-9-]*(\.[A-Z0-9-]+)?")  # BRK.B, BF-B; no path separators or '..'
@@ -92,6 +93,8 @@ def validate(form: dict) -> list[str]:
     gap = form.get("gap_pct")
     if gap is not None and (isinstance(gap, bool) or not isinstance(gap, (int, float))):
         bad("gap_pct", "a number or null")
+    if form.get("overnight") is not None:
+        errs += overnight.validate(form["overnight"])
     return errs
 
 
@@ -157,7 +160,8 @@ def cited(source: str) -> str | None:
 
 def calibration(reads: list[dict], journal: list[dict], verdict=None) -> dict:
     """Do the reads' scores predict anything? Each read, the gate's verdict on it, and the P/L of trades that cite
-    it, grouped by materiality, by gap_fits_news and by catalyst. verdict(read) -> bool (the gate)."""
+    it, grouped by materiality, by gap_fits_news, by catalyst, by where the gap formed (by 4 AM ET or in the
+    pre-market) and by overnight volume against a normal pre-market ("unknown" for reads without overnight data). verdict(read) -> bool (the gate)."""
     trades = {}
     for e in journal:
         rid = cited(e.get("source", ""))
@@ -172,6 +176,8 @@ def calibration(reads: list[dict], journal: list[dict], verdict=None) -> dict:
             pnl.setdefault(max(opened)[1], []).append(e["pnl"])
     rows = [{"id": r["id"], "materiality": r["materiality"], "gap_fits_news": r["gap_fits_news"],
              "catalyst_type": r["catalyst_type"], "passed": bool(verdict(r)) if verdict else None,
+             "gap_formed": (r.get("overnight") or {}).get("gap_formed") or "unknown",
+             "overnight_volume": overnight.volume_bucket((r.get("overnight") or {}).get("overnight_volume_rel")),
              "pnl": pnl.get(r["id"])} for r in reads]
 
     def group(key):
@@ -189,4 +195,5 @@ def calibration(reads: list[dict], journal: list[dict], verdict=None) -> dict:
     return {"reads": len(rows), "passed": sum(bool(r["passed"]) for r in rows),
             "traded": sum(1 for r in rows if r["pnl"]),
             "by_materiality": group("materiality"), "by_gap_fits_news": group("gap_fits_news"),
-            "by_catalyst": group("catalyst_type")}
+            "by_catalyst": group("catalyst_type"), "by_gap_formed": group("gap_formed"),
+            "by_overnight_volume": group("overnight_volume")}

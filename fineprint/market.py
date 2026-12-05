@@ -140,11 +140,30 @@ def alpaca_day_bars(symbol: str, day: date, get=None, now=None) -> list[dict]:
     """One regular session's 1-minute bars from Alpaca's consolidated (SIP) feed, the same free keys as the news.
     The free plan serves years of history but not the latest 15 minutes, so a session still running ends that far
     back. ValueError without the keys."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    et = ZoneInfo("America/New_York")
+    start, end = (datetime(day.year, day.month, day.day, h, m, tzinfo=et) for h, m in ((9, 30), (16, 0)))
+    return _alpaca(symbol, start, end, "1Min", get, now)
+
+
+def alpaca_bars(symbol: str, first: date, last: date, until, get=None, now=None) -> list[dict]:
+    """5-minute bars in every session Alpaca's feed carries (pre-market, after-hours and, when the feed has them,
+    overnight), from `first` at 00:00 ET to `last` at `until` (a time, ET). ValueError without the keys."""
+    from datetime import datetime, time
+    from zoneinfo import ZoneInfo
+
+    et = ZoneInfo("America/New_York")
+    return _alpaca(symbol, datetime.combine(first, time(0, 0), tzinfo=et), datetime.combine(last, until, tzinfo=et),
+                   "5Min", get, now)
+
+
+def _alpaca(symbol: str, start, end, timeframe: str, get=None, now=None) -> list[dict]:
     import json
     import os
     import urllib.parse
     from datetime import datetime, timedelta
-    from zoneinfo import ZoneInfo
 
     from . import news
 
@@ -152,12 +171,11 @@ def alpaca_day_bars(symbol: str, day: date, get=None, now=None) -> list[dict]:
     key, secret = os.environ.get("ALPACA_API_KEY_ID"), os.environ.get("ALPACA_API_SECRET_KEY")
     if not key or not secret:
         raise ValueError("set ALPACA_API_KEY_ID and ALPACA_API_SECRET_KEY for Alpaca bars")
-    et = ZoneInfo("America/New_York")
-    start, end = (datetime(day.year, day.month, day.day, h, m, tzinfo=et) for h, m in ((9, 30), (16, 0)))
+    et = start.tzinfo
     end = min(end, (now or datetime.now(et)) - timedelta(minutes=ALPACA_DELAY_MIN))
     if end <= start:
         return []
-    q = urllib.parse.urlencode({"timeframe": "1Min", "start": start.isoformat(), "end": end.isoformat(),
+    q = urllib.parse.urlencode({"timeframe": timeframe, "start": start.isoformat(), "end": end.isoformat(),
                                 "feed": "sip", "adjustment": "raw", "limit": 10000})
     url = ALPACA_BARS_URL.format(symbol=urllib.parse.quote(symbol.upper())) + "?" + q
     data = json.loads((get or news._get)(url, {"APCA-API-KEY-ID": key, "APCA-API-SECRET-KEY": secret}))
@@ -173,6 +191,19 @@ def yahoo_day_bars(symbol: str, day: date) -> list[dict]:
     try:
         h = yf.Ticker(yahoo_symbol(symbol)).history(start=day.isoformat(), end=(day + timedelta(days=1)).isoformat(),
                                                     interval="1m", prepost=False)
+    except Exception:
+        return []
+    return _bar_rows(h)
+
+
+def yahoo_prepost_bars(symbol: str, first: date, last: date) -> list[dict]:
+    """5-minute bars with the pre-market and after-hours (no overnight session) from `first` through `last`, from
+    Yahoo (about the last 60 days); [] on failure."""
+    from datetime import timedelta
+
+    try:
+        h = yf.Ticker(yahoo_symbol(symbol)).history(start=first.isoformat(), end=(last + timedelta(days=1)).isoformat(),
+                                                    interval="5m", prepost=True)
     except Exception:
         return []
     return _bar_rows(h)

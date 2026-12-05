@@ -71,7 +71,9 @@ quote; a fact the sources don't state is `null`, never a guess.
 
 The weekly review asks one question above all: **do the reads predict anything?** `fp calibrate` lines every
 read up with the P/L of the trade that cited it: do materiality 5s beat 4s, does a gap that understates the news
-beat one that fits, which catalysts work. After about 30 trades:
+beat one that fits, which catalysts work, and whether a gap that formed overnight (by 4 AM ET, in the after-hours
+or the 23/5 overnight session) behaves differently from one that formed in the morning pre-market. After about 30
+trades:
 
 - **If the scores separate winners from losers,** the reads add an edge: tighten the gate toward the best scores.
 - **If they don't,** the reads aren't adding anything and the strategy is just the breakout rule. Then the

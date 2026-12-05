@@ -45,6 +45,7 @@ fine-print/                 shared (this repo)
 │   ├── reads.py            the catalyst read: the form Claude fills, stored and calibrated
 │   ├── gate.py             a strategy's entry rules, and the opening-range order
 │   ├── fades.py            fade tracking: a simulated same-day short per read (measurement only)
+│   ├── overnight.py        where a gap formed (by 4 AM ET or pre-market) and its overnight volume, for the read
 │   ├── sizing.py           position size for a fixed % risk
 │   ├── preflight.py        pre-trade checklist
 │   ├── leveraged.py        single-stock leveraged funds, so a fund on a blocked stock is blocked too

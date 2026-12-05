@@ -7,6 +7,7 @@ Claude reads the news and filings behind each stock in play and fills a fixed fo
   gate      run a saved read through a strategy's entry rules (any FAIL: no trade)
   orb       the opening-range breakout order: entry stop-limit, stop, target and size
   calibrate do the reads' scores predict anything? reads and their trades' P/L by score
+  overnight where a gap formed (by 4 AM ET or pre-market) and the overnight volume, for the read
   fades     do gaps bigger than their news fade? a simulated same-day short per read (no orders)
   research  technicals + fundamentals for one or more tickers (Yahoo)
   check     dry-run an order (JSON) through the exact PreToolUse hook
@@ -180,6 +181,14 @@ def cmd_calibrate(args) -> None:
     from . import gate, reads, record
 
     out(reads.calibration(reads.all_reads(since=args.since), record.load(), verdict=gate.passes))
+
+
+def cmd_overnight(args) -> None:
+    from . import overnight
+
+    day = date.fromisoformat(args.date) if args.date else date.today()
+    bars, source = overnight.fetch(args.symbol, day)
+    out({"overnight": overnight.measure(bars, day, args.price, args.gap_pct, source)})
 
 
 def cmd_fades(args) -> None:
@@ -459,7 +468,13 @@ def main() -> None:
     ob.add_argument("--account", type=float, help="account value: also size the order")
     ob.add_argument("--pct", type=float, help="override the risk %% (default 5)")
 
-    cb = sub.add_parser("calibrate", help="reads and their trades' P/L by materiality, gap fit and catalyst")
+    ov = sub.add_parser("overnight", help="for the read: did the gap form by 4 AM ET or pre-market, overnight volume")
+    ov.add_argument("symbol")
+    ov.add_argument("--price", type=float, required=True, help="the scan's price")
+    ov.add_argument("--gap-pct", type=float, required=True, help="the scan's gap from the official 4 PM close, %%")
+    ov.add_argument("--date", help="the read's date YYYY-MM-DD (default today)")
+
+    cb = sub.add_parser("calibrate", help="reads and their trades' P/L by score, gap fit, catalyst, overnight data")
     cb.add_argument("--since", help="first read date YYYY-MM-DD")
 
     fd = sub.add_parser("fades", help="simulate a same-day short on each read's day (measurement only), or --summary")
@@ -601,7 +616,7 @@ def main() -> None:
     if args.cmd == "wash" and args.action == "add" and (not args.symbol or args.loss is None):
         p.error("wash add needs a symbol and --loss")
     {"research": cmd_research, "news": cmd_news, "read": cmd_read, "gate": cmd_gate, "orb": cmd_orb,
-     "calibrate": cmd_calibrate, "fades": cmd_fades, "check": cmd_check, "blocks": cmd_blocks, "plan": cmd_plan,
-     "exits": cmd_exits, "wash": cmd_wash, "journal": cmd_journal, "monitor": cmd_monitor, "record": cmd_record,
+     "calibrate": cmd_calibrate, "overnight": cmd_overnight, "fades": cmd_fades, "check": cmd_check,
+     "blocks": cmd_blocks, "plan": cmd_plan, "exits": cmd_exits, "wash": cmd_wash, "journal": cmd_journal, "monitor": cmd_monitor, "record": cmd_record,
      "size": cmd_size, "lock": cmd_lock, "peak": cmd_peak, "preflight": cmd_preflight, "init": cmd_init,
      "sync": cmd_sync, "paper": cmd_paper}[args.cmd](args)
