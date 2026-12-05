@@ -15,7 +15,9 @@ flowchart TD
     Q -->|place_crypto_order, unknown tools| NO[Deny]
     Q -->|place_equity_order<br/>place_option_order| B{Blocked symbol?}
     B -->|yes| NO
-    B -->|no| E{Exit?}
+    B -->|no| W{"Regular session?<br/>entries 9:30-10:30 ET<br/>exits 9:30-16:00 ET"}
+    W -->|no| NO
+    W -->|yes| E{Exit?}
     E -->|yes| OK
     E -->|no| L{"Within limits?<br/>Exit plan on file?"}
     L -->|no| NO
@@ -23,7 +25,14 @@ flowchart TD
 ```
 
 **Why it works:** it fails closed. An order it can't parse, a symbol it can't resolve, or a missing account
-value is a denial, and exits always pass so a limit can never trap you in a position. Defaults from
+value is a denial, and exits pass every limit so a limit can never trap you in a position.
+
+**Trading window:** orders go in only during the regular session on weekdays: entries 9:30-10:30 ET (the entry
+cutoff), exits until 16:00 ET. Anything else is refused, including `market_hours` `extended_hours` or
+`all_day_hours`: no orders in the pre-market, after-hours or the 23/5 overnight session (21:00-04:00 ET on NYSE
+Arca and Nasdaq from 2026-12-06). Cancels always pass, and a resting GTC stop placed in the window stays in force.
+`fp paper order` applies the same window. Holidays and early closes aren't known to the hook: an order then queues
+for the next regular session. Defaults from
 `templates/private/guardrails.toml`, as a share of the account's value (yours are in `private/guardrails.toml`;
 every limit there is commented). The hook records the value whenever Claude calls `get_portfolio` and refuses
 entries until it has today's:
