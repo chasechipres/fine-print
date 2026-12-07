@@ -4,7 +4,9 @@ The LLM reports; code decides. A read records what the news and filings say abou
 fixed fields with the quotes behind them, and `fp gate` turns it into a pass or a fail. Reads live in
 private/reads/YYYY-MM-DD/SYMBOL.json (synced), and a read's id is "YYYY-MM-DD/SYMBOL": `fp journal` cites it as
 `--source read:YYYY-MM-DD/SYMBOL`, so every decision points at the read behind it, and `fp calibrate` can later
-check whether the reads' scores predicted anything.
+check whether the reads' scores predicted anything. A ticker that is a Windows device name (CON, NUL, COM1, ...) is
+saved as CON_.json so the folder checks out on Windows; its id stays YYYY-MM-DD/CON, and lookups also find a
+CON.json saved before the rename.
 
 Form fields (all required; null where the source doesn't say):
     ticker              the symbol
@@ -34,6 +36,9 @@ from . import overnight, paths
 
 READS = paths.READS
 TICKER_RE = re.compile(r"[A-Z0-9][A-Z0-9-]*(\.[A-Z0-9-]+)?")  # BRK.B, BF-B; no path separators or '..'
+# Names Windows reserves for devices, with or without an extension: a file named CON.json can't be checked out there.
+RESERVED_NAMES = frozenset({"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)),
+                            *(f"LPT{i}" for i in range(1, 10))})
 CATALYSTS = ("earnings", "guidance", "contract", "fda", "product", "analyst", "m&a", "offering", "legal",
              "management", "macro", "none_found")
 FIT = ("under", "fits", "over")
@@ -107,7 +112,19 @@ def path_for(rid: str, root: Path | None = None) -> Path:
     date.fromisoformat(day)  # ValueError on a bad id
     if not TICKER_RE.fullmatch(sym):  # also keeps '/', '\' and '..' out of the path
         raise ValueError(f"bad read id {rid!r}; it looks like YYYY-MM-DD/SYMBOL")
-    return (root or READS) / day / f"{sym}.json"
+    head, dot, rest = sym.partition(".")  # Windows reserves CON.A as well as CON
+    stem = f"{head}_{dot}{rest}" if head.upper() in RESERVED_NAMES else sym
+    return (root or READS) / day / f"{stem}.json"
+
+
+def _existing(rid: str, root: Path | None = None) -> Path | None:
+    """Where read rid is saved: path_for's spelling, or a device-name ticker's plain SYMBOL.json from before the
+    underscore (is_file: on Windows that name opens the device, not a file)."""
+    p = path_for(rid, root)
+    if p.exists():
+        return p
+    plain = p.with_name(f"{rid.partition('/')[2]}.json")
+    return plain if plain != p and plain.is_file() else None
 
 
 def save(form: dict, day: date | None = None, root: Path | None = None, replace: bool = False,
@@ -120,21 +137,24 @@ def save(form: dict, day: date | None = None, root: Path | None = None, replace:
     day = day or date.today()
     rid = read_id(form["ticker"], day)
     p = path_for(rid, root)
+    old = _existing(rid, root)
     revision = 0
-    if p.exists():
+    if old:
         if not replace:
             raise ValueError(f"{rid} already has a read; pass --replace if new information changed it")
-        revision = json.loads(p.read_text(encoding="utf-8")).get("revision", 0) + 1
+        revision = json.loads(old.read_text(encoding="utf-8")).get("revision", 0) + 1
     rec = {**form, "ticker": form["ticker"].upper(), "id": rid, "saved": now or datetime.now().isoformat(timespec="seconds"),
            "revision": revision}
     paths.ensure(p.parent)
     p.write_text(json.dumps(rec, indent=2), encoding="utf-8")
+    if old and old != p:
+        old.unlink()  # the plain spelling, replaced: keep one file per read
     return rec
 
 
 def load(rid: str, root: Path | None = None) -> dict:
-    p = path_for(rid, root)
-    if not p.exists():
+    p = _existing(rid, root)
+    if not p:
         raise ValueError(f"no read {rid}; save it first with `fp read add`")
     return json.loads(p.read_text(encoding="utf-8"))
 
