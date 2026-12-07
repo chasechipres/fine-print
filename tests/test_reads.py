@@ -1,3 +1,5 @@
+import json
+import os
 import tempfile
 import unittest
 from datetime import date
@@ -77,6 +79,40 @@ class Store(unittest.TestCase):
     def test_cited(self):
         self.assertEqual(reads.cited(" read:2026-12-02/ORCL"), "2026-12-02/ORCL")
         self.assertIsNone(reads.cited("https://x.com/a/status/1"))
+
+    def test_windows_device_names_get_an_underscore(self):
+        for sym in ("CON", "PRN", "AUX", "NUL", "COM1", "COM9", "LPT1", "LPT9"):
+            self.assertEqual(reads.path_for(f"2026-12-07/{sym}", self.root).name, f"{sym}_.json")
+        self.assertEqual(reads.path_for("2026-12-07/CON.A", self.root).name, "CON_.A.json")
+        for sym in ("CONN", "COM", "COM10", "LPT0", "ICON", "NULL", "ORCL", "BRK.B"):
+            self.assertEqual(reads.path_for(f"2026-12-07/{sym}", self.root).name, f"{sym}.json")
+
+    def test_device_name_read_keeps_its_id(self):
+        rec = reads.save(form(ticker="con"), DAY, self.root)
+        self.assertEqual((rec["id"], rec["ticker"]), ("2026-12-02/CON", "CON"))
+        self.assertEqual([f.name for f in (self.root / "2026-12-02").iterdir()], ["CON_.json"])
+        self.assertEqual(reads.load("2026-12-02/CON", self.root)["id"], "2026-12-02/CON")
+        self.assertEqual([r["id"] for r in reads.all_reads(self.root)], ["2026-12-02/CON"])
+        with self.assertRaisesRegex(ValueError, "--replace"):
+            reads.save(form(ticker="CON"), DAY, self.root)
+        self.assertEqual(reads.save(form(ticker="CON"), DAY, self.root, replace=True)["revision"], 1)
+
+    def test_missing_device_name_read_is_not_the_device(self):
+        # On Windows CON.json opens the console; it must not count as a saved read.
+        with self.assertRaisesRegex(ValueError, "no read"):
+            reads.load("2026-12-02/CON", self.root)
+
+    @unittest.skipIf(os.name == "nt", "Windows can't create a file named CON.json")
+    def test_plain_spelling_from_before_the_guard_still_resolves(self):
+        day = self.root / "2026-12-02"
+        day.mkdir()
+        (day / "CON.json").write_text(json.dumps({**form(ticker="CON"), "id": "2026-12-02/CON", "revision": 0}),
+                                      encoding="utf-8")
+        self.assertEqual(reads.load("2026-12-02/CON", self.root)["id"], "2026-12-02/CON")
+        with self.assertRaisesRegex(ValueError, "--replace"):
+            reads.save(form(ticker="CON"), DAY, self.root)
+        self.assertEqual(reads.save(form(ticker="CON"), DAY, self.root, replace=True)["revision"], 1)
+        self.assertEqual([f.name for f in day.iterdir()], ["CON_.json"])  # replaced, not duplicated
 
 
 class Calibration(unittest.TestCase):
