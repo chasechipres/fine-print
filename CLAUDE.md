@@ -187,7 +187,8 @@ one line and stop (after steps 5 and 6, if they apply).
    below its first value of the day or `max_drawdown_pct` below its peak (`peak show`); then place no entries
    and notify the user. Only the user resets the peak.
 3. **Scan** with `preview_scan` (check `get_scanner_datapoints` if an expression is refused):
-   gap `changeFromPrevDayRatio(session="all")` above `0.04`; `price` above `5`; `fundamental.marketCap` above
+   gap `changeFromCloseAllDayRatio(candlePeriod="1d")` above `0.04` (from the official 4 PM close; the scanner's
+   "% Change"); `price` above `5`; `fundamental.marketCap` above
    `300000000`; average volume `volumeAvg(candleCount=30, candlePeriod="1d", session="regular")` above `500000`;
    and a `dayVolume(session="all")` column, sorted high to low, for pre-market activity. Today's reporters that
    gap already show up here; don't add the ones that don't (the gate's 4% floor fails them). Drop anything
