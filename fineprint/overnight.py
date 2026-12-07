@@ -19,7 +19,7 @@ where each gap came from so calibration can tell whether overnight-formed gaps b
     source                where the bars came from ("alpaca", "yahoo") or null; "yahoo" has no overnight bars
 
 The previous close is the scan's: price / (1 + gap_pct / 100), so the gap stays measured from the official 4 PM
-close (the scan's changeFromPrevDayRatio).
+close (the scan's changeFromCloseAllDayRatio).
 """
 
 from datetime import date, datetime, time, timedelta
