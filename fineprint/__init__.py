@@ -9,6 +9,7 @@ Claude reads the news and filings behind each stock in play and fills a fixed fo
   calibrate do the reads' scores predict anything? reads and their trades' P/L by score
   overnight where a gap formed (by 4 AM ET or pre-market) and the overnight volume, for the read
   fades     do gaps bigger than their news fade? a simulated same-day short per read (no orders)
+  ah        the after-hours entry test (paper only, no orders): log an evening candidate, simulate, compare
   research  technicals + fundamentals for one or more tickers (Yahoo)
   check     dry-run an order (JSON) through the exact PreToolUse hook
   blocks    blocked symbols, logged wash-sale windows, limits and today's orders
@@ -200,6 +201,37 @@ def cmd_fades(args) -> None:
         return
     today = date.today().isoformat()
     out(fades.run(args.date or args.since or today, args.date or today))
+
+
+def next_weekday(day: date) -> date:
+    from datetime import timedelta
+
+    day += timedelta(days=1)
+    while day.weekday() >= 5:
+        day += timedelta(days=1)
+    return day
+
+
+def cmd_ah(args) -> None:
+    from . import afterhours, paper, reads, record
+
+    if args.action == "run":
+        out(afterhours.run())
+        return
+    if args.action == "summary":
+        rows = [r for r in afterhours.rows() if r["read_day"] >= (args.since or "")]
+        out(afterhours.summary(rows, record.load()))
+        return
+    if not paper.active():
+        sys.exit("refused: the after-hours entry is a paper-only test, and paper trading isn't on")
+    try:
+        news_at = datetime.fromisoformat(args.news_at)
+        day = date.fromisoformat(args.date) if args.date else next_weekday(date.today())
+        read = reads.load(reads.read_id(args.symbol, day))
+        account = args.account or paper.value(paper.load())
+        out(afterhours.add(read, news_at, account, order_cap(account)))
+    except ValueError as e:
+        sys.exit(f"refused: {e}")
 
 
 def cmd_lock(args) -> None:
@@ -483,6 +515,17 @@ def main() -> None:
     when.add_argument("--since", help="every read from YYYY-MM-DD through today")
     fd.add_argument("--summary", action="store_true", help="aggregate private/logs/fades.jsonl instead of simulating")
 
+    ah = sub.add_parser("ah", help="the after-hours entry test (paper only, simulated from bars, no orders)")
+    ah.add_argument("action", choices=["add", "run", "summary"],
+                    help="add: log an evening read as a candidate; run: simulate and log finished entries; "
+                         "summary: compare them with the 9:30 trades on the same reads")
+    ah.add_argument("symbol", nargs="?", default="")
+    ah.add_argument("--date", help="add: the read's date, the next trading day (default: the next weekday)")
+    ah.add_argument("--news-at", help="add: when the news came out, ET, YYYY-MM-DDTHH:MM (EDGAR's acceptance time "
+                                      "or the headline's)")
+    ah.add_argument("--account", type=float, help="add: the account value to size from (default: the paper account)")
+    ah.add_argument("--since", help="summary: candidates whose read day is on or after YYYY-MM-DD")
+
     c = sub.add_parser("check")
     c.add_argument("tool", choices=sorted(["place_equity_order", "place_option_order"]))
     c.add_argument("order_json", help="the tool's arguments as JSON, exactly as you'd send them")
@@ -611,12 +654,14 @@ def main() -> None:
         p.error("plan add/close needs a symbol")
     if args.cmd == "plan" and args.action == "add" and (args.stop is None or args.target is None):
         p.error("plan add needs --stop and --target")
+    if args.cmd == "ah" and args.action == "add" and (not args.symbol or not args.news_at):
+        p.error("ah add needs a symbol and --news-at")
     if args.cmd == "read" and args.action == "show" and not args.symbol:
         p.error("read show needs a symbol")
     if args.cmd == "wash" and args.action == "add" and (not args.symbol or args.loss is None):
         p.error("wash add needs a symbol and --loss")
     {"research": cmd_research, "news": cmd_news, "read": cmd_read, "gate": cmd_gate, "orb": cmd_orb,
-     "calibrate": cmd_calibrate, "overnight": cmd_overnight, "fades": cmd_fades, "check": cmd_check,
+     "calibrate": cmd_calibrate, "overnight": cmd_overnight, "fades": cmd_fades, "ah": cmd_ah, "check": cmd_check,
      "blocks": cmd_blocks, "plan": cmd_plan, "exits": cmd_exits, "wash": cmd_wash, "journal": cmd_journal, "monitor": cmd_monitor, "record": cmd_record,
      "size": cmd_size, "lock": cmd_lock, "peak": cmd_peak, "preflight": cmd_preflight, "init": cmd_init,
      "sync": cmd_sync, "paper": cmd_paper}[args.cmd](args)

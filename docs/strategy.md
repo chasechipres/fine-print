@@ -36,6 +36,7 @@ itself waits for the open and is mechanical.
 | Headlines | `fp news` → Alpaca's news API (Benzinga) | moves with no filing: analyst actions, partnerships, sector news |
 | Older filings | Robinhood's filing tools | context: last quarter's guidance, risk factors |
 | Past 1-minute bars | `fp fades` → Alpaca's consolidated (SIP) bars, Yahoo when the keys aren't set | fade tracking |
+| Past 5-minute bars, every session | `fp ah` → Alpaca's consolidated (SIP) bars | the after-hours entry test |
 
 Each candidate gets one **read**, a fixed form saved with `fp read add`: the catalyst type, whether it's new, its
 materiality (1-5, with a written rubric), whether the gap is smaller than, about right for, or bigger than the
@@ -48,7 +49,8 @@ quote; a fact the sources don't state is `null`, never a guess.
 1. **Gate** (`fp gate`): the catalyst is earnings, guidance, a contract with a dollar figure, an approval or a
    product; it's new; materiality is at least 4 after the challenge; the stock gapped up at least 4%; the gap
    fits or understates the news; no red flags; confidence at least 0.5. Any FAIL is a skip, journaled with the
-   read it cites.
+   read it cites. **The earnings path:** an earnings read needs only materiality 3 when the gap is 8% or more;
+   every other check still applies (an operational or mixed beat, a gap that fits or understates the news).
 2. **Shortlist:** at most 3 a day (the hook's daily cap), ranked by materiality, then how much the gap
    understates the news.
 3. **The opening range:** the first 5 minutes' high and low. `fp orb` turns them into a buy stop-limit a cent
@@ -87,6 +89,15 @@ the news) fade? `fp fades` simulates a mechanical same-day short on every read's
 breakout: entry on the first 1-minute close below the opening range by 10:30 ET, a stop at the range's high, a
 2R target, out by 15:50 ET. `fits` reads are the control group. It places no orders; a short side gets built
 only if about 30 samples show `over` gaps fading better than the rest.
+
+**The after-hours entry test** (paper only) asks whether news that comes out after the close is better traded
+that evening than at the next open. An evening cycle at 16:20 ET reads it and saves the read under the next
+trading day; a read that passes the gate is logged with `fp ah add` before the entry window. `fp ah run` then
+simulates the entry from 5-minute bars: the 16:00-16:30 ET range, entry on the first 5-minute close above its high
+by 19:55, a stop at the range low (on 5-minute closes overnight and in the pre-market, on any touch from 9:30), a
+2R target, out by 15:50 ET on the read day, sized like the 9:30 entry. Results are shown raw and with 0.5% of
+slippage on each fill outside the regular session. It places no orders (the trading window stays the regular
+session); `fp ah summary` sets it next to the 9:30 trades on the same reads.
 
 ## What can still go wrong
 

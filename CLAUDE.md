@@ -55,6 +55,8 @@ uv run fp paper order SYMBOL --side buy --qty N --type stop_limit --stop PX --li
 uv run fp paper cancel SYMBOL|ORDER_ID
 uv run fp overnight SYMBOL --price PX --gap-pct G   # for the read: did the gap form by 4 AM ET? overnight volume
 uv run fp calibrate [--since YYYY-MM-DD]    # do the reads' scores predict anything?
+uv run fp ah add SYMBOL --date YYYY-MM-DD --news-at YYYY-MM-DDTHH:MM   # after-hours test (paper): log an evening read
+uv run fp ah run | ah summary [--since YYYY-MM-DD]   # simulate the after-hours entries | compare them with 9:30
 uv run fp research SYMBOL                   # technicals + fundamentals (Yahoo): trend, ATR, sector, earnings
 uv run fp size --account PX --entry PX --stop PX
 uv run fp check place_equity_order '<args JSON>'   # dry-run the exact hook
@@ -107,7 +109,8 @@ One read per candidate per day, saved with `fp read add` before any decision. Fi
    sources for this pass, so it isn't anchored by your reasoning; a smaller model is fine for it.
 5. **Confidence** is how sure you are of the fields, not of the trade.
 6. **`gap_pct`** is the pre-market gap from the scan, in %, from the official 4 PM close. The form allows leaving
-   it out, but the `inplay-long` gate fails a read without it.
+   it out, but the `inplay-long` gate fails a read without it. In the evening cycle it's the after-hours price
+   against that day's official close, at the time of the read.
 7. **`overnight`:** `fp overnight SYMBOL --price <scan price> --gap-pct <gap_pct>` prints where the gap formed (the
    price at 4:00 ET vs the scan, as a share of the gap) and the overnight volume (21:00-04:00 ET) against a normal
    pre-market. Put its `overnight` object in the read as printed. Measurement only: the gate doesn't use it. Null
@@ -196,6 +199,10 @@ one line and stop (after steps 5 and 6, if they apply).
 4. **Read each candidate** (The read, above): `fp news SYMBOL`, then the primary documents with
    `fp news --text URL`, and `fp overnight SYMBOL --price PX --gap-pct G` with the scan's price and gap. Save each with `fp read add`. A candidate with no catalyst still gets a short read
    (`none_found`), so calibration sees what was passed over.
+   **Reads saved the evening before** for today (`fp read list`) are candidates too, whatever their rank on the
+   scan: check `fp news SYMBOL --hours 16` for anything new since, then save each again with `--replace`, with
+   this morning's `gap_pct` and `overnight` (and any field the new news changes). The 9:30 entry goes by this
+   morning's read; the after-hours entry keeps the verdict it was logged with.
 5. **Gate:** `fp gate SYMBOL` for each. Journal every read that fails as a `skip` citing it
    (`--source read:YYYY-MM-DD/SYMBOL`, the reason in the thesis). Rank the ones that pass by materiality, then
    `gap_fits_news` (`under` before `fits`), then confidence; keep at most `max_new_positions_per_day` of them
@@ -228,7 +235,8 @@ For each shortlisted ticker, in rank order:
 
 **Trading window:** the hook (and `fp paper order`) refuses orders outside the regular session: entries
 9:30-10:30 ET, exits until 16:00 ET, weekdays, `market_hours` `regular_hours` only (never `extended_hours` or
-`all_day_hours`). The 23/5 overnight session (21:00-04:00 ET) is for measurement, not trading.
+`all_day_hours`). The 23/5 overnight session (21:00-04:00 ET) is for measurement, not trading. The after-hours
+entry (Evening cycle, below) places no orders: `fp ah` simulates it from bars.
 
 Same-day exits are fine: FINRA's pattern day trader rule ($25k minimum) ended June 4, 2026. If Robinhood still
 rejects or warns about one, tell the user. Protection comes first.
@@ -240,9 +248,34 @@ rejects or warns about one, tell the user. Protection comes first.
 2. `fp record --readme --account-value <value>` and `fp calibrate --since <Monday>`.
 3. `uv run fp fades --date <today>`: fade tracking, measurement only (no orders). It logs a simulated same-day
    short for each of today's reads to `private/logs/fades.jsonl`; a read it leaves `incomplete` or `no_data`
-   gets filled in by a later run (`--since <date>`).
+   gets filled in by a later run (`--since <date>`). Then `uv run fp ah run`: it logs the after-hours entries whose
+   read day is over to `private/logs/afterhours.jsonl` (the rest wait for a later run).
 4. `fp sync -m "day: <entries, exits, P/L>"`.
 5. A short summary: reads, what passed the gate, trades and their P/L, the account value, what's scheduled.
+
+## Evening cycle (16:20 ET, paper test)
+
+A side-by-side test of an after-hours entry, for news that comes out after the close, against the 9:30 entry on
+the same read. It runs only while paper trading is on (`fp paper status`; otherwise say so in one line and stop),
+and it places no orders: `fp ah` simulates the entry from 5-minute bars (range 16:00-16:30 ET, entry on the first
+5-minute close above its high by 19:55, stop at the range low on closes until 9:30 and on any touch after, 2R
+target, out by 15:50 on the read day; `fineprint/afterhours.py`). No exit check: the after-close cycle just ran
+one.
+
+1. **Lock:** `fp sync --pull`, `lock acquire`, `fp sync`. Refused: stop and tell the user.
+2. **Candidates:** today's after-close reporters (`get_earnings_calendar`) and the after-hours movers
+   (`preview_scan` with the pre-market filters, each checked with `get_equity_quotes`: `last_non_reg_trade_price`
+   against today's official close). Keep those up 4% or more after hours whose news came out after 16:00 ET
+   today (the 8-K's EDGAR acceptance time, or the headline's), at most the 15 most active. Drop anything
+   `fp blocks` blocks.
+3. **Read each** (The read, above) with `fp news SYMBOL --hours 6` and the primary documents, challenge pass
+   included, and save it under the **next trading day**: `fp read add SYMBOL --file F.json --date <next trading
+   day>`. Leave out `overnight`: the pre-market cycle adds it.
+4. **Gate:** `fp gate SYMBOL --date <next trading day>`. Each read that passes, before 19:55 ET:
+   `fp ah add SYMBOL --date <next trading day> --news-at <YYYY-MM-DDTHH:MM, ET>`. It sizes from the paper
+   account's value with the usual 5% risk and order cap. Journal nothing tonight: the pre-market cycle journals the
+   9:30 decision on the same read.
+5. `fp lock release`, `fp sync -m "evening: <reads>, <after-hours candidates>"`, and a one-line summary.
 
 ## Weekly review (Friday after the close, or every 10 closed trades)
 
@@ -257,6 +290,9 @@ Write `private/notes/reviews/YYYY-MM-DD.md` from the journal, `fp record`, `fp c
 - **fades:** do `over` gaps fade from the opening-range break-down? `fp fades --summary`: trigger rate, win rate
   and average R for `over` against `fits` and all reads, and by catalyst. Judge it after about 30 triggered
   `over` samples; until then report the counts, not a verdict. It's measurement only: no short trades
+- **after-hours vs 9:30 entries** (paper test): `fp ah summary --since <date>`: triggers, wins, R and P/L of the
+  after-hours entries, raw and with slippage on fills outside the regular session, next to the 9:30 trades on
+  the same reads. Report the counts until there are about 20 after-hours trades; propose nothing from them before then
 - skipped reads that ran anyway (a sample, checked against their day's chart): what the gate missed
 - the watcher (`fp monitor --stats`), Claude usage, data-source gaps (`fp news` errors)
 - rule changes worth proposing. Propose them to the user; don't change the rules on your own.
@@ -265,12 +301,14 @@ Write `private/notes/reviews/YYYY-MM-DD.md` from the journal, `fp record`, `fp c
 
 Check the session's scheduled jobs (`CronList`), then add whatever is missing; never a duplicate. Cycles are
 one-shot `CronCreate` jobs (`recurring: false`, pinned to a date) in this computer's local time;
-`private/CLAUDE.md` gives the 9:00 / 9:36 / 16:10 ET times in it.
+`private/CLAUDE.md` gives the 9:00 / 9:36 / 16:10 / 16:20 ET times in it.
 
 - **Before 9:00 ET on a trading day:** the pre-market (`run the pre-market cycle per CLAUDE.md`), open
-  (`run the open cycle per CLAUDE.md`) and after-close (`run the after-close cycle per CLAUDE.md`) cycles for today.
+  (`run the open cycle per CLAUDE.md`), after-close (`run the after-close cycle per CLAUDE.md`) and, while paper
+  trading, evening (`run the evening cycle per CLAUDE.md`) cycles for today.
 - **During market hours:** whichever of today's are still ahead, plus the exit loop while anything is open.
-- **After 16:10 ET, weekends, holidays:** tomorrow's (or the next trading day's) three cycles.
+- **After 16:10 ET, weekends, holidays:** today's evening cycle if it's still ahead, and the next trading day's
+  cycles.
 
 Scheduled jobs live only in the open session (closing it or the computer sleeping drops them). When none is
 running, only the resting stop orders protect positions: never leave a position without one.

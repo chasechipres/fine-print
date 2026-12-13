@@ -178,10 +178,9 @@ def cited(source: str) -> str | None:
     return source[len(SOURCE_PREFIX):] if source.startswith(SOURCE_PREFIX) else None
 
 
-def calibration(reads: list[dict], journal: list[dict], verdict=None) -> dict:
-    """Do the reads' scores predict anything? Each read, the gate's verdict on it, and the P/L of trades that cite
-    it, grouped by materiality, by gap_fits_news, by catalyst, by where the gap formed (by 4 AM ET or in the
-    pre-market) and by overnight volume against a normal pre-market ("unknown" for reads without overnight data). verdict(read) -> bool (the gate)."""
+def trade_pnl(journal: list[dict]) -> dict[str, list[float]]:
+    """The P/L of each exit, by the read its trade cited: {read id: [pnl, ...]}. An exit belongs to the latest
+    trade in the same symbol at or before it."""
     trades = {}
     for e in journal:
         rid = cited(e.get("source", ""))
@@ -194,6 +193,14 @@ def calibration(reads: list[dict], journal: list[dict], verdict=None) -> dict:
         opened = [(t, rid) for (sym, t), rid in trades.items() if sym == e["symbol"] and t <= e["time"]]
         if opened:
             pnl.setdefault(max(opened)[1], []).append(e["pnl"])
+    return pnl
+
+
+def calibration(reads: list[dict], journal: list[dict], verdict=None) -> dict:
+    """Do the reads' scores predict anything? Each read, the gate's verdict on it, and the P/L of trades that cite
+    it, grouped by materiality, by gap_fits_news, by catalyst, by where the gap formed (by 4 AM ET or in the
+    pre-market) and by overnight volume against a normal pre-market ("unknown" for reads without overnight data). verdict(read) -> bool (the gate)."""
+    pnl = trade_pnl(journal)
     rows = [{"id": r["id"], "materiality": r["materiality"], "gap_fits_news": r["gap_fits_news"],
              "catalyst_type": r["catalyst_type"], "passed": bool(verdict(r)) if verdict else None,
              "gap_formed": (r.get("overnight") or {}).get("gap_formed") or "unknown",
