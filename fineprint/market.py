@@ -179,8 +179,9 @@ def _alpaca(symbol: str, start, end, timeframe: str, get=None, now=None) -> list
                                 "feed": "sip", "adjustment": "raw", "limit": 10000})
     url = ALPACA_BARS_URL.format(symbol=urllib.parse.quote(symbol.upper())) + "?" + q
     data = json.loads((get or news._get)(url, {"APCA-API-KEY-ID": key, "APCA-API-SECRET-KEY": secret}))
-    return [{"start": datetime.fromisoformat(b["t"].replace("Z", "+00:00")).astimezone(et), "high": float(b["h"]),
-             "low": float(b["l"]), "close": float(b["c"]), "volume": float(b["v"])} for b in data.get("bars") or []]
+    return [{"start": datetime.fromisoformat(b["t"].replace("Z", "+00:00")).astimezone(et), "open": float(b["o"]),
+             "high": float(b["h"]), "low": float(b["l"]), "close": float(b["c"]), "volume": float(b["v"])}
+            for b in data.get("bars") or []]
 
 
 def yahoo_day_bars(symbol: str, day: date) -> list[dict]:

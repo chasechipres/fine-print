@@ -5,7 +5,9 @@ means no trade. The rules are written down here before the test and change only 
 middle of a cycle.
 
 Strategies:
-    inplay-long   a stock in play gapping up on real, new, material news the gap doesn't already price in
+    inplay-long   a stock in play gapping up on real, new, material news the gap doesn't already price in.
+                  Materiality 4 or more after the challenge, or 3 or more on the earnings path (an earnings
+                  read with a gap of EARNINGS_MIN_GAP_PCT or more); every other check is the same on both.
 
 `orb()` turns the opening range (the first ORB_MINUTES of the session) into the order: a buy stop-limit just above
 the range's high, a stop at its low and a target at TARGET_R times the risk, sized by sizing.shares.
@@ -24,6 +26,10 @@ MIN_CONFIDENCE = 0.5
 MIN_MATERIALITY = 4
 MIN_GAP_PCT = 4.0          # what makes a stock "in play"; the scan uses the same floor
 LONG_CATALYSTS = ("earnings", "guidance", "contract", "fda", "product")
+# The earnings path: an earnings read passes at a lower materiality when the gap is big. Every other check still
+# applies, so it also needs gap_fits_news under or fits and an operational or mixed beat.
+EARNINGS_MIN_MATERIALITY = 3
+EARNINGS_MIN_GAP_PCT = 8.0
 
 
 def materiality(read: dict) -> int:
@@ -32,13 +38,25 @@ def materiality(read: dict) -> int:
     return read["materiality"] - (1 if verdict == "weakened" else 0)
 
 
+def earnings_path(read: dict) -> bool:
+    """An earnings read whose gap is big enough for the lower materiality floor."""
+    gap = read.get("gap_pct")
+    return read["catalyst_type"] == "earnings" and gap is not None and gap >= EARNINGS_MIN_GAP_PCT
+
+
+def min_materiality(read: dict) -> int:
+    return EARNINGS_MIN_MATERIALITY if earnings_path(read) else MIN_MATERIALITY
+
+
 def inplay_long(read: dict) -> list[tuple[str, bool, str]]:
     cat = read["catalyst_type"]
+    floor = min_materiality(read)
+    path = f"; earnings path: gap {EARNINGS_MIN_GAP_PCT:g}% or more" if earnings_path(read) else ""
     checks = [
         ("catalyst", cat in LONG_CATALYSTS, f"{cat} (needs one of {', '.join(LONG_CATALYSTS)})"),
         ("new", read["is_new"] is True, "new information" if read["is_new"] else "a rehash of older news"),
-        ("materiality", materiality(read) >= MIN_MATERIALITY,
-         f"{materiality(read)} after the challenge (min {MIN_MATERIALITY})"),
+        ("materiality", materiality(read) >= floor,
+         f"{materiality(read)} after the challenge (min {floor}{path})"),
         ("gap_fits_news", read["gap_fits_news"] in ("under", "fits"),
          f"{read['gap_fits_news']} (a gap bigger than the news has little left)"),
         ("red_flags", not read["red_flags"], ", ".join(read["red_flags"]) or "none"),
