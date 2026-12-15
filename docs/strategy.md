@@ -93,11 +93,12 @@ only if about 30 samples show `over` gaps fading better than the rest.
 **The after-hours entry test** (paper only) asks whether news that comes out after the close is better traded
 that evening than at the next open. An evening cycle at 16:20 ET reads it and saves the read under the next
 trading day; a read that passes the gate is logged with `fp ah add` before the entry window. `fp ah run` then
-simulates the entry from 5-minute bars: the 16:00-16:30 ET range, entry on the first 5-minute close above its high
-by 19:55, a stop at the range low (on 5-minute closes overnight and in the pre-market, on any touch from 9:30), a
-2R target, out by 15:50 ET on the read day, sized like the 9:30 entry. Results are shown raw and with 0.5% of
-slippage on each fill outside the regular session. It places no orders (the trading window stays the regular
-session); `fp ah summary` sets it next to the 9:30 trades on the same reads.
+simulates the entry from 5-minute bars: the range is the 30 minutes from the first 5-minute bar that starts at or
+after the news came out (so the 16:00 closing-auction print and pre-news trading stay out of it), entry on the first
+5-minute close above its high by 19:55, a stop at the range low (on 5-minute closes overnight and in the
+pre-market, on any touch from 9:30), a 2R target, out by 15:50 ET on the read day, sized like the 9:30 entry.
+Results are shown raw and with 0.5% of slippage on each fill outside the regular session. It places no orders (the
+trading window stays the regular session); `fp ah summary` sets it next to the 9:30 trades on the same reads.
 
 ## What can still go wrong
 

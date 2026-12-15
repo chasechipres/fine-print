@@ -257,10 +257,10 @@ rejects or warns about one, tell the user. Protection comes first.
 
 A side-by-side test of an after-hours entry, for news that comes out after the close, against the 9:30 entry on
 the same read. It runs only while paper trading is on (`fp paper status`; otherwise say so in one line and stop),
-and it places no orders: `fp ah` simulates the entry from 5-minute bars (range 16:00-16:30 ET, entry on the first
-5-minute close above its high by 19:55, stop at the range low on closes until 9:30 and on any touch after, 2R
-target, out by 15:50 on the read day; `fineprint/afterhours.py`). No exit check: the after-close cycle just ran
-one.
+and it places no orders: `fp ah` simulates the entry from 5-minute bars (range: the 30 minutes from the first bar
+that starts at or after the news, so `--news-at` sets it; entry on the first 5-minute close above its high by
+19:55, stop at the range low on closes until 9:30 and on any touch after, 2R target, out by 15:50 on the read day;
+`fineprint/afterhours.py`). No exit check: the after-close cycle just ran one.
 
 1. **Lock:** `fp sync --pull`, `lock acquire`, `fp sync`. Refused: stop and tell the user.
 2. **Candidates:** today's after-close reporters (`get_earnings_calendar`) and the after-hours movers

@@ -6,9 +6,12 @@ When news comes out after the close (earnings at 16:05, say), the evening cycle 
 the read under the next trading day. If the read passes the gate, `fp ah add` logs it as a candidate before the
 entry window, with the time the news came out. The entry is then mechanical, read later from bars by `fp ah run`:
 
-    range     high/low of the report day's 16:00-16:30 ET bars
-    entry     the close of the first 5-minute bar, from the 16:30 bar to the 19:55 bar, that closes above the
-              range high (and closes after the candidate was logged: no hindsight); none by then: "no_trigger"
+    range     high/low of the 30 minutes (six 5-minute bars) from the first bar that starts at or after the news
+              came out (never before the 16:00 close), so the closing-auction print and pre-news trading stay out
+              of it; news at 16:07 makes the range 16:10-16:40
+    entry     the close of the first 5-minute bar, from the bar after the range to the 19:55 bar, that closes above
+              the range high (and closes after the candidate was logged: no hindsight); none by then, or a range
+              that can't finish by 19:55: "no_trigger"
     size      sizing.shares at SHARE_RISK_PCT of the account logged with the candidate, capped by its order limit
     stop      the range low. Outside the regular session (after-hours, overnight, pre-market) it's hit only by a
               5-minute close at or below it, and exits at that close; from 9:30 ET any touch counts, and a bar that
@@ -34,8 +37,8 @@ from . import gate, paths, reads, sizing
 LOG = paths.LOGS / "afterhours.jsonl"
 ET = ZoneInfo("America/New_York")
 CLOSE = "16:00"                 # the regular close the news has to come after
-RANGE_START, RANGE_END = "16:00", "16:30"
-ENTRY_FIRST, ENTRY_LAST = "16:30", "19:55"   # bar starts; the 19:55 bar closes at 20:00, the end of after-hours
+RANGE = timedelta(minutes=30)   # six 5-minute bars from the first bar that starts at or after the news
+ENTRY_LAST = "19:55"            # a bar start; the 19:55 bar closes at 20:00, the end of after-hours
 SESSION_OPEN, SESSION_CLOSE = "09:30", "16:00"
 BAR = timedelta(minutes=5)
 SLIPPAGE_PCT = 0.5
@@ -59,27 +62,38 @@ def _label(t: datetime) -> str:
     return t.strftime("%Y-%m-%d %H:%M")
 
 
+def range_start(report_day: date, news_at: datetime | None) -> datetime:
+    """The start of the first 5-minute bar that starts at or after the news (the close, without a news time)."""
+    close = _at(report_day, CLOSE)
+    t = max(news_at.astimezone(ET), close) if news_at else close
+    steps = -((close - t) // BAR)  # bars from the close, rounded up
+    return close + steps * BAR
+
+
 def simulate(bars: list[dict], report_day: date, read_day: date, account: float, max_cost: float | None = None,
-             added: datetime | None = None) -> dict:
+             added: datetime | None = None, news_at: datetime | None = None) -> dict:
     """The after-hours entry on 5-minute bars ({"start": ET datetime, "open", "high", "low", "close"}) from the
-    report day's close through the read day."""
-    bars = sorted((b for b in bars if b["start"] >= _at(report_day, RANGE_START)), key=lambda b: b["start"])
+    news (or the report day's close) through the read day."""
+    start = range_start(report_day, news_at)
+    first, last = start + RANGE, _at(report_day, ENTRY_LAST)
+    out: dict = {"range_start": _hm(start)}
+    if first > last:
+        return {**out, "status": "no_trigger"}  # the range can't finish in time for an entry bar
+    bars = sorted((b for b in bars if b["start"] >= start), key=lambda b: b["start"])
     end = bars[-1]["start"] + BAR if bars else None
 
     def reached(t: datetime) -> bool:
         return end is not None and end >= t
 
-    rng = [b for b in bars if b["start"].date() == report_day and RANGE_START <= _hm(b["start"]) < RANGE_END]
+    rng = [b for b in bars if start <= b["start"] < first]
     if not rng:
-        return {"status": "no_range" if reached(_at(report_day, ENTRY_FIRST)) else "incomplete"}
+        return {**out, "status": "no_range" if reached(first) else "incomplete"}
     hi, lo = max(b["high"] for b in rng), min(b["low"] for b in rng)
-    out: dict = {"range_high": round(hi, 4), "range_low": round(lo, 4)}
-    window = [b for b in bars if b["start"].date() == report_day and ENTRY_FIRST <= _hm(b["start"]) <= ENTRY_LAST
-              and (added is None or b["start"] + BAR > added)]
+    out.update(range_high=round(hi, 4), range_low=round(lo, 4))
+    window = [b for b in bars if first <= b["start"] <= last and (added is None or b["start"] + BAR > added)]
     i = next((k for k, b in enumerate(bars) if b in window and b["close"] > hi), None)
     if i is None:
-        last = _at(report_day, ENTRY_LAST) + BAR
-        return {**out, "status": "no_trigger" if reached(last) else "incomplete"}
+        return {**out, "status": "no_trigger" if reached(last + BAR) else "incomplete"}
     entry, stop = bars[i]["close"], lo
     risk = entry - stop
     target = entry + gate.TARGET_R * risk
@@ -202,7 +216,7 @@ def run(fetch=None, log: Path = LOG) -> dict:
             out.append({"id": c["id"], "status": "no_data", "error": f"{type(e).__name__}: {e}"})
             continue
         res = simulate(bars, report_day, read_day, c["account"], c.get("max_cost"),
-                       datetime.fromisoformat(c["added"]))
+                       datetime.fromisoformat(c["added"]), datetime.fromisoformat(c["news_at"]))
         out.append({"id": c["id"], **res})
         if res["status"] in DONE:
             new.append({"kind": "result", "id": c["id"], **res})

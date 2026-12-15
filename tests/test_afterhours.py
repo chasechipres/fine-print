@@ -27,7 +27,8 @@ def one(day, hhmm, o, h, l, c):
     return bars(day, hhmm, (datetime.strptime(hhmm, "%H:%M") + timedelta(minutes=5)).strftime("%H:%M"), o, h, l, c)
 
 
-# Range 16:00-16:30: high 10.00, low 9.00. The 16:45 bar closes at 10.20, above the range: the entry.
+# Range 16:00-16:30 (no news time: the close): high 10.00, low 9.00. The 16:45 bar closes at 10.20, above the
+# range: the entry.
 # Risk 1.20, so the 2R target is 12.60; $75 at risk buys 62 shares (the $1,125 cap would allow 110).
 RANGE = bars(REPORT, "16:00", "16:30", 9.5, 10.0, 9.0, 9.5)
 WAIT = bars(REPORT, "16:30", "16:45", 9.8, 9.95, 9.6, 9.9)
@@ -104,6 +105,33 @@ class Simulate(unittest.TestCase):
 
     def test_no_range(self):
         self.assertEqual(sim(bars(REPORT, "16:30", "20:00", 9.8, 9.9, 9.6, 9.9))["status"], "no_range")
+
+    def test_the_range_starts_with_the_news(self):
+        news = datetime(2026, 12, 7, 16, 7, tzinfo=ET)  # mid-bar: the range starts with the 16:10 bar
+        auction = one(REPORT, "16:00", 9.5, 9.6, 5.0, 9.5)  # the closing-auction print and pre-news trading
+        pre_news = one(REPORT, "16:05", 9.5, 11.0, 9.4, 9.5)
+        rng = bars(REPORT, "16:10", "16:40", 9.5, 10.0, 9.0, 9.5)
+        b = auction + pre_news + rng + one(REPORT, "16:40", 9.9, 10.3, 9.9, 10.2) + QUIET_AH + QUIET_PRE + QUIET_DAY
+        r = ah.simulate(b, REPORT, READ, 1500.0, 1125.0, news_at=news)
+        self.assertEqual((r["range_start"], r["range_high"], r["range_low"], r["entry_time"]),
+                         ("16:10", 10.0, 9.0, "2026-12-07 16:40"))
+        # the fixed 16:00 range took in both bars: a $5 stop and no entry
+        self.assertEqual((sim(b)["range_low"], sim(b)["status"]), (5.0, "no_trigger"))
+        # news on a bar boundary starts the range with that bar; none before the close
+        self.assertEqual(ah.range_start(REPORT, datetime(2026, 12, 7, 16, 5, tzinfo=ET)).strftime("%H:%M"), "16:05")
+        self.assertEqual(ah.range_start(REPORT, datetime(2026, 12, 7, 15, 58, tzinfo=ET)).strftime("%H:%M"), "16:00")
+        self.assertEqual(ah.range_start(REPORT, None).strftime("%H:%M"), "16:00")
+
+    def test_no_entry_bar_after_the_range(self):
+        late = bars(REPORT, "19:25", "20:00", 9.5, 10.0, 9.0, 9.5)
+        # news at 19:25: the range ends at 19:55, so only the 19:55 bar can enter
+        r = ah.simulate(late[:-1] + one(REPORT, "19:55", 9.9, 10.3, 9.9, 10.2) + QUIET_PRE + QUIET_DAY, REPORT, READ,
+                        1500.0, 1125.0, news_at=datetime(2026, 12, 7, 19, 25, tzinfo=ET))
+        self.assertEqual(r["entry_time"], "2026-12-07 19:55")
+        # news at 19:30: the range can't finish by 19:55
+        r = ah.simulate(late + QUIET_PRE, REPORT, READ, 1500.0, 1125.0,
+                        news_at=datetime(2026, 12, 7, 19, 30, tzinfo=ET))
+        self.assertEqual((r["range_start"], r["status"]), ("19:30", "no_trigger"))
 
     def test_sizing_and_the_order_cap(self):
         tight = bars(REPORT, "16:00", "16:30", 10.0, 10.0, 9.95, 10.0)
@@ -182,6 +210,7 @@ class RunAndSummary(unittest.TestCase):
         self.assertEqual(ah.run(fetch, self.log)["simulated"], 1)  # ORCL is done; NAVN is tried again
         rows = {r["symbol"]: r for r in ah.rows(self.log)}
         self.assertEqual((rows["ORCL"]["status"], rows["NAVN"]["status"]), ("time", "pending"))
+        self.assertEqual(rows["ORCL"]["range_start"], "16:05")  # from the logged news time
 
     def test_a_feed_error_is_retried(self):
         def down(*a):
