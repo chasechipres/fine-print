@@ -35,7 +35,7 @@ itself waits for the open and is mechanical.
 | Same-day filings | `fp news` → SEC EDGAR (8-K and its press-release exhibit, Form 4, offerings) | the primary document behind the move |
 | Headlines | `fp news` → Alpaca's news API (Benzinga) | moves with no filing: analyst actions, partnerships, sector news |
 | Older filings | Robinhood's filing tools | context: last quarter's guidance, risk factors |
-| Past 1-minute bars | `fp fades` → Alpaca's consolidated (SIP) bars, Yahoo when the keys aren't set | fade tracking |
+| Past 1-minute bars | `fp fades`, `fp vwap` → Alpaca's consolidated (SIP) bars, Yahoo when the keys aren't set | fade tracking, the VWAP second entry |
 | Past 5-minute bars, every session | `fp ah` → Alpaca's consolidated (SIP) bars | the after-hours entry test |
 
 Each candidate gets one **read**, a fixed form saved with `fp read add`: the catalyst type, whether it's new, its
@@ -98,6 +98,13 @@ by 19:55, a stop at the range low (on 5-minute closes overnight and in the pre-m
 2R target, out by 15:50 ET on the read day, sized like the 9:30 entry. Results are shown raw and with 0.5% of
 slippage on each fill outside the regular session. It places no orders (the trading window stays the regular
 session); `fp ah summary` sets it next to the 9:30 trades on the same reads.
+
+**The VWAP second entry** (measurement only) asks whether a read that passed the gate but never broke out by
+10:30 is worth a second try. `fp vwap` simulates it from the day's bars: the first 5-minute close back above the
+session's VWAP after a close below it, 9:45-11:30 ET, entry at the next bar's open, a stop at the day's low so
+far, a 2R target, out by 15:50 ET. Reads whose 9:30 entry triggered are counted as breakouts, not cases. It places
+no orders and changes nothing about the 9:30 entry; `fp vwap --summary` shows the running count and R, raw and
+with 0.25% of slippage on each fill. Judge it after about 20 entries.
 
 ## What can still go wrong
 
