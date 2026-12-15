@@ -57,6 +57,7 @@ uv run fp overnight SYMBOL --price PX --gap-pct G   # for the read: did the gap 
 uv run fp calibrate [--since YYYY-MM-DD]    # do the reads' scores predict anything?
 uv run fp ah add SYMBOL --date YYYY-MM-DD --news-at YYYY-MM-DDTHH:MM   # after-hours test (paper): log an evening read
 uv run fp ah run | ah summary [--since YYYY-MM-DD]   # simulate the after-hours entries | compare them with 9:30
+uv run fp vwap [--date YYYY-MM-DD | --since YYYY-MM-DD] [--summary]   # the VWAP second entry (simulated, no orders)
 uv run fp research SYMBOL                   # technicals + fundamentals (Yahoo): trend, ATR, sector, earnings
 uv run fp size --account PX --entry PX --stop PX
 uv run fp check place_equity_order '<args JSON>'   # dry-run the exact hook
@@ -256,7 +257,9 @@ rejects or warns about one, tell the user. Protection comes first.
 3. `uv run fp fades --date <today>`: fade tracking, measurement only (no orders). It logs a simulated same-day
    short for each of today's reads to `private/logs/fades.jsonl`; a read it leaves `incomplete` or `no_data`
    gets filled in by a later run (`--since <date>`). Then `uv run fp ah run`: it logs the after-hours entries whose
-   read day is over to `private/logs/afterhours.jsonl` (the rest wait for a later run).
+   read day is over to `private/logs/afterhours.jsonl` (the rest wait for a later run). Then
+   `uv run fp vwap --date <today>`: for today's reads that pass the gate but had no 9:30 breakout, it logs a
+   simulated entry back above VWAP to `private/logs/vwap.jsonl` (measurement only, no orders).
 4. `fp sync -m "day: <entries, exits, P/L>"`.
 5. A short summary: reads, what passed the gate, trades and their P/L, the account value, what's scheduled.
 
@@ -300,6 +303,9 @@ Write `private/notes/reviews/YYYY-MM-DD.md` from the journal, `fp record`, `fp c
 - **after-hours vs 9:30 entries** (paper test): `fp ah summary --since <date>`: triggers, wins, R and P/L of the
   after-hours entries, raw and with slippage on fills outside the regular session, next to the 9:30 trades on
   the same reads. Report the counts until there are about 20 after-hours trades; propose nothing from them before then
+- **VWAP second entry:** `fp vwap --summary --since <date>`: cases (passing reads with no 9:30 breakout),
+  entries, wins and R, raw and with slippage. Report the counts until there are about 20 entries; propose nothing
+  from them before then
 - skipped reads that ran anyway (a sample, checked against their day's chart): what the gate missed
 - the watcher (`fp monitor --stats`), Claude usage, data-source gaps (`fp news` errors)
 - rule changes worth proposing. Propose them to the user; don't change the rules on your own.
