@@ -191,11 +191,18 @@ one line and stop (after steps 5 and 6, if they apply).
    and notify the user. Only the user resets the peak.
 3. **Scan** with `preview_scan` (check `get_scanner_datapoints` if an expression is refused):
    gap `changeFromCloseAllDayRatio(candlePeriod="1d")` above `0.04` (from the official 4 PM close; the scanner's
-   "% Change"); `price` above `5`; `fundamental.marketCap` above
-   `300000000`; average volume `volumeAvg(candleCount=30, candlePeriod="1d", session="regular")` above `500000`;
-   and a `dayVolume(session="all")` column, sorted high to low, for pre-market activity. Today's reporters that
-   gap already show up here; don't add the ones that don't (the gate's 4% floor fails them). Drop anything
-   `fp blocks` blocks. Keep the 15 most active.
+   "% Change"); `price` above `5`; average volume
+   `volumeAvg(candleCount=30, candlePeriod="1d", session="regular")` above `500000`; a `fundamental.marketCap`
+   column (a column, not a filter: the scanner sometimes leaves the cap blank, and a blank cap fails a filter
+   silently, so the scan comes back short or empty); and a `dayVolume(session="all")` column, sorted high to low,
+   for pre-market activity. Today's reporters that gap already show up here; don't add the ones that don't (the
+   gate's 4% floor fails them). Drop anything `fp blocks` blocks.
+   - **Market cap:** for every name whose cap is blank, `get_equity_fundamentals` (`bounds: "extended"`) in one
+     call; drop anything under $300M. Say in the cycle summary when caps were blank.
+   - **Stale gaps:** `get_equity_quotes` for the rest. Keep a gap only when a trade from this morning
+     (`venue_last_non_reg_trade_time` after 4:00 ET) shows it and the bid isn't back near the previous close;
+     an overnight print can show a gap the live quote doesn't support.
+   - Keep the 15 most active.
 4. **Read each candidate** (The read, above): `fp news SYMBOL`, then the primary documents with
    `fp news --text URL`, and `fp overnight SYMBOL --price PX --gap-pct G` with the scan's price and gap. Save each with `fp read add`. A candidate with no catalyst still gets a short read
    (`none_found`), so calibration sees what was passed over.
@@ -264,8 +271,8 @@ one.
 
 1. **Lock:** `fp sync --pull`, `lock acquire`, `fp sync`. Refused: stop and tell the user.
 2. **Candidates:** today's after-close reporters (`get_earnings_calendar`) and the after-hours movers
-   (`preview_scan` with the pre-market filters, each checked with `get_equity_quotes`: `last_non_reg_trade_price`
-   against today's official close). Keep those up 4% or more after hours whose news came out after 16:00 ET
+   (`preview_scan` with the pre-market filters and the same market-cap check, each checked with
+   `get_equity_quotes`: `last_non_reg_trade_price` against today's official close). Keep those up 4% or more after hours whose news came out after 16:00 ET
    today (the 8-K's EDGAR acceptance time, or the headline's), at most the 15 most active. Drop anything
    `fp blocks` blocks.
 3. **Read each** (The read, above) with `fp news SYMBOL --hours 6` and the primary documents, challenge pass
