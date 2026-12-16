@@ -58,6 +58,7 @@ uv run fp calibrate [--since YYYY-MM-DD]    # do the reads' scores predict anyth
 uv run fp ah add SYMBOL --date YYYY-MM-DD --news-at YYYY-MM-DDTHH:MM   # after-hours test (paper): log an evening read
 uv run fp ah run | ah summary [--since YYYY-MM-DD]   # simulate the after-hours entries | compare them with 9:30
 uv run fp vwap [--date YYYY-MM-DD | --since YYYY-MM-DD] [--summary]   # the VWAP second entry (simulated, no orders)
+uv run fp winprob add SYMBOL --p 0.45 --why "..." | winprob summary [--since YYYY-MM-DD]   # win-chance log (paper)
 uv run fp research SYMBOL                   # technicals + fundamentals (Yahoo): trend, ATR, sector, earnings
 uv run fp size --account PX --entry PX --stop PX
 uv run fp check place_equity_order '<args JSON>'   # dry-run the exact hook
@@ -215,6 +216,9 @@ one line and stop (after steps 5 and 6, if they apply).
    (`--source read:YYYY-MM-DD/SYMBOL`, the reason in the thesis). Rank the ones that pass by materiality, then
    `gap_fits_news` (`under` before `fits`), then confidence; keep at most `max_new_positions_per_day` of them
    (the shortlist) and journal the rest as `skip` ("ranked out").
+   **Win chance (paper only):** for each shortlisted pick, before 9:30, `fp winprob add SYMBOL --p <0-1> --why
+   "<one line>"`: your chance that the trade closes with a profit if its entry fills, written once and never
+   revised. It's logging only: it never changes the shortlist, the entry, the size or the exits.
 6. **Before 9:30:** tell the user the shortlist in one line (`PushNotification` only if they asked for it in
    `private/CLAUDE.md`).
 
@@ -306,6 +310,9 @@ Write `private/notes/reviews/YYYY-MM-DD.md` from the journal, `fp record`, `fp c
 - **VWAP second entry:** `fp vwap --summary --since <date>`: cases (passing reads with no 9:30 breakout),
   entries, wins and R, raw and with slippage. Report the counts until there are about 20 entries; propose nothing
   from them before then
+- **win chance** (paper): `fp winprob summary --since <date>`: forecasts, how many closed, the Brier score
+  against the 0.25 coin-flip baseline, and the calibration table by bucket (mean p against the actual win rate).
+  Report the counts until about 30 closed forecasts; until then the number changes nothing
 - skipped reads that ran anyway (a sample, checked against their day's chart): what the gate missed
 - the watcher (`fp monitor --stats`), Claude usage, data-source gaps (`fp news` errors)
 - rule changes worth proposing. Propose them to the user; don't change the rules on your own.
