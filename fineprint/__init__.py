@@ -11,6 +11,7 @@ Claude reads the news and filings behind each stock in play and fills a fixed fo
   fades     do gaps bigger than their news fade? a simulated same-day short per read (no orders)
   ah        the after-hours entry test (paper only, no orders): log an evening candidate, simulate, compare
   vwap      a second entry for passing reads with no 9:30 breakout: back above VWAP, simulated (no orders)
+  opt       the option for a pick (options only): implied vs expected move, a call, a debit spread or none
   winprob   the win-chance log (paper only): a forecast per shortlisted pick, scored by Brier once it closes
   research  technicals + fundamentals for one or more tickers (Yahoo)
   check     dry-run an order (JSON) through the exact PreToolUse hook
@@ -214,6 +215,30 @@ def cmd_vwap(args) -> None:
         return
     today = date.today().isoformat()
     out(vwapentry.run(args.date or args.since or today, args.date or today))
+
+
+def cmd_opt(args) -> None:
+    from . import gate, guardrails, options, record, reads
+
+    if args.action == "summary":
+        rows = [r for r in options.load() if r["date"] >= (args.since or "")]
+        out(options.summary(rows, record.load()))
+        return
+    try:
+        day = date.fromisoformat(args.date) if args.date else date.today()
+        rid = reads.read_id(args.symbol, day)
+        read = reads.load(rid)
+        if not gate.passes(read):
+            sys.exit(f"refused: {rid} doesn't pass the gate (`fp gate {args.symbol.upper()}`)")
+        chain = json.loads(Path(args.chain).read_text(encoding="utf-8"))
+        lim = guardrails.load()["limits"]
+        res = options.pick(read, chain, args.spot, args.stop, args.account, lim["max_option_premium_pct"],
+                           lim["min_option_dte"], today=day)
+    except (ValueError, KeyError, json.JSONDecodeError, OSError) as e:
+        sys.exit(f"refused: {e}")
+    if not args.no_log:
+        options.log(res, rid)
+    out(res)
 
 
 def cmd_winprob(args) -> None:
@@ -551,6 +576,19 @@ def main() -> None:
     when.add_argument("--since", help="every read from YYYY-MM-DD through today")
     vw.add_argument("--summary", action="store_true", help="the running count and R from private/logs/vwap.jsonl")
 
+    op = sub.add_parser("opt", help="the option for a pick that passed the gate (options only): call, debit spread "
+                                    "or none, from the read's expected move vs the move the option price implies")
+    op.add_argument("action", choices=["pick", "summary"])
+    op.add_argument("symbol", nargs="?")
+    op.add_argument("--chain", help="pick: JSON of the expiry's calls {expiration, calls: [{strike, bid, ask, iv, "
+                                    "delta, theta}], put: {strike, bid, ask}} from Robinhood's option quotes")
+    op.add_argument("--spot", type=float, help="pick: the stock's price now (its ask at the breakout)")
+    op.add_argument("--stop", type=float, help="pick: the stock's stop (the opening range low, from fp orb)")
+    op.add_argument("--account", type=float, help="pick: the account value (paper: fp paper status)")
+    op.add_argument("--date", help="pick: the read's date, YYYY-MM-DD (default: today)")
+    op.add_argument("--no-log", action="store_true", help="pick: don't log to private/logs/options.jsonl")
+    op.add_argument("--since", help="summary: picks from YYYY-MM-DD on")
+
     wp = sub.add_parser("winprob", help="the win-chance log (paper only): add a forecast before the open, or a "
                                         "summary with the Brier score (logging only)")
     wp.add_argument("action", choices=["add", "summary"])
@@ -701,6 +739,9 @@ def main() -> None:
         p.error("plan add needs --stop and --target")
     if args.cmd == "ah" and args.action == "add" and (not args.symbol or not args.news_at):
         p.error("ah add needs a symbol and --news-at")
+    if args.cmd == "opt" and args.action == "pick" and (not args.symbol or None in (args.chain, args.spot, args.stop,
+                                                                                    args.account)):
+        p.error("opt pick needs a symbol, --chain, --spot, --stop and --account")
     if args.cmd == "winprob" and args.action == "add" and (not args.symbol or args.p is None or not args.why):
         p.error("winprob add needs a symbol, --p and --why")
     if args.cmd == "read" and args.action == "show" and not args.symbol:
@@ -709,7 +750,7 @@ def main() -> None:
         p.error("wash add needs a symbol and --loss")
     {"research": cmd_research, "news": cmd_news, "read": cmd_read, "gate": cmd_gate, "orb": cmd_orb,
      "calibrate": cmd_calibrate, "overnight": cmd_overnight, "fades": cmd_fades, "vwap": cmd_vwap, "ah": cmd_ah,
-     "winprob": cmd_winprob, "check": cmd_check, "blocks": cmd_blocks, "plan": cmd_plan, "exits": cmd_exits, "wash": cmd_wash,
+     "winprob": cmd_winprob, "opt": cmd_opt, "check": cmd_check, "blocks": cmd_blocks, "plan": cmd_plan, "exits": cmd_exits, "wash": cmd_wash,
      "journal": cmd_journal, "monitor": cmd_monitor, "record": cmd_record,
      "size": cmd_size, "lock": cmd_lock, "peak": cmd_peak, "preflight": cmd_preflight, "init": cmd_init,
      "sync": cmd_sync, "paper": cmd_paper}[args.cmd](args)

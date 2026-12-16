@@ -1,5 +1,5 @@
 # Synced: guardrails.toml, CLAUDE.md, README.md, notes/, reads/, logs/journal.jsonl, logs/wash_sales.jsonl,
-# logs/fades.jsonl, logs/afterhours.jsonl,
+# logs/fades.jsonl, logs/afterhours.jsonl, logs/vwap.jsonl, logs/winprob.jsonl, logs/options.jsonl,
 # state/plans.json, state/ledger.jsonl, state/session.lock, state/paper_account.json. Everything else in logs/
 # and state/ stays local. `fp sync` adds any of these an older copy of this file still ignores (fineprint/init.py SYNCED).
 state/*
@@ -12,6 +12,9 @@ logs/*
 !logs/wash_sales.jsonl
 !logs/fades.jsonl
 !logs/afterhours.jsonl
+!logs/vwap.jsonl
+!logs/winprob.jsonl
+!logs/options.jsonl
 *.log
 .env
 .env.*

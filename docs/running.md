@@ -16,7 +16,7 @@ problems.
 | `run the pre-market cycle per CLAUDE.md` | Scan, read, gate, shortlist (9:00 ET) |
 | `run the open cycle per CLAUDE.md` | Opening ranges, breakout orders (9:36 ET) |
 | `run an exit check per CLAUDE.md` | Exits only: quick and cheap |
-| `/loop run an exit check per CLAUDE.md` | Self-paced exit checks: the watcher (`fp monitor`) wakes it when a level is crossed or an entry triggers, plus a heartbeat of 10 min (an entry resting, or no stop yet), 15 min (positions with stops) or 60 min (nothing open) |
+| `/loop run an exit check per CLAUDE.md` | Self-paced exit checks: the watcher (`fp monitor`) wakes it when a level is crossed or an entry triggers, plus a heartbeat of 10 min (an entry waiting, or an option held) or 60 min (nothing open) |
 | `run the after-close cycle per CLAUDE.md` | Journal, track record, calibration, fade tracking (16:10 ET) |
 | `run the evening cycle per CLAUDE.md` | Paper only: read after-close news, log after-hours test entries (16:20 ET) |
 
@@ -38,6 +38,7 @@ uv run fp fades --summary                       # do gaps bigger than their news
 uv run fp ah summary                            # after-hours test entries vs the 9:30 entries (no orders)
 uv run fp vwap --summary                        # a second entry back above VWAP for reads with no breakout (no orders)
 uv run fp winprob summary                       # the win-chance log (paper): Brier score and calibration by bucket
+uv run fp opt summary                           # option picks by choice: expected vs implied move, wins, P/L
 uv run fp blocks                                # blocked symbols, limits, today's orders
 uv run fp exits                                 # open plans vs current prices
 uv run fp monitor --minutes 15                  # the watcher: exits with a JSON line on a level cross
@@ -124,6 +125,7 @@ uv run fp lock release && uv run fp sync -m "handoff"
 | `private/logs/fades.jsonl` | fade tracking: a simulated same-day short on each read's day, for the weekly review |
 | `private/logs/afterhours.jsonl` | the after-hours entry test: evening candidates and their simulated entries |
 | `private/logs/vwap.jsonl` | the VWAP second entry: each passing read with no 9:30 breakout and its simulated entry back above VWAP |
+| `private/logs/options.jsonl` | each pick's option choice: the implied and expected moves, a call, a spread or none, and why |
 | `private/logs/winprob.jsonl` | the win-chance log (paper): each shortlisted pick's forecast chance of a win and its reason, scored from the journal |
 | `private/notes/reviews/` | weekly review: P/L, calibration, what the gate missed, rule changes Claude proposes |
 
