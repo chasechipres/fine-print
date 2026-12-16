@@ -47,6 +47,7 @@ fine-print/                 shared (this repo)
 │   ├── fades.py            fade tracking: a simulated same-day short per read (measurement only)
 │   ├── afterhours.py       the after-hours entry test: evening reads, entries simulated from bars (paper only)
 │   ├── vwapentry.py        the VWAP second entry: passing reads with no 9:30 breakout, simulated (measurement only)
+│   ├── winprob.py          the win-chance log: a forecast per shortlisted pick, Brier score and calibration (paper)
 │   ├── overnight.py        where a gap formed (by 4 AM ET or pre-market) and its overnight volume, for the read
 │   ├── sizing.py           position size for a fixed % risk
 │   ├── preflight.py        pre-trade checklist
