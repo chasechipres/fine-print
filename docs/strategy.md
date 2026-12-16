@@ -106,6 +106,13 @@ far, a 2R target, out by 15:50 ET. Reads whose 9:30 entry triggered are counted 
 no orders and changes nothing about the 9:30 entry; `fp vwap --summary` shows the running count and R, raw and
 with 0.25% of slippage on each fill. Judge it after about 20 entries.
 
+**The win-chance log** (paper only) asks whether Claude's own sense of a trade is worth anything. Before the
+open, each shortlisted pick gets a written chance that it wins if it fills, with a one-line reason
+(`fp winprob add`), saved once and never revised. When the trade closes, the journal's P/L settles it, and
+`fp winprob summary` keeps a Brier score (the mean of (p - outcome)², where 0.25 is what always saying 50% scores)
+and a calibration table by bucket. It changes nothing about the shortlist, entries, sizing or exits; judge it
+after about 30 closed forecasts.
+
 ## What can still go wrong
 
 - **Small edges, real costs.** Fast-moving names slip on fills; the paper engine fills conservatively (stops at

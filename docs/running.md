@@ -37,6 +37,7 @@ uv run fp calibrate                             # reads and their trades' P/L by
 uv run fp fades --summary                       # do gaps bigger than their news fade? (no orders)
 uv run fp ah summary                            # after-hours test entries vs the 9:30 entries (no orders)
 uv run fp vwap --summary                        # a second entry back above VWAP for reads with no breakout (no orders)
+uv run fp winprob summary                       # the win-chance log (paper): Brier score and calibration by bucket
 uv run fp blocks                                # blocked symbols, limits, today's orders
 uv run fp exits                                 # open plans vs current prices
 uv run fp monitor --minutes 15                  # the watcher: exits with a JSON line on a level cross
@@ -123,6 +124,7 @@ uv run fp lock release && uv run fp sync -m "handoff"
 | `private/logs/fades.jsonl` | fade tracking: a simulated same-day short on each read's day, for the weekly review |
 | `private/logs/afterhours.jsonl` | the after-hours entry test: evening candidates and their simulated entries |
 | `private/logs/vwap.jsonl` | the VWAP second entry: each passing read with no 9:30 breakout and its simulated entry back above VWAP |
+| `private/logs/winprob.jsonl` | the win-chance log (paper): each shortlisted pick's forecast chance of a win and its reason, scored from the journal |
 | `private/notes/reviews/` | weekly review: P/L, calibration, what the gate missed, rule changes Claude proposes |
 
 Only exits logged with a P/L count, so skipped ideas and open positions can't inflate the record. Refresh it any

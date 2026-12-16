@@ -11,6 +11,7 @@ Claude reads the news and filings behind each stock in play and fills a fixed fo
   fades     do gaps bigger than their news fade? a simulated same-day short per read (no orders)
   ah        the after-hours entry test (paper only, no orders): log an evening candidate, simulate, compare
   vwap      a second entry for passing reads with no 9:30 breakout: back above VWAP, simulated (no orders)
+  winprob   the win-chance log (paper only): a forecast per shortlisted pick, scored by Brier once it closes
   research  technicals + fundamentals for one or more tickers (Yahoo)
   check     dry-run an order (JSON) through the exact PreToolUse hook
   blocks    blocked symbols, logged wash-sale windows, limits and today's orders
@@ -213,6 +214,22 @@ def cmd_vwap(args) -> None:
         return
     today = date.today().isoformat()
     out(vwapentry.run(args.date or args.since or today, args.date or today))
+
+
+def cmd_winprob(args) -> None:
+    from . import paper, record, winprob
+
+    if args.action == "summary":
+        rows = [r for r in winprob.load() if r["date"] >= (args.since or "")]
+        out(winprob.summary(rows, record.load()))
+        return
+    if not paper.active():
+        sys.exit("refused: the win-chance log is paper only, and paper trading isn't on")
+    try:
+        day = date.fromisoformat(args.date) if args.date else date.today()
+        out(winprob.add(args.symbol, day, args.p, args.why or ""))
+    except ValueError as e:
+        sys.exit(f"refused: {e}")
 
 
 def next_weekday(day: date) -> date:
@@ -534,6 +551,15 @@ def main() -> None:
     when.add_argument("--since", help="every read from YYYY-MM-DD through today")
     vw.add_argument("--summary", action="store_true", help="the running count and R from private/logs/vwap.jsonl")
 
+    wp = sub.add_parser("winprob", help="the win-chance log (paper only): add a forecast before the open, or a "
+                                        "summary with the Brier score (logging only)")
+    wp.add_argument("action", choices=["add", "summary"])
+    wp.add_argument("symbol", nargs="?")
+    wp.add_argument("--p", type=float, help="the chance the trade wins if its entry fills, 0 to 1")
+    wp.add_argument("--why", help="a one-line reason")
+    wp.add_argument("--date", help="the read's date, YYYY-MM-DD (default: today)")
+    wp.add_argument("--since", help="summary: forecasts from YYYY-MM-DD on")
+
     ah = sub.add_parser("ah", help="the after-hours entry test (paper only, simulated from bars, no orders)")
     ah.add_argument("action", choices=["add", "run", "summary"],
                     help="add: log an evening read as a candidate; run: simulate and log finished entries; "
@@ -675,13 +701,15 @@ def main() -> None:
         p.error("plan add needs --stop and --target")
     if args.cmd == "ah" and args.action == "add" and (not args.symbol or not args.news_at):
         p.error("ah add needs a symbol and --news-at")
+    if args.cmd == "winprob" and args.action == "add" and (not args.symbol or args.p is None or not args.why):
+        p.error("winprob add needs a symbol, --p and --why")
     if args.cmd == "read" and args.action == "show" and not args.symbol:
         p.error("read show needs a symbol")
     if args.cmd == "wash" and args.action == "add" and (not args.symbol or args.loss is None):
         p.error("wash add needs a symbol and --loss")
     {"research": cmd_research, "news": cmd_news, "read": cmd_read, "gate": cmd_gate, "orb": cmd_orb,
      "calibrate": cmd_calibrate, "overnight": cmd_overnight, "fades": cmd_fades, "vwap": cmd_vwap, "ah": cmd_ah,
-     "check": cmd_check, "blocks": cmd_blocks, "plan": cmd_plan, "exits": cmd_exits, "wash": cmd_wash,
+     "winprob": cmd_winprob, "check": cmd_check, "blocks": cmd_blocks, "plan": cmd_plan, "exits": cmd_exits, "wash": cmd_wash,
      "journal": cmd_journal, "monitor": cmd_monitor, "record": cmd_record,
      "size": cmd_size, "lock": cmd_lock, "peak": cmd_peak, "preflight": cmd_preflight, "init": cmd_init,
      "sync": cmd_sync, "paper": cmd_paper}[args.cmd](args)
