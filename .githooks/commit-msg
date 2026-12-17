@@ -1,3 +1,3 @@
 #!/bin/sh
-# Refuse commit messages with Claude attribution (Co-Authored-By, session links, "Generated with").
+# Refuse commit messages with Claude or AI attribution (Co-Authored-By, session links, "Generated with/by" footers).
 exec sh "$(dirname "$0")/no-attribution" "$1"

@@ -19,7 +19,9 @@ Follow [Setup](docs/setup.md#install), then type `/setup` in `claude`. You need 
 | **Your own** limits, notes, preferences | `private/` (your private repo, never a PR here) | - |
 
 Nothing personal goes in this repo: no account values, positions, journal entries, private-repo links or
-credentials. The pre-commit hook scans for secrets; don't skip it with `--no-verify`.
+credentials. The pre-commit hook scans for secrets; don't skip it with `--no-verify`. No Claude or AI attribution either: no
+Co-Authored-By trailers, session links or "Generated with/by" footers in commits, PR titles or PR descriptions.
+The commit-msg hook refuses them locally, and the `pr-text` check refuses them on every PR, its commits included.
 
 ## Repo layout
 
@@ -29,7 +31,7 @@ fine-print/                 shared (this repo)
 ├── CONTRIBUTING.md         how to change this repo
 ├── .mcp.json               Robinhood MCP server (URL only, no credentials)
 ├── .claude/                guardrail hooks, permission lists, the /setup and /trading-day skills
-├── .githooks/              pre-commit: secret scan (both repos) + tests; commit-msg: no Claude attribution
+├── .githooks/              pre-commit: secret scan (both repos) + tests; commit-msg: no Claude or AI attribution
 ├── docs/                   strategy, setup, running it, guardrails and exits, the 24/7 cloud server
 ├── fineprint/
 │   ├── __init__.py         the command line (`fp`)
