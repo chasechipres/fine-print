@@ -66,13 +66,29 @@ def _now() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
 
-def start(cash: float, path: Path | None = None, now: str | None = None) -> dict:
+def start(cash: float, path: Path | None = None, now: str | None = None, restart: bool = False) -> dict:
+    """Start the paper account with `cash`. restart=True (the owner's call: it ends the current run) replaces an
+    existing account that holds nothing and has no open orders; the old run's summary is kept in `previous`, so
+    its result isn't lost, and the daily loss baseline and the drawdown peak start again from `cash`."""
     path = path or PAPER
+    if cash <= 0:
+        raise ValueError("starting cash must be positive")
+    previous = []
     if path.exists():
-        raise ValueError(f"{path.name} already exists; paper trading started {load(path)['started']}")
+        old = load(path)
+        if not restart:
+            raise ValueError(f"{path.name} already exists; paper trading started {old['started']} "
+                             "(the owner restarts it with --restart)")
+        if old["positions"] or any(o["state"] == "open" for o in old["orders"]):
+            raise ValueError("the paper account still holds positions or open orders; close them first")
+        previous = old.get("previous", []) + [{"started": old["started"], "ended": now or _now(),
+                                               "starting_cash": old["starting_cash"], "final_value": value(old),
+                                               "closed": len(old.get("closed", []))}]
     now = now or _now()
     state = {"active": True, "started": now, "starting_cash": cash, "cash": cash, "positions": {},
              "orders": [], "next_id": 1, "value": None}
+    if previous:
+        state["previous"] = previous
     state["value"] = dailyloss.record(None, cash, now[:10], now)
     save(state, path)
     return state

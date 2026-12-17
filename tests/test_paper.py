@@ -69,6 +69,32 @@ class Paper(unittest.TestCase):
         self.assertIn("option limit", r["refused"])
         legs = paper._normalized({"key": key, "side": "buy", "type": "limit", "qty": 1, "limit": 1.0})["legs"]
         self.assertEqual([(l["strike"], l["side"]) for l in legs], [(200, "buy"), (210, "sell")])
+    def test_start_refuses_an_existing_account_without_restart(self):
+        with self.assertRaisesRegex(ValueError, "--restart"):
+            paper.start(10000, self.path, now=NOW)
+
+    def test_restart_keeps_the_old_run_and_resets_the_baselines(self):
+        key = "NVDA 2026-11-20 200C"
+        self.order(key, "buy", 1, limit=1.15, quotes={key: (1.10, 1.20)})
+        self.order(key, "sell", 1, limit=1.35, quotes={key: (1.30, 1.40)})
+        st = paper.start(10000, self.path, now="2026-12-16T16:00:00", restart=True)
+        self.assertEqual((st["cash"], st["starting_cash"], st["positions"], st["orders"]), (10000, 10000, {}, []))
+        self.assertEqual(st["value"]["peak_value"], 10000)
+        prev = st["previous"][0]
+        self.assertEqual((prev["started"], prev["starting_cash"], prev["final_value"], prev["closed"]),
+                         (NOW, 1500, 1520.0, 1))
+        st = paper.start(5000, self.path, now="2026-12-17T16:00:00", restart=True)
+        self.assertEqual(len(st["previous"]), 2)
+
+    def test_restart_refuses_while_anything_is_held_or_open(self):
+        key = "NVDA 2026-11-20 200C"
+        self.order(key, "buy", 1, limit=1.15, quotes={key: (1.10, 1.20)})
+        with self.assertRaisesRegex(ValueError, "still holds"):
+            paper.start(10000, self.path, now=NOW, restart=True)
+        self.order(key, "sell", 1, limit=1.35, quotes={key: (1.30, 1.40)})
+        self.order("CRWV", "buy", 1, limit=50, quotes={"CRWV": (52.9, 53)})  # rests below the ask
+        with self.assertRaisesRegex(ValueError, "still holds"):
+            paper.start(10000, self.path, now=NOW, restart=True)
 
     def test_no_plan_refuses_an_entry(self):
         r = self.order("CRWV", "buy", 1, limit=53, quotes={"CRWV": (52.9, 53)}, plan=False)
