@@ -24,6 +24,7 @@ FUNDAMENTALS = (
 
 
 def yahoo_symbol(symbol: str) -> str:
+    """The ticker Yahoo Finance uses for `symbol`."""
     return YAHOO.get(symbol.upper(), symbol.upper())
 
 
@@ -32,6 +33,8 @@ def _pct(a: float, b: float) -> float:
 
 
 def technicals(symbol: str) -> dict:
+    """A year of daily bars as a snapshot: EMAs and trend, RSI, ATR, volume against its 20-day average,
+    ranges, returns and the last 15 candles."""
     h = yf.Ticker(yahoo_symbol(symbol)).history(period="1y", auto_adjust=True)
     if len(h) < 60:
         raise ValueError(f"not enough price history for {symbol}")
@@ -95,6 +98,7 @@ def reported_dates(ticker) -> set:
 
 
 def fundamentals(symbol: str) -> dict:
+    """Yahoo's fundamentals for `symbol` and its next earnings dates, or an error entry when Yahoo has none."""
     t = yf.Ticker(yahoo_symbol(symbol))
     try:
         info = t.info

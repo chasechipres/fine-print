@@ -49,6 +49,7 @@ def _get(url: str, headers: dict, timeout: int = 20) -> bytes:
 
 
 def sec_headers() -> dict:
+    """Headers for EDGAR, which requires a User-Agent naming a contact; raises ValueError when it isn't set."""
     ua = os.environ.get("FP_SEC_USER_AGENT", "").strip()
     if "@" not in ua:
         raise ValueError('set FP_SEC_USER_AGENT to "<app name> <contact email>"; the SEC refuses clients that '
@@ -64,6 +65,7 @@ def _ciks(get) -> dict[str, int]:
 
 
 def cik(symbol: str, get=_get) -> int:
+    """The SEC's company number (CIK) for a ticker."""
     # EDGAR writes share classes with a dash (BRK-B); Robinhood with a dot (BRK.B)
     sym = symbol.upper().replace(".", "-")
     found = _ciks(get).get(sym)
@@ -92,6 +94,7 @@ def filings(symbol: str, hours: float = 36, now: datetime | None = None, get=_ge
 
 
 def headlines(symbol: str, hours: float = 36, now: datetime | None = None, get=_get) -> list[dict]:
+    """Alpaca's news headlines for a ticker over the last `hours`, newest first."""
     key, secret = os.environ.get("ALPACA_API_KEY_ID"), os.environ.get("ALPACA_API_SECRET_KEY")
     if not key or not secret:
         raise ValueError("set ALPACA_API_KEY_ID and ALPACA_API_SECRET_KEY (a free Alpaca account) for news")
@@ -116,6 +119,7 @@ def to_text(raw: bytes, limit: int = MAX_TEXT) -> str:
 
 
 def document(url: str, get=_get, limit: int = MAX_TEXT) -> str:
+    """One filing or article as plain text, cut to `limit` characters."""
     host = urllib.parse.urlparse(url).hostname or ""
     headers = sec_headers() if host.endswith("sec.gov") else {"User-Agent": "fine-print"}
     return to_text(get(url, headers), limit)

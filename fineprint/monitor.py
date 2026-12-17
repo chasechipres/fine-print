@@ -39,19 +39,23 @@ PLAN_SIGNALS = ("STOP_HIT", "TARGET_HIT", "AT_1R")
 
 
 def hhmm(t: datetime) -> str:
+    """The time as HH:MM in US Eastern."""
     return t.astimezone(ET).strftime("%H:%M")
 
 
 def market_open(now: datetime, close: str = "16:00") -> bool:
+    """Whether `now` falls in the regular session on a weekday (holidays aren't known)."""
     et = now.astimezone(ET)
     return et.weekday() < 5 and OPEN <= hhmm(et) < close
 
 
 def quoted_symbol(plan: dict) -> str:
+    """The symbol whose price a plan's levels are on: the underlying for a leveraged fund."""
     return plan.get("underlying") or plan["symbol"]
 
 
 def symbols(open_plans: list[dict]) -> list[str]:
+    """Every symbol to quote for these plans."""
     return sorted({quoted_symbol(p) for p in open_plans})
 
 
@@ -76,14 +80,17 @@ def events(open_plans: list[dict], prices: dict[str, float], now: datetime) -> l
 
 
 def key(e: dict, day: date) -> str:
+    """A key that identifies one event on one day, so it fires only once."""
     return f"{day.isoformat()}|{e['symbol']}|{e['event']}|{e['level']}"
 
 
 def load_fired(path: Path) -> set[str]:
+    """The event keys that already fired."""
     return set(json.loads(path.read_text())) if path.exists() else set()
 
 
 def save_fired(fired: set[str], day: date, path: Path) -> None:
+    """Save the fired event keys, keeping only today's."""
     paths.ensure(path.parent)
     path.write_text(json.dumps(sorted(k for k in fired if k.startswith(day.isoformat()))))  # today's only
 

@@ -18,6 +18,7 @@ EARNINGS_SOON_DAYS = 3    # trading days: no entry with the next report this clo
 
 @dataclass
 class Candidate:
+    """One proposed entry: the levels on the stock and the read it cites."""
     symbol: str
     price: float          # the entry: the breakout's trigger price
     stop: float
@@ -30,6 +31,7 @@ class Candidate:
 
 @dataclass
 class Context:
+    """What the checks need to know about the account today; the lookups can be swapped in tests."""
     today: date
     blocks: dict[str, str]
     plans: list[dict]                 # open plans
@@ -54,6 +56,7 @@ def at_risk(plan: dict) -> bool:
 
 
 def read_checks(c: Candidate, ctx: Context) -> list[tuple[str, bool, str]]:
+    """The read checks: `source` cites today's saved read for this symbol, and the read passes its gate."""
     rid = reads.cited(c.source)
     if not rid:
         return [("read", False, "--source must cite a saved read: read:YYYY-MM-DD/SYMBOL")]
@@ -73,6 +76,7 @@ def read_checks(c: Candidate, ctx: Context) -> list[tuple[str, bool, str]]:
 
 
 def evaluate(c: Candidate, ctx: Context) -> list[dict]:
+    """Every pre-trade check for one candidate, one dict per check; any failure means no trade."""
     checks = []
 
     def add(name, ok, detail):

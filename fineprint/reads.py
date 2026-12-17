@@ -114,10 +114,13 @@ def validate(form: dict) -> list[str]:
 
 
 def read_id(symbol: str, day: date) -> str:
+    """A read's id: YYYY-MM-DD/SYMBOL."""
     return f"{day.isoformat()}/{symbol.upper()}"
 
 
 def path_for(rid: str, root: Path | None = None) -> Path:
+    """Where a read is saved; raises ValueError on a malformed id. Windows device names get a trailing
+    underscore."""
     day, _, sym = rid.partition("/")
     date.fromisoformat(day)  # ValueError on a bad id
     if not TICKER_RE.fullmatch(sym):  # also keeps '/', '\' and '..' out of the path
@@ -163,6 +166,7 @@ def save(form: dict, day: date | None = None, root: Path | None = None, replace:
 
 
 def load(rid: str, root: Path | None = None) -> dict:
+    """One saved read by id; raises ValueError when it isn't saved."""
     p = _existing(rid, root)
     if not p:
         raise ValueError(f"no read {rid}; save it first with `fp read add`")
@@ -170,6 +174,7 @@ def load(rid: str, root: Path | None = None) -> dict:
 
 
 def all_reads(root: Path | None = None, since: str | None = None) -> list[dict]:
+    """Every saved read, by day, optionally from `since` (YYYY-MM-DD) on."""
     root = root or READS
     out = []
     for p in sorted(root.glob("*/*.json")) if root.exists() else []:
