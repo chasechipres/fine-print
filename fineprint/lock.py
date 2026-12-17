@@ -19,10 +19,12 @@ REFRESH_MINUTES = 60  # exit checks refresh the holder's lock once it's this old
 
 
 def machine() -> str:
+    """This machine's name, as the lock records it."""
     return socket.gethostname()
 
 
 def read(path: Path = LOCK) -> dict | None:
+    """The lock as recorded (machine and time), or None when no machine holds it."""
     return json.loads(path.read_text()) if path.exists() else None
 
 
@@ -39,6 +41,7 @@ def held_elsewhere(path: Path | None = None, me: str | None = None, now: datetim
 
 
 def acquire(path: Path = LOCK, me: str | None = None, now: datetime | None = None) -> dict:
+    """Take the lock for this machine; raises ValueError when another machine holds a fresh one."""
     me, now = me or machine(), now or datetime.now()
     if why := held_elsewhere(path, me, now):
         raise ValueError(f"{why}; place no orders from this machine")
@@ -62,6 +65,7 @@ def refresh(path: Path | None = None, me: str | None = None, now: datetime | Non
 
 
 def release(path: Path = LOCK, me: str | None = None) -> dict:
+    """Remove the lock if this machine holds it; otherwise say who does."""
     me = me or machine()
     held = read(path)
     if held and held["machine"] == me:

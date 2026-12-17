@@ -28,6 +28,7 @@ BUCKETS = [(0.0, 0.2), (0.2, 0.4), (0.4, 0.6), (0.6, 0.8), (0.8, 1.0)]
 
 
 def load(log: Path = LOG) -> list[dict]:
+    """Every logged forecast, oldest first."""
     if not log.exists():
         return []
     return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines() if line.strip()]
@@ -70,10 +71,13 @@ def outcome(row: dict, journal: list[dict], today: date | None = None) -> dict:
 
 
 def brier(pairs: list[tuple[float, int]]) -> float | None:
+    """The Brier score of (forecast, won) pairs: the mean squared error, lower is better; None with no pairs."""
     return round(sum((p - won) ** 2 for p, won in pairs) / len(pairs), 4) if pairs else None
 
 
 def summary(rows: list[dict], journal: list[dict], today: date | None = None) -> dict:
+    """Forecasts joined to their outcomes: counts by status, the Brier score against the coin-flip baseline, and
+    the calibration table by bucket."""
     forecasts = [{**r, **outcome(r, journal, today)} for r in rows]
     closed = [f for f in forecasts if f["status"] == "closed"]
     pairs = [(f["p"], f["won"]) for f in closed]

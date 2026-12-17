@@ -78,12 +78,14 @@ def simulate(bars: list[dict]) -> dict:
 
 
 def row(read: dict, result: dict) -> dict:
+    """One log row: the read's fields that the summary groups by, and the simulated result."""
     return {"id": read["id"], "date": read["id"].partition("/")[0], "symbol": read["ticker"],
             "gap_fits_news": read["gap_fits_news"], "catalyst_type": read["catalyst_type"],
             "materiality": read["materiality"], "gap_pct": read.get("gap_pct"), **result}
 
 
 def load(log: Path = LOG) -> list[dict]:
+    """Every logged fade result, oldest first."""
     if not log.exists():
         return []
     return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines() if line.strip()]

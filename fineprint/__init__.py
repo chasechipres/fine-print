@@ -47,10 +47,12 @@ LOG_DIR = paths.LOGS
 
 
 def out(obj) -> None:
+    """Print a result as indented JSON."""
     print(json.dumps(obj, indent=2, default=str))
 
 
 def cmd_research(args) -> None:
+    """`fp research`: technicals and fundamentals for each ticker, with any block or wash-sale window on it."""
     from . import guardrails, market, washlog
 
     blocks = guardrails.active_blocks(guardrails.load(), date.today())
@@ -96,6 +98,7 @@ def cmd_check(args) -> None:
 
 
 def cmd_preflight(args) -> None:
+    """`fp preflight`: the pre-trade checklist for one candidate; exits 1 if any check fails."""
     from functools import lru_cache
     from . import exits, guardrails, hook, market, preflight, record
 
@@ -118,6 +121,7 @@ def cmd_preflight(args) -> None:
 
 
 def cmd_read(args) -> None:
+    """`fp read`: save a read, show one, or list a day's."""
     from . import reads
 
     try:
@@ -143,6 +147,7 @@ def cmd_read(args) -> None:
 
 
 def cmd_gate(args) -> None:
+    """`fp gate`: a saved read against a strategy's entry rules; exits 1 on any failure."""
     from . import gate, reads
 
     try:
@@ -158,6 +163,8 @@ def cmd_gate(args) -> None:
 
 
 def cmd_orb(args) -> None:
+    """`fp orb`: the opening-range levels (trigger, limit, stop, target) and a share size, which the
+    options-only cycle ignores."""
     from . import gate
 
     try:
@@ -169,6 +176,7 @@ def cmd_orb(args) -> None:
 
 
 def cmd_news(args) -> None:
+    """`fp news`: recent filings and headlines for a ticker, or one document as text."""
     from . import news
 
     news.load_env()
@@ -184,12 +192,14 @@ def cmd_news(args) -> None:
 
 
 def cmd_calibrate(args) -> None:
+    """`fp calibrate`: do the reads' scores line up with their trades' results?"""
     from . import gate, reads, record
 
     out(reads.calibration(reads.all_reads(since=args.since), record.load(), verdict=gate.passes))
 
 
 def cmd_overnight(args) -> None:
+    """`fp overnight`: where a gap formed and its overnight volume, for the read."""
     from . import overnight
 
     day = date.fromisoformat(args.date) if args.date else date.today()
@@ -198,6 +208,7 @@ def cmd_overnight(args) -> None:
 
 
 def cmd_fades(args) -> None:
+    """`fp fades`: log simulated same-day shorts for a day's reads, or summarize them."""
     from . import fades
 
     if args.summary:
@@ -209,6 +220,7 @@ def cmd_fades(args) -> None:
 
 
 def cmd_vwap(args) -> None:
+    """`fp vwap`: log simulated VWAP second entries for a day's reads, or summarize them."""
     from . import vwapentry
 
     if args.summary:
@@ -220,6 +232,7 @@ def cmd_vwap(args) -> None:
 
 
 def cmd_scan(args) -> None:
+    """`fp scan`: merge a scan's pages and report what's kept, what's missing and why names were skipped."""
     from . import guardrails, scan, scanrank
 
     def load(f):
@@ -242,6 +255,7 @@ def cmd_scan(args) -> None:
 
 
 def cmd_rank(args) -> None:
+    """`fp rank`: rank the gappers by this morning's volume against a normal day."""
     from . import scanrank
 
     try:
@@ -254,6 +268,7 @@ def cmd_rank(args) -> None:
 
 
 def cmd_opt(args) -> None:
+    """`fp opt`: pick the option for a read (a call, a debit spread or none), or summarize past picks."""
     from . import gate, guardrails, options, record, reads
 
     if args.action == "summary":
@@ -278,6 +293,7 @@ def cmd_opt(args) -> None:
 
 
 def cmd_winprob(args) -> None:
+    """`fp winprob`: log a pre-trade win chance, or score the forecasts."""
     from . import paper, record, winprob
 
     if args.action == "summary":
@@ -294,6 +310,7 @@ def cmd_winprob(args) -> None:
 
 
 def next_weekday(day: date) -> date:
+    """The next Monday-to-Friday date after `day` (holidays aren't known)."""
     from datetime import timedelta
 
     day += timedelta(days=1)
@@ -303,6 +320,7 @@ def next_weekday(day: date) -> date:
 
 
 def cmd_ah(args) -> None:
+    """`fp ah`: the after-hours entry test (paper only): add a candidate, run the simulation, or summarize."""
     from . import afterhours, paper, reads, record
 
     if args.action == "run":
@@ -325,6 +343,7 @@ def cmd_ah(args) -> None:
 
 
 def cmd_lock(args) -> None:
+    """`fp lock`: acquire, refresh, release or show the one-machine session lock."""
     from . import lock
 
     if args.action == "acquire":
@@ -364,6 +383,7 @@ def order_cap(account: float) -> float | None:
 
 
 def cmd_size(args) -> None:
+    """`fp size`: shares or contracts for a fixed % risk of the account."""
     from . import sizing
 
     try:
@@ -379,6 +399,7 @@ def cmd_size(args) -> None:
 
 
 def cmd_blocks(args) -> None:
+    """`fp blocks`: blocked symbols, wash-sale windows, the limits and today's orders."""
     from . import guardrails, hook, washlog
 
     cfg = guardrails.load()
@@ -396,6 +417,7 @@ def cmd_blocks(args) -> None:
 
 
 def cmd_plan(args) -> None:
+    """`fp plan`: add, raise the stop on, close or list exit plans."""
     from . import exits
 
     try:
@@ -413,6 +435,7 @@ def cmd_plan(args) -> None:
 
 
 def cmd_monitor(args) -> None:
+    """`fp monitor`: run the watcher, or report its stats."""
     from . import monitor
 
     if args.stats:
@@ -423,6 +446,7 @@ def cmd_monitor(args) -> None:
 
 
 def cmd_exits(args) -> None:
+    """`fp exits`: the exit check on every open plan."""
     from . import exits
 
     prices = dict((k, float(v)) for k, v in (p.split("=") for p in args.price))
@@ -430,6 +454,7 @@ def cmd_exits(args) -> None:
 
 
 def cmd_wash(args) -> None:
+    """`fp wash`: log a loss exit's wash-sale window, or list them."""
     from . import washlog
 
     if args.action == "list":
@@ -455,6 +480,7 @@ def check_source(action: str, source: str, symbol: str, load=None) -> None:
 
 
 def cmd_journal(args) -> None:
+    """`fp journal`: log a trade, skip or exit, citing the read behind it."""
     try:
         check_source(args.action, args.source, args.symbol)
     except ValueError as e:
@@ -481,6 +507,7 @@ def cmd_journal(args) -> None:
 
 
 def cmd_record(args) -> None:
+    """`fp record`: the track record, optionally written into private/README.md."""
     from . import exits, paper, record
 
     entries, plans = record.load(), exits.load()
@@ -501,6 +528,7 @@ def cmd_record(args) -> None:
 
 
 def cmd_paper(args) -> None:
+    """`fp paper`: start, show, check fills in, place orders in or cancel orders in the paper account."""
     from . import init, lock, paper
 
     try:
@@ -537,6 +565,7 @@ def cmd_paper(args) -> None:
 
 
 def cmd_init(args) -> None:
+    """`fp init`: set up or check private/."""
     from . import init
 
     try:
@@ -551,6 +580,7 @@ def cmd_init(args) -> None:
 
 
 def cmd_sync(args) -> None:
+    """`fp sync`: commit private/ and pull and push it when it has a remote."""
     from . import init
 
     try:
@@ -560,6 +590,7 @@ def cmd_sync(args) -> None:
 
 
 def main() -> None:
+    """The `fp` command line: parse the arguments and run the subcommand."""
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
 

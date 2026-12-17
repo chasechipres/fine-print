@@ -17,6 +17,7 @@ WINDOW_DAYS = 30  # a buy within 30 days before or after a loss sale can wash it
 
 
 def load(path: Path = LOG) -> list[dict]:
+    """Every logged loss exit and its wash-sale window, oldest first."""
     if not path.exists():
         return []
     return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]

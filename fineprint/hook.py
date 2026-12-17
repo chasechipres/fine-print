@@ -37,6 +37,7 @@ DENY = {"place_crypto_order": "crypto is out of scope for this agent"}
 
 
 def classify(tool_name: str) -> str:
+    """Sort a Robinhood MCP tool into order, deny, ask, cancel, read, harmless or unknown."""
     name = tool_name.rsplit("__", 1)[-1].lower()
     if name in ORDER_TOOLS:
         return "order"
@@ -67,6 +68,7 @@ def instrument(option_id: str) -> dict:
 
 
 def underlying(chain_symbol: str) -> str:
+    """The stock behind an option chain symbol."""
     # Adjusted chains get a digit suffix (XYZ1); weekly SPX is SPXW.
     s = re.sub(r"\d+$", "", chain_symbol.upper())
     return "SPX" if s == "SPXW" else s
@@ -199,6 +201,7 @@ def order_id(resp) -> str | None:
 
 
 def record_portfolio(args: dict, resp) -> None:
+    """After get_portfolio: record the account's value for the daily loss stop and drawdown pause."""
     acct = str(args.get("account_number") or "")
     data = (_payload(resp) or {}).get("data") or {}
     value = _num(data.get("total_value"))
@@ -220,6 +223,7 @@ def account_value(account_number) -> float | None:
 
 
 def account_record(account_number) -> dict | None:
+    """The recorded values (today's start, the peak) for an account, or None before the first get_portfolio."""
     if not ACCOUNT.exists():
         return None
     return json.loads(ACCOUNT.read_text()).get(str(account_number or ""))
@@ -232,6 +236,10 @@ def _decide(decision: str, reason: str) -> None:
 
 
 def pre(event: dict) -> None:
+    """PreToolUse: allow, ask about or deny one Robinhood tool call, failing closed.
+
+    Orders are refused while paper trading is on; otherwise they must parse, fall in the trading window, pass
+    the limits, have an exit plan on file for an entry, and clear the daily loss stop and drawdown pause."""
     tool, args = event.get("tool_name", ""), event.get("tool_input") or {}
     name = tool.rsplit("__", 1)[-1]
     kind = classify(tool)
@@ -267,6 +275,8 @@ def pre(event: dict) -> None:
 
 
 def post(event: dict) -> None:
+    """PostToolUse: record portfolio values, release unfilled orders from the daily count, and log every order
+    placed to the ledger."""
     tool, args = event.get("tool_name", ""), event.get("tool_input") or {}
     name = tool.rsplit("__", 1)[-1]
     if name == "get_portfolio":
@@ -298,6 +308,7 @@ def post(event: dict) -> None:
 
 
 def main(stage: str) -> None:
+    """Entry point for the Claude Code hooks: read the event from stdin and run the pre or post stage."""
     event = json.load(sys.stdin)
     if stage == "pre":
         try:

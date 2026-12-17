@@ -141,6 +141,7 @@ def simulate(bars: list[dict]) -> dict:
 
 
 def row(read: dict, result: dict) -> dict:
+    """One log row: the read's fields that the summary groups by, and the simulated result."""
     return {"id": read["id"], "date": read["id"].partition("/")[0], "symbol": read["ticker"],
             "catalyst_type": read["catalyst_type"], "materiality": read["materiality"],
             "materiality_after_challenge": gate.materiality(read), "gap_fits_news": read["gap_fits_news"],
@@ -148,6 +149,7 @@ def row(read: dict, result: dict) -> dict:
 
 
 def load(log: Path = LOG) -> list[dict]:
+    """Every logged VWAP-entry result, oldest first."""
     if not log.exists():
         return []
     return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines() if line.strip()]
