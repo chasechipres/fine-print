@@ -56,19 +56,21 @@ force-push to `main`.
 
 ```mermaid
 flowchart LR
-    A["Before entry<br/><b>fp plan add</b><br/>stop + target"] --> B["After the fill<br/><b>resting GTC stop</b><br/>at Robinhood"]
+    A["Before entry<br/><b>fp plan add</b><br/>stop + target on the stock"] --> B["After the fill<br/><b>a debit</b><br/>the most it can lose"]
     B --> C["Every check<br/><b>fp exits</b> + the watcher<br/>STOP_HIT · TARGET_HIT · AT_1R<br/>EARNINGS_SOON · TIME_STOP · EXPIRING"]
 ```
 
-**Why it works:** three independent layers. The hook won't open a position without a plan; the resting stop
-protects it even when no session is running; the exit check catches what a resting order can't (targets, the
-same-day exit, unfilled entries).
+**Why it works:** three independent layers. The hook won't open a position without a plan; the strategy only
+buys options (a call or a call debit spread), so the most a position can lose is what it cost, capped by the
+hook's option limit; the watcher and the exit check sell at the plan's levels on the stock, the target and the
+same-day exit. Options have no resting stop at Robinhood, so the exit loop runs while one is held.
 
-- **Sizing:** shares only, sized so a stop-out costs **5% of the account** (`fp orb` counts the risk from the
-  entry's limit, the worst fill), capped by the hook's order limit. A gap through the stop can cost more.
+- **Sizing:** options only, sized so a stop-out on the stock costs about **5% of the account** (`fp opt` counts
+  the option's delta times the stock's distance to the stop, plus the bid/ask spread to get out), and never more
+  debit than the hook's option limit. A gap through the stop can cost more, up to the whole debit.
 - **Entries:** a saved read that passes `fp gate`, reward:risk ≥ 1.5, no earnings within 3 trading days, at most
   2 positions per sector and 5 still at risk, no re-entry within 2 trading days of a loss without a new catalyst.
-  `fp preflight` checks these. An entry that hasn't triggered by 10:30 ET is cancelled.
+  `fp preflight` checks these. A breakout that hasn't come by 10:30 ET is off.
 - **Winners:** at 1R the stop moves to breakeven; the 2R target sells it all.
 - **Same day:** every stocks-in-play position is sold by 15:50 ET, whatever the P/L. The exit engine also has a
   10-trading-day time stop (5 for leveraged funds) and closes options two days before expiry, for strategies
@@ -76,7 +78,8 @@ same-day exit, unfilled entries).
 - **Configurable:** override any of these for yourself in `private/CLAUDE.md`, e.g. "risk 2% per trade"
   (Claude passes it to `fp orb --pct`). The hook's limits still cap every order.
 
-If no session is running, only the resting stops protect your positions. Fractional shares can't have them.
+If no session is running, nothing sells an option position at its stop: its worst case is the debit. Keep the
+exit loop running while one is held.
 
 ## Wash sales and taxes
 

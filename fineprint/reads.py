@@ -24,7 +24,10 @@ Form fields (all required; null where the source doesn't say):
     challenge           the second pass: {"verdict": "holds" | "weakened" | "broken", "notes": "..."}; it can
                         only lower a read, never raise it
 Optional: gap_pct (the pre-market gap, %; the inplay-long gate fails a read without it), summary (one line),
-overnight (where the gap formed and the overnight volume: the object `fp overnight` prints; see overnight.py).
+overnight (where the gap formed and the overnight volume: the object `fp overnight` prints; see overnight.py),
+expected_move_pct (how far, in %, the news justifies the stock moving from the 9:30 open by the 15:50 exit, after
+the challenge pass, which can only lower it; `fp opt` compares it with the move the option price implies and
+trades no option without it).
 """
 
 import json
@@ -98,6 +101,9 @@ def validate(form: dict) -> list[str]:
     gap = form.get("gap_pct")
     if gap is not None and (isinstance(gap, bool) or not isinstance(gap, (int, float))):
         bad("gap_pct", "a number or null")
+    em = form.get("expected_move_pct")
+    if em is not None and (isinstance(em, bool) or not isinstance(em, (int, float)) or em < 0):
+        bad("expected_move_pct", "a number 0 or more, or null")
     if form.get("overnight") is not None:
         errs += overnight.validate(form["overnight"])
     return errs

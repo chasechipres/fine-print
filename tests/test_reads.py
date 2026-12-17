@@ -33,6 +33,12 @@ class Validate(unittest.TestCase):
         errs = reads.validate(form(materiality=6, gap_fits_news="huge", red_flags=["vibes"], confidence=True))
         self.assertEqual([e.split(":")[0] for e in errs], ["materiality", "gap_fits_news", "red_flags", "confidence"])
 
+    def test_expected_move(self):
+        for ok in (None, 0, 3.5, 12):
+            self.assertEqual(reads.validate(form(expected_move_pct=ok)), [], ok)
+        for bad in (-1, "5%", True):
+            self.assertEqual(reads.validate(form(expected_move_pct=bad))[0].split(":")[0], "expected_move_pct", bad)
+
     def test_ticker_characters(self):
         for ok in ("ORCL", "brk.b", "BF-B"):
             self.assertEqual(reads.validate(form(ticker=ok)), [], ok)

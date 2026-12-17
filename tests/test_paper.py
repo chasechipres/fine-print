@@ -47,6 +47,28 @@ class Paper(unittest.TestCase):
         self.assertEqual(r["fill"]["price"], 1.15)
         self.assertEqual(paper.load(self.path)["cash"], 1500 - 115)
 
+    def test_debit_spread_fills_at_the_net_quote_of_its_legs(self):
+        key, lo, hi = "NVDA 2026-11-20 200/210C", "NVDA 2026-11-20 200C", "NVDA 2026-11-20 210C"
+        r = self.order(key, "buy", 2, limit=0.55, quotes={lo: (1.00, 1.10), hi: (0.50, 0.55)})
+        self.assertEqual(r["fill"]["price"], 0.55)  # net 0.45 x 0.60: a limit above the mid fills at the limit
+        st = paper.load(self.path)
+        self.assertEqual(st["cash"], 1500 - 110)
+        self.assertEqual(st["positions"][key]["mult"], 100)
+        out = paper.check({lo: (1.40, 1.50), hi: (0.60, 0.65)}, path=self.path, now=NOW)
+        self.assertEqual(out["positions"][key]["mark"], 0.825)
+        r = self.order(key, "sell", 2, limit=0.80, quotes={lo: (1.40, 1.50), hi: (0.60, 0.65)})
+        self.assertEqual(r["fill"]["price"], 0.80)
+        self.assertEqual(r["fill"]["position_closed"]["pnl"], 50.0)
+
+    def test_spread_is_capped_by_its_debit_and_needs_long_short_order(self):
+        with self.assertRaisesRegex(ValueError, "long the lower strike"):
+            paper.parse_key("NVDA 2026-11-20 210/200C")
+        self.assertTrue(paper.parse_key("NVDA 2026-11-20 210/200P")["spread"])
+        key = "NVDA 2026-11-20 200/210C"
+        r = self.order(key, "buy", 1, limit=3.10, quotes={key: (3.00, 3.20)})  # $310 > 8% of $1,500
+        self.assertIn("option limit", r["refused"])
+        legs = paper._normalized({"key": key, "side": "buy", "type": "limit", "qty": 1, "limit": 1.0})["legs"]
+        self.assertEqual([(l["strike"], l["side"]) for l in legs], [(200, "buy"), (210, "sell")])
     def test_start_refuses_an_existing_account_without_restart(self):
         with self.assertRaisesRegex(ValueError, "--restart"):
             paper.start(10000, self.path, now=NOW)

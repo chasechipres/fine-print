@@ -23,7 +23,10 @@ Fills, kept on the conservative side:
   came back fills at its trigger) and never above the limit; past the limit it rests, as on Robinhood. Buy stops
   are stop_limit only: the hook needs a limit price to bound an opening order's cost.
 A sell reserves the quantity, as Robinhood does: the resting stop must be cancelled before selling.
-Positions are keyed by the stock symbol, or by the contract ("NVDA 2026-11-20 200C") for an option.
+Positions are keyed by the stock symbol, or by the contract ("NVDA 2026-11-20 200C") for an option, or by the
+spread ("NVDA 2026-11-20 200/210C": long the 200 call, short the 210) for a debit vertical spread. A spread is one
+position: its quote is the net of its legs (bid = long bid - short ask, ask = long ask - short bid), passed as
+`--quote` for each leg or for the spread itself, and it fills like an option at that net price.
 """
 
 import functools
@@ -36,6 +39,7 @@ from . import dailyloss, exits, guardrails, paths
 
 PAPER = paths.STATE / "paper_account.json"
 CONTRACT_RE = re.compile(r"^([A-Z.]+) (\d{4}-\d{2}-\d{2}) (\d+(?:\.\d+)?)([CP])$")
+SPREAD_RE = re.compile(r"^([A-Z.]+) (\d{4}-\d{2}-\d{2}) (\d+(?:\.\d+)?)/(\d+(?:\.\d+)?)([CP])$")
 TYPES = ("market", "limit", "stop_market", "stop_limit")
 
 
@@ -93,6 +97,15 @@ def start(cash: float, path: Path | None = None, now: str | None = None, restart
 def parse_key(key: str) -> dict:
     """A position key: a stock symbol, or an option contract "SYM YYYY-MM-DD STRIKE{C|P}"."""
     key = key.strip().upper()
+    if m := SPREAD_RE.match(key):
+        long_k, short_k, typ = float(m.group(3)), float(m.group(4)), m.group(5)
+        if (typ == "C" and not long_k < short_k) or (typ == "P" and not long_k > short_k):
+            raise ValueError(f"{key}: a debit spread is long the {'lower' if typ == 'C' else 'higher'} strike "
+                             "(write it long/short)")
+        leg = lambda k: f"{m.group(1)} {m.group(2)} {k:g}{typ}"
+        return {"key": key, "symbol": m.group(1), "asset": "option", "mult": 100, "expiration": m.group(2),
+                "option_type": "call" if typ == "C" else "put", "spread": True, "long_strike": long_k,
+                "short_strike": short_k, "legs": (leg(long_k), leg(short_k))}
     if m := CONTRACT_RE.match(key):
         return {"key": key, "symbol": m.group(1), "asset": "option", "mult": 100, "expiration": m.group(2),
                 "strike": float(m.group(3)), "option_type": "call" if m.group(4) == "C" else "put"}
@@ -110,6 +123,21 @@ def parse_quotes(items) -> dict[str, tuple[float, float]]:
             raise ValueError(f"{k}: bid {bid} is above ask {ask}")
         out[k.strip().upper()] = (bid, ask)
     return out
+
+
+def with_spreads(quotes: dict, keys) -> dict:
+    """quotes plus a net quote for each spread in keys that wasn't quoted itself but whose legs were."""
+    out = dict(quotes)
+    for key in keys:
+        k = parse_key(key)
+        if k.get("spread") and k["key"] not in out and all(leg in out for leg in k["legs"]):
+            (lb, la), (sb, sa) = out[k["legs"][0]], out[k["legs"][1]]
+            out[k["key"]] = (round(max(lb - sa, 0.0), 4), round(la - sb, 4))
+    return out
+
+
+def _keys(state: dict) -> set[str]:
+    return set(state["positions"]) | {o["key"] for o in state["orders"] if o["state"] == "open"}
 
 
 def value(state: dict) -> float:
@@ -134,8 +162,18 @@ def _normalized(o: dict) -> dict:
     if k["asset"] == "stock":
         return {"symbol": k["symbol"], "asset": "stock", "side": o["side"], "type": o["type"], "quantity": o["qty"],
                 "limit_price": px, "dollar_amount": None, "debit_or_credit": None, "legs": []}
+    effect = "open" if o["side"] == "buy" else "close"
+    if k.get("spread"):
+        other = "sell" if o["side"] == "buy" else "buy"
+        legs = [{"option_type": k["option_type"], "strike": k["long_strike"], "expiration": k["expiration"],
+                 "side": o["side"], "position_effect": effect, "ratio": 1},
+                {"option_type": k["option_type"], "strike": k["short_strike"], "expiration": k["expiration"],
+                 "side": other, "position_effect": effect, "ratio": 1}]
+        return {"symbol": k["symbol"], "asset": "option", "side": o["side"], "type": o["type"], "quantity": o["qty"],
+                "limit_price": px, "dollar_amount": None,
+                "debit_or_credit": "debit" if o["side"] == "buy" else "credit", "legs": legs}
     leg = {"option_type": k["option_type"], "strike": k["strike"], "expiration": k["expiration"], "side": o["side"],
-           "position_effect": "open" if o["side"] == "buy" else "close", "ratio": 1}
+           "position_effect": effect, "ratio": 1}
     return {"symbol": k["symbol"], "asset": "option", "side": o["side"], "type": o["type"], "quantity": o["qty"],
             "limit_price": px, "dollar_amount": None, "debit_or_credit": "debit" if o["side"] == "buy" else "credit",
             "legs": [leg]}
@@ -249,7 +287,7 @@ def order(key: str, side: str, qty: float, typ: str, limit: float | None = None,
         if qty > free:
             raise ValueError(f"only {free:g} of {k['key']} free to sell ({held:g} held, the rest reserved by an "
                              "open sell order: cancel it first)")
-    quotes = quotes or {}
+    quotes = with_spreads(quotes or {}, _keys(state) | {k["key"]})
     o = {"id": state["next_id"], "key": k["key"], "side": side, "qty": qty, "type": typ, "limit": limit, "stop": stop,
          "placed": now, "state": "open"}
     norm = _normalized(o)
@@ -311,6 +349,7 @@ def check(quotes: dict, path: Path | None = None, lows=None, highs=None, now: st
     check: lows for sell stops, highs for buy stops)."""
     path = path or PAPER
     state, now = load(path), now or _now()
+    quotes = with_spreads(quotes, _keys(state))
     since = state.get("checked") or state["started"]
     fills, stuck, entries = [], [], []
     for o in [o for o in state["orders"] if o["state"] == "open"]:
@@ -357,6 +396,7 @@ def status(quotes: dict | None = None, path: Path | None = None, now: str | None
     path = path or PAPER
     state, now = load(path), now or _now()
     if quotes:
+        quotes = with_spreads(quotes, _keys(state))
         _mark(state, quotes)
         _record_value(state, now)
         save(state, path)

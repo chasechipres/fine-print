@@ -3,7 +3,8 @@
 A Claude Code session that trades a small Robinhood **agentic** account (or a paper account first) on
 **stocks in play**: the handful of stocks gapping each morning on news. Claude reads the news and SEC filings
 behind each one and fills a fixed form; code decides whether it's a trade; a mechanical opening-range breakout
-enters it; the exit engine gets it out the same day. A hook enforces hard limits on every order.
+times it, and it's traded with options only (a call or a call debit spread, when one clears its costs); the
+exit engine gets it out the same day. A hook enforces hard limits on every order.
 
 The repo is shared; your account isn't. Your limits, reads, journal and exit plans live in `private/`, your own
 private git repo inside this folder.
@@ -33,7 +34,7 @@ flowchart LR
     N["fp news<br/>EDGAR + Alpaca"] --> R
     R -->|"fp read add<br/>(a fixed form)"| F[("private/reads/")]
     F --> G["fp gate<br/>entry rules in code"]
-    G -->|passes| O["fp orb<br/>breakout order + size"]
+    G -->|passes| O["fp orb + fp opt<br/>breakout levels, the option, size"]
     O -->|order tool call| H["Guardrail hook<br/>fineprint hook pre"]
     H -->|allow| RH["Robinhood MCP<br/>or fp paper"]
     H -.->|deny + reason| R
