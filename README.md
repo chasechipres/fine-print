@@ -1,18 +1,202 @@
 # fine-print
 
-A Claude Code session that trades a small Robinhood **agentic** account (or a paper account first) on
-**stocks in play**: the handful of stocks gapping each morning on news. Claude reads the news and SEC filings
-behind each one and fills a fixed form; code decides whether it's a trade; a mechanical opening-range breakout
-times it, and it's traded with options only (a call or a call debit spread, when one clears its costs); the
-exit engine gets it out the same day. A hook enforces hard limits on every order.
+[![tests](https://github.com/chasechipres/fine-print/actions/workflows/tests.yml/badge.svg)](https://github.com/chasechipres/fine-print/actions/workflows/tests.yml)
+![Python 3.12](https://img.shields.io/badge/python-3.12-blue)
+![uv](https://img.shields.io/badge/packaged%20with-uv-6340ac)
+![Claude Code](https://img.shields.io/badge/runs%20on-Claude%20Code-d97757)
 
-The repo is shared; your account isn't. Your limits, reads, journal and exit plans live in `private/`, your own
-private git repo inside this folder.
+**fine-print is an autonomous trading agent: a Claude Code session reads the news and SEC filings behind each
+stock gapping at the open, and tested Python code decides whether, when and how much to trade.**
 
-> **Experimental software that trades real money.** Start on paper, and fund the agentic account only with money
+Every morning a few stocks gap on real news: earnings, a guidance raise, a contract, an FDA approval. On a
+scanner they all look the same; the difference is in the fine print. fine-print has Claude read the primary
+documents behind each one and fill a fixed, quoted form (a **read**). Code then gates the read, times the entry
+with a mechanical opening-range breakout, picks an option (a call, a call debit spread, or nothing), sizes it and
+gets out the same day. Every order goes through a guardrail hook that fails closed.
+
+It runs unattended on a schedule, on a free cloud server, and right now it trades **options only, on a paper
+account** that fills against live Robinhood quotes.
+
+> **Experimental software that can trade real money.** Start on paper, and fund a live account only with money
 > you can lose. That balance is the real upper bound on what can go wrong.
 
-## Quick start
+[Architecture](#architecture) · [A trading day](#a-trading-day) · [From read to options trade](#from-read-to-options-trade)
+· [Design decisions](#design-decisions) · [Tech stack](#tech-stack) · [Project layout](#project-layout)
+· [Run it](#run-it) · [Tests](#tests) · [Docs](#docs)
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph IN [Inputs]
+        SC["Robinhood scanner<br/>gappers, every page"]
+        NW["SEC EDGAR + Alpaca news<br/>fp news"]
+    end
+    subgraph CL [Claude Code session · judgment]
+        RD{{"Read the documents<br/>fill the fixed form"}}
+        CH{{"Challenge pass<br/>can only lower it"}}
+    end
+    subgraph CODE [fineprint package · decisions]
+        GT["Gate<br/>fp gate"]
+        ORB["Opening range<br/>fp orb"]
+        OPT["Option pick + size<br/>fp opt"]
+        PF["Preflight + exit plan<br/>fp preflight · fp plan"]
+    end
+    subgraph EX [Execution]
+        HK["Guardrail hook<br/>every order, fails closed"]
+        PP["Paper account<br/>fp paper"]
+        RH["Robinhood MCP<br/>live mode"]
+    end
+    subgraph PRIV [private/ · a separate private repo]
+        RS[("reads")]
+        JN[("journal + ledger")]
+        PL[("exit plans")]
+    end
+    SC --> RD
+    NW --> RD
+    RD --> CH --> RS
+    RS --> GT -->|passes| ORB --> OPT --> PF --> HK
+    GT -->|fails: skip| JN
+    PF --> PL
+    HK -->|paper| PP
+    HK -->|live| RH
+    HK -.->|deny + reason| RD
+    PP --> JN
+    PL --> MON["Watcher + exit check<br/>fp monitor · fp exits"]
+    MON -->|stop, target or 15:50 ET| HK
+```
+
+Three layers, each with one job:
+
+- **Claude reports.** It reads 8-Ks, press releases and headlines and fills a fixed form: the catalyst type,
+  whether it's new, materiality on a written 1-5 rubric, whether the gap understates or overstates the news, red
+  flags, and the exact quote behind every field. A fact the sources don't state is `null`, never a guess. A
+  second pass argues the other side and can only lower the score.
+- **Code decides.** The entry rules, the entry level, the option, the size and the exits are plain Python in
+  `fineprint/`, covered by unit tests, so they can be measured and changed on purpose instead of drifting with a
+  prompt.
+- **The hook enforces.** A Claude Code `PreToolUse` hook sees every Robinhood tool call. Orders are normalized and
+  checked against hard limits (blocked symbols, the trading window, order size, the daily count, a daily loss
+  stop, a drawdown pause, an exit plan on file); anything it can't parse or verify is refused. In paper mode it
+  refuses every real order, and the same checks run in `fp paper order`.
+
+## A trading day
+
+The session schedules one-shot jobs for each cycle, and [CLAUDE.md](CLAUDE.md) is the playbook it follows in
+each one.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant S as Schedule
+    participant C as Claude
+    participant F as fineprint
+    participant H as Hook
+    participant A as Paper account
+    S->>C: 9:00 ET pre-market cycle
+    C->>F: exit check, session lock
+    C->>F: merge every scan page, rank by this morning's volume
+    loop up to 15 gappers + 5 large caps
+        C->>F: fp news, fp overnight
+        C->>F: fp read add (the form)
+        C->>F: fp gate
+    end
+    C->>F: shortlist at most 3, journal the skips, log a win chance
+    S->>C: 9:36 ET open cycle
+    C->>F: fp orb (levels), fp preflight, fp plan add
+    F-->>C: the watcher sees the stock cross its trigger
+    C->>F: fp opt pick (call, debit spread or none)
+    C->>H: buy at the limit
+    H->>A: allowed, filled against live quotes
+    loop exit loop, all day
+        F-->>C: STOP_HIT, TARGET_HIT or AT_1R
+        C->>H: sell or raise the stop
+    end
+    Note over C,A: anything still open is sold by 15:50 ET
+    S->>C: 16:10 ET after the close
+    C->>F: fp record, fp calibrate, fp fades, fp vwap, fp ah
+    S->>C: 16:20 ET evening cycle, paper test
+    C->>F: read after-close news, simulate an after-hours entry
+```
+
+| Cycle | When (ET) | What happens |
+|---|---|---|
+| **Pre-market** | 9:00 | page through every scan match, rank by this morning's volume, read up to 15 gappers plus 5 large caps, gate each read, shortlist at most 3 |
+| **Open** | 9:36 | the first 5 minutes' range sets the trigger, stop and 2R target on the stock; the entry happens when the stock breaks out, or not at all after 10:30 |
+| **Exit loop** | all day | a model-free watcher polls quotes and wakes Claude only when a level is crossed; everything is sold by 15:50 |
+| **After the close** | 16:10 | journal, track record, calibration, and the measurement-only tests below |
+| **Evening** | 16:20 | paper only: reads after-close news and simulates an after-hours entry beside the 9:30 one |
+| **Weekly review** | Fridays | a written review of calibration, fades, entries and options; rule changes are proposed, never made by Claude alone |
+
+## From read to options trade
+
+1. **Gate** (`fp gate`): a real catalyst type, new, materiality at least 4 after the challenge (3 on the
+   earnings path), a gap of 4% or more (2% for a company worth $10B or more), a gap that doesn't already price
+   the news in, no red flags, enough confidence. Any fail is a skip, journaled against the read.
+2. **Shortlist:** at most 3 a day, ranked by materiality, then by how much the gap understates the news.
+3. **Opening range** (`fp orb`): the first 5 minutes' high and low become a breakout trigger, a stop at the
+   range's low and a target at 2R, all on the stock.
+4. **Preflight and plan** (`fp preflight`, `fp plan add`): account-level rules (reward:risk, earnings, sector
+   and open-risk caps, no revenge trades) and an exit plan on file before any order, or the hook refuses it.
+5. **The option** (`fp opt pick`): the read's expected move is set against the move the option price implies.
+   If the read expects more and a call's expected gain beats its spread and a day of decay, it buys the call;
+   otherwise a call debit spread if that clears both legs' costs; otherwise nothing. The expiry is the nearest
+   at least 3 days out (never 0DTE). Size: a stop-out costs about 5% of the account, and never more debit than
+   the hook's option limit.
+6. **Place it:** a limit order through the hook into the paper account (or Robinhood, live), journaled with the
+   read it came from.
+7. **Exits:** the stop is watched on the stock (options have no resting stop), moves to breakeven at 1R, the 2R
+   target sells it all, and every position is flat by 15:50 ET. The worst case on any position is its debit.
+
+Whether the reads add an edge is **measured, not assumed**. `fp calibrate` checks whether high scores beat low
+ones, `fp winprob` scores Claude's pre-trade win chances with a Brier score, and three shadow strategies log
+simulated trades without placing orders: fading gaps that overstate their news (`fp fades`), a second entry back
+above VWAP (`fp vwap`) and an after-hours entry (`fp ah`). The details are in [Strategy](docs/strategy.md).
+
+## Design decisions
+
+- **The model fills a form; it doesn't trade.** A free-form "should I buy this?" can't be tested or calibrated.
+  A fixed form with a quote behind every field can be gated in code and scored against outcomes.
+- **Fail closed at one choke point.** Every order, from any prompt, passes the same hook. It denies what it can't
+  verify, and exits pass every limit so a limit can never trap a position.
+- **Options only, debit only.** A long call or a call debit spread can lose at most what it cost, so the worst
+  case on a position is a known number even if the session dies mid-trade.
+- **Public code, private state.** The strategy, playbook and tests are public. Limits, reads, the journal, exit
+  plans and the paper account live in `private/`, a separate private git repo cloned inside this one and ignored
+  by it, synced between machines with `fp sync`. A session lock keeps two machines from trading at once.
+- **Docs are tested.** `tests/test_readme.py` checks the numbers and commands in the docs against the code, so a
+  change that leaves the docs stale fails the commit.
+- **Measure before changing a rule.** New ideas run as logging-only shadow tests first, and rule changes wait for
+  enough samples and a weekly review.
+
+## Tech stack
+
+| Area | What |
+|---|---|
+| Agent | [Claude Code](https://claude.com/claude-code): the playbook in `CLAUDE.md`, `PreToolUse` and `PostToolUse` hooks, the `/setup` and `/trading-day` skills, scheduled one-shot jobs |
+| Brokerage | Robinhood's MCP server (`robinhood-trading`) for scans, quotes, option chains and orders; a built-in paper account for simulated fills |
+| Code | Python 3.12, the standard library plus `yfinance`; managed with [uv](https://docs.astral.sh/uv/) |
+| Data | SEC EDGAR (filings), Alpaca's news and historical-bars APIs, Yahoo Finance |
+| Testing and CI | `unittest` (pytest also runs it), GitHub Actions on Linux, Windows and macOS, a pre-commit hook that scans for secrets (gitleaks) and runs the tests |
+| Hosting | an always-free Oracle Cloud VM with `tmux`, optionally Tailscale ([guide](docs/cloud.md)) |
+
+## Project layout
+
+```
+fine-print/
+├── CLAUDE.md           the playbook the session follows each cycle
+├── .claude/            hook wiring, permission lists, the /setup and /trading-day skills
+├── fineprint/          the `fp` command line: reads, gate, sizing, options, exits, hook, paper account
+├── tests/              unit tests, plus doc facts checked against the code
+├── docs/               strategy, setup, running it, guardrails and exits, the cloud server
+├── templates/private/  what `fp init` copies into a new private/ folder
+├── .githooks/          secret scan and tests before a commit; no-attribution check on messages
+└── private/            your own private repo (limits, reads, journal, plans), ignored here
+```
+
+Every module is listed with a one-line description in [CONTRIBUTING.md](CONTRIBUTING.md#repo-layout).
+
+## Run it
 
 **You need:** a Robinhood **agentic** sub-account (paper trading still reads its quotes),
 [Claude Code](https://claude.com/claude-code) on a Pro or Max plan, a GitHub account, and a free
@@ -24,38 +208,21 @@ private git repo inside this folder.
    included.
 3. **Do what only you can** (`/setup` ends with this checklist): `/mcp` → `robinhood-trading` → Authenticate,
    and your news keys in a `.env` file.
-4. **Trade:** type `/trading-day` before 9:00am ET. It runs the rest of the day on its own.
+4. **Trade:** type `/trading-day` before 9:00am ET. It runs the rest of the day on its own. To keep it running
+   without leaving your own computer on, see [Run it 24/7 on a free cloud server](docs/cloud.md).
 
-## How it works
+The repo is shared; your account isn't. Your limits, reads, journal and exit plans stay in `private/`.
 
-```mermaid
-flowchart LR
-    S["Robinhood scan<br/>gappers at 9:00 ET"] --> R{{"Claude reads<br/>news + filings"}}
-    N["fp news<br/>EDGAR + Alpaca"] --> R
-    R -->|"fp read add<br/>(a fixed form)"| F[("private/reads/")]
-    F --> G["fp gate<br/>entry rules in code"]
-    G -->|passes| O["fp orb + fp opt<br/>breakout levels, the option, size"]
-    O -->|order tool call| H["Guardrail hook<br/>fineprint hook pre"]
-    H -->|allow| RH["Robinhood MCP<br/>or fp paper"]
-    H -.->|deny + reason| R
-    RH --> X["exit check + watcher<br/>flat by 15:50 ET"]
+## Tests
+
+```sh
+uv sync
+uv run python -m unittest discover -s tests -t .     # or: uv run pytest
 ```
 
-**Claude reports; code decides.** Claude's job is to read well: what happened, whether it's new, how material it
-is, whether the gap already prices it in, with the exact quote behind each answer, then argue the other side. The
-entry rules, the order, the size and the exits are code, so they can be tested and measured. Every Robinhood call
-still passes through the hook, and anything it can't verify is refused.
-
-| Step | When | What |
-|---|---|---|
-| **Pre-market** | 9:00 ET | scan the gappers (every page of them), read up to 15 plus 5 large caps, gate each read, shortlist at most 3 |
-| **Open** | 9:36 ET | the first 5 minutes' range; a buy stop-limit just above its high, stop at its low, target at 2R |
-| **Exit loop** | all day | the watcher wakes Claude on a level; unfilled entries are cancelled at 10:30; everything is sold by 15:50 |
-| **After the close** | 16:10 ET | journal, track record, calibration; a weekly review on Fridays |
-
-Every trade risks **5% of the account** by default, and the open is the only entry window. Whether the reads add
-an edge is measured, not assumed: `fp calibrate` checks whether high scores beat low ones ([how](docs/strategy.md)).
-The full rules are in [CLAUDE.md](CLAUDE.md).
+The tests need no brokerage account or API keys. They cover the guardrails and the hook, the gate, sizing,
+option picks, exits, the paper account and the measurement tools, and they check the docs against the code. CI
+runs them on Linux, Windows and macOS for every pull request.
 
 ## Docs
 
@@ -67,6 +234,7 @@ The full rules are in [CLAUDE.md](CLAUDE.md).
 | [Guardrails, exits and taxes](docs/safety.md) | what the hook blocks, how positions get out, wash sales |
 | [Run it 24/7 on a free cloud server](docs/cloud.md) | you don't want to leave your own computer on |
 | [Contributing](CONTRIBUTING.md) | changing the shared code or rules, and the repo layout |
+| [CLAUDE.md](CLAUDE.md) | the full playbook, step by step |
 
 ## Updating
 
@@ -85,5 +253,5 @@ pull changes `CLAUDE.md` or `.claude/`, Claude finishes the exit check, skips ne
 This project was rh-gex-trader, which traded on a paid X account's gamma posts. Its history is still in git.
 **Moving a machine from rh-gex-trader:** pull, `uv sync`, then run `uv run fp init --fresh` once, before any
 session starts there. It removes the old strategy's files and track record from `private/` (git history keeps
-them; the wash-sale log stays) and starts the fine-print paper account. Add `--cash 1500` on the first machine
-only; the others pick the account up from the private repo.
+them; the wash-sale log stays) and starts the fine-print paper account. Add `--cash` with your starting paper cash
+on the first machine only; the others pick the account up from the private repo.
