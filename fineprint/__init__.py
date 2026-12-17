@@ -11,6 +11,7 @@ Claude reads the news and filings behind each stock in play and fills a fixed fo
   fades     do gaps bigger than their news fade? a simulated same-day short per read (no orders)
   ah        the after-hours entry test (paper only, no orders): log an evening candidate, simulate, compare
   vwap      a second entry for passing reads with no 9:30 breakout: back above VWAP, simulated (no orders)
+  rank      rank the pre-market gappers by this morning's volume against a normal day (the 15 to read)
   opt       the option for a pick (options only): implied vs expected move, a call, a debit spread or none
   winprob   the win-chance log (paper only): a forecast per shortlisted pick, scored by Brier once it closes
   research  technicals + fundamentals for one or more tickers (Yahoo)
@@ -215,6 +216,18 @@ def cmd_vwap(args) -> None:
         return
     today = date.today().isoformat()
     out(vwapentry.run(args.date or args.since or today, args.date or today))
+
+
+def cmd_rank(args) -> None:
+    from . import scanrank
+
+    try:
+        text = Path(args.file).read_text(encoding="utf-8") if args.file else sys.stdin.read()
+        rows = scanrank.rows_from(json.loads(text))
+        day = date.fromisoformat(args.date) if args.date else date.today()
+    except (ValueError, OSError) as e:
+        sys.exit(f"refused: {e}")
+    out(scanrank.rank(rows, day, args.top))
 
 
 def cmd_opt(args) -> None:
@@ -576,6 +589,12 @@ def main() -> None:
     when.add_argument("--since", help="every read from YYYY-MM-DD through today")
     vw.add_argument("--summary", action="store_true", help="the running count and R from private/logs/vwap.jsonl")
 
+    rk = sub.add_parser("rank", help="rank the pre-market gappers by this morning's volume against a normal day")
+    rk.add_argument("--file", help="JSON rows {symbol, gap_pct, volume, market_date, average_volume_30_days, "
+                                   "average_volume}, or a raw get_equity_fundamentals answer (default: stdin)")
+    rk.add_argument("--top", type=int, default=15, help="how many to read (default 15)")
+    rk.add_argument("--date", help="the scan's day, YYYY-MM-DD (default: today)")
+
     op = sub.add_parser("opt", help="the option for a pick that passed the gate (options only): call, debit spread "
                                     "or none, from the read's expected move vs the move the option price implies")
     op.add_argument("action", choices=["pick", "summary"])
@@ -754,7 +773,7 @@ def main() -> None:
         p.error("wash add needs a symbol and --loss")
     {"research": cmd_research, "news": cmd_news, "read": cmd_read, "gate": cmd_gate, "orb": cmd_orb,
      "calibrate": cmd_calibrate, "overnight": cmd_overnight, "fades": cmd_fades, "vwap": cmd_vwap, "ah": cmd_ah,
-     "winprob": cmd_winprob, "opt": cmd_opt, "check": cmd_check, "blocks": cmd_blocks, "plan": cmd_plan, "exits": cmd_exits, "wash": cmd_wash,
+     "winprob": cmd_winprob, "opt": cmd_opt, "rank": cmd_rank, "check": cmd_check, "blocks": cmd_blocks, "plan": cmd_plan, "exits": cmd_exits, "wash": cmd_wash,
      "journal": cmd_journal, "monitor": cmd_monitor, "record": cmd_record,
      "size": cmd_size, "lock": cmd_lock, "peak": cmd_peak, "preflight": cmd_preflight, "init": cmd_init,
      "sync": cmd_sync, "paper": cmd_paper}[args.cmd](args)
