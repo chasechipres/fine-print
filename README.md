@@ -245,6 +245,10 @@ git pull && uv sync                       # new code, rules and dependencies
 uv run fp init                            # adds new template files; never overwrites yours
 ```
 
+The repo's git hooks are versioned in `.githooks/` (`/setup` turns them on). On a clone that skipped `/setup`, run
+`git config core.hooksPath .githooks` once: the pre-commit hook scans for secrets and runs the tests, and the
+commit-msg hook refuses Claude or AI attribution lines.
+
 Cycles also pull and `uv sync` on their own, but a running session keeps the `CLAUDE.md` it started with: when a
 pull changes `CLAUDE.md` or `.claude/`, Claude finishes the exit check, skips new entries and asks you to restart.
 `init` lists `new_limits_to_add`, settings your `guardrails.toml` doesn't have yet; copy them from

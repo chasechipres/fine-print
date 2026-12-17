@@ -1,8 +1,14 @@
 #!/bin/sh
-# Refuse Claude attribution in a commit message or PR text (CONTRIBUTING.md: no Co-Authored-By or other
-# Claude attribution lines). Usage: no-attribution FILE. Used by commit-msg and the pr-text workflow.
-pattern='co-authored-by:.*(claude|anthropic)|noreply@anthropic\.com|claude-session:|claude\.ai/code/session|generated with \[?claude code'
-if grep -v '^#' "$1" | grep -Ein "$pattern"; then
-  echo "Claude attribution found (lines above); remove it. CONTRIBUTING.md: no Co-Authored-By or session links."
+# Refuse Claude or other AI attribution in a commit message, a PR's title and description, or a PR's commits
+# (CONTRIBUTING.md: no Co-Authored-By or other attribution lines). Usage: no-attribution FILE [--pr].
+# Used by commit-msg (lines starting with # are git's comments and are skipped) and by the pr-text workflow with
+# --pr (every line is checked, since a PR description's headings start with #).
+ai='claude|anthropic|openai|chatgpt|copilot|gemini|codex'
+pattern="co-authored-by:.*($ai|[^a-z]ai([^a-z]|\$))|noreply@anthropic\.com|claude-session:|claude\.ai/code"
+pattern="$pattern|generated (with|by) [^a-z]*($ai|ai([^a-z]|\$))|🤖|^(author|committer): .*(claude|anthropic)"
+if [ "$2" = "--pr" ]; then cat "$1"; else grep -v '^#' "$1"; fi | grep -Ein "$pattern"
+if [ $? -eq 0 ]; then
+  echo "Claude or AI attribution found (lines above); remove it. CONTRIBUTING.md: no Co-Authored-By, session links or footers."
   exit 1
 fi
+exit 0
