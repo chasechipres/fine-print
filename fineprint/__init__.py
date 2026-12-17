@@ -461,7 +461,7 @@ def cmd_paper(args) -> None:
             sys.exit(f"refused: {why}; the paper account is written only by the machine that holds it "
                      "(`fp paper status` without quotes still reads it)")
         if args.action == "start":
-            out(paper.start(args.cash))
+            out(paper.start(args.cash, restart=args.restart))
         elif args.action == "order":
             out(paper.order(args.key, args.side, args.qty, args.type, args.limit, args.stop, quotes))
         elif args.action == "cancel":
@@ -668,6 +668,8 @@ def main() -> None:
     pp.add_argument("action", choices=["start", "order", "cancel", "check", "status"])
     pp.add_argument("key", nargs="?", help="symbol, contract ('NVDA 2026-11-20 200C') or, for cancel, an order id")
     pp.add_argument("--cash", type=float, help="start: the paper account's starting cash")
+    pp.add_argument("--restart", action="store_true",
+                    help="start (owner only): end the current paper run and start again with --cash")
     pp.add_argument("--side", choices=["buy", "sell"])
     pp.add_argument("--qty", type=float)
     pp.add_argument("--type", choices=["market", "limit", "stop_market", "stop_limit"], default="limit")
@@ -687,6 +689,8 @@ def main() -> None:
         return hook.main(args.stage)
     if args.cmd == "paper" and args.action == "start" and args.cash is None:
         p.error("paper start needs --cash")
+    if args.cmd == "paper" and args.restart and args.action != "start":
+        p.error("--restart only works with paper start")
     if args.cmd == "init" and args.fresh and (args.clone or args.github or args.check):
         p.error("init --fresh runs on its own: set up or clone private/ first (fp init --clone), then --fresh")
     if args.cmd == "init" and args.cash is not None and not args.fresh:

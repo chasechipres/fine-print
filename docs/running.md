@@ -74,6 +74,11 @@ syncs through your private repo, so every machine sees the same one: `fp paper` 
 refuses while another machine holds the session lock, so two copies never conflict. Ending paper trading is your call: tell
 Claude, or set `"active": false` in `private/state/paper_account.json` yourself.
 
+To start the paper run over with a different amount, run `fp paper start --cash 10000 --restart` yourself (Claude
+doesn't). It refuses while the account holds a position or an open order. The old run's start, final value and
+number of closed trades stay in the file under `previous`, and the daily loss baseline and the drawdown peak start
+again from the new cash.
+
 ## Using more than one machine
 
 Any mix of Windows, Mac and Linux works. Code and rules come from this repo (`git pull`); your data from your
