@@ -52,6 +52,16 @@ class Pick(unittest.TestCase):
         wide = chain(calls=[dict(c, bid=c["bid"] - 1, ask=c["ask"] + 1) for c in chain()["calls"]])
         self.assertEqual(pick(4.5, ch=wide)["choice"], "none")
 
+    def test_thin_options_are_no_trade(self):
+        calls = chain()["calls"]
+        wide = [dict(c, bid=4.0, ask=5.0) if c["strike"] == 100 else c for c in calls]  # 22% of the mid
+        r = pick(8, ch=chain(calls=wide))
+        self.assertEqual((r["choice"], r["atm_spread_pct"]), ("none", 22.2))
+        self.assertIn("thin options", r["reason"])
+        low_oi = [dict(c, open_interest=40) for c in calls]
+        self.assertIn("open interest is 40", pick(8, ch=chain(calls=low_oi))["reason"])
+        self.assertEqual(pick(8, ch=chain(calls=[dict(c, open_interest=500) for c in calls]))["choice"], "call")
+
     def test_no_expected_move_is_no_trade(self):
         r = options.pick(form(), chain(), 100.2, 97, 10000, 8, 3, today=TODAY)
         self.assertEqual((r["choice"], r["reason"]), ("none", "the read has no expected_move_pct"))

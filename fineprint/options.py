@@ -18,7 +18,9 @@ and prices what each choice costs to get in and out of:
     spread    otherwise a call debit spread: long that call, short the listed strike nearest the stock x (1 +
               expected move), when its expected gain (net delta x stock x expected move, capped at what the spread
               can pay) beats both legs' spreads and its net theta
-    none      neither clears its cost, or the read has no expected move
+    none      neither clears its cost, the read has no expected move, or the options are thin: the at-the-money
+              call's bid/ask spread is over MAX_SPREAD_PCT of its mid, or its open interest (when the chain
+              gives it) is under MIN_OPEN_INTEREST
 
 Size: a loss at the stock's stop costs about net delta x (stock - stop) per share plus the spread to get out,
 never more than the debit; contracts = sizing.OPTION_RISK_PCT of the account over that, and never more debit than
@@ -36,6 +38,8 @@ from . import paths, sizing, winprob
 
 LOG = paths.LOGS / "options.jsonl"
 DAY_FRACTION = 1 / 252  # one trading day of a year's volatility
+MAX_SPREAD_PCT = 10.0   # the at-the-money call's bid/ask spread, % of its mid: wider is too thin to trade
+MIN_OPEN_INTEREST = 100
 
 
 def tick(price: float) -> float:
@@ -96,8 +100,19 @@ def pick(read: dict, chain: dict, spot: float, stop: float, account: float, max_
     move = read.get("expected_move_pct")
     out = {"symbol": sym, "spot": spot, "stop": stop, "expiration": expiration.isoformat(), "atm_strike": atm["strike"],
            "iv": atm["iv"], "implied_move_pct": implied, "straddle_move_pct": straddle, "expected_move_pct": move}
+    mid = (atm["bid"] + atm["ask"]) / 2
+    spread_pct = round((atm["ask"] - atm["bid"]) / mid * 100, 1) if mid else None
+    out["atm_spread_pct"], out["atm_open_interest"] = spread_pct, atm.get("open_interest")
     if move is None:
         return {**out, "choice": "none", "reason": "the read has no expected_move_pct"}
+    if spread_pct is None or spread_pct > MAX_SPREAD_PCT:
+        return {**out, "choice": "none",
+                "reason": f"thin options: the {atm['strike']:g} call's spread is {spread_pct}% of its mid "
+                          f"(max {MAX_SPREAD_PCT:g}%)"}
+    if atm.get("open_interest") is not None and atm["open_interest"] < MIN_OPEN_INTEREST:
+        return {**out, "choice": "none",
+                "reason": f"thin options: the {atm['strike']:g} call's open interest is {atm['open_interest']} "
+                          f"(min {MIN_OPEN_INTEREST})"}
 
     exp = expiration.isoformat()
     call = _candidate("call", f"{sym} {exp} {atm['strike']:g}C", [atm], atm["delta"], atm["bid"], atm["ask"],

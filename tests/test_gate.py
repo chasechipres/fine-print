@@ -25,6 +25,20 @@ class InplayLong(unittest.TestCase):
         self.assertEqual(failed(form(gap_pct=gate.MIN_GAP_PCT - 0.5)), {"gap_up"})  # up, but not in play
         self.assertEqual(failed(form(gap_pct=gate.MIN_GAP_PCT)), set())
 
+    def test_large_cap_path(self):
+        small = gate.LARGE_CAP_MIN_GAP_PCT
+        big = gate.LARGE_CAP_MIN_USD_B
+        # a $10B+ company is in play from a 2% gap; every other check still applies
+        self.assertEqual(failed(form(gap_pct=small, market_cap_b=big)), set())
+        self.assertEqual(failed(form(gap_pct=small, market_cap_b=250)), set())
+        self.assertEqual(failed(form(gap_pct=small - 0.1, market_cap_b=250)), {"gap_up"})
+        self.assertEqual(failed(form(gap_pct=small, market_cap_b=250, materiality=3)), {"materiality"})
+        # under $10B, or with no cap in the read, the 4% floor stands
+        self.assertEqual(failed(form(gap_pct=3.0, market_cap_b=big - 0.5)), {"gap_up"})
+        self.assertEqual(failed(form(gap_pct=3.0)), {"gap_up"})
+        detail = {c["check"]: c["detail"] for c in gate.evaluate(form(gap_pct=2.5, market_cap_b=40))}["gap_up"]
+        self.assertIn("large cap ($40B)", detail)
+
     def test_challenge_only_lowers(self):
         weakened = {"verdict": "weakened", "notes": "the contract is a renewal"}
         self.assertEqual(failed(form(challenge=weakened)), {"materiality"})  # 4 - 1

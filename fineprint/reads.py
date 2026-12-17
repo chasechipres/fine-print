@@ -27,7 +27,8 @@ Optional: gap_pct (the pre-market gap, %; the inplay-long gate fails a read with
 overnight (where the gap formed and the overnight volume: the object `fp overnight` prints; see overnight.py),
 expected_move_pct (how far, in %, the news justifies the stock moving from the 9:30 open by the 15:50 exit, after
 the challenge pass, which can only lower it; `fp opt` compares it with the move the option price implies and
-trades no option without it).
+trades no option without it), market_cap_b (the company's market value in $ billions, from the scan or
+get_equity_fundamentals; the gate's large-cap path reads it).
 """
 
 import json
@@ -104,6 +105,9 @@ def validate(form: dict) -> list[str]:
     em = form.get("expected_move_pct")
     if em is not None and (isinstance(em, bool) or not isinstance(em, (int, float)) or em < 0):
         bad("expected_move_pct", "a number 0 or more, or null")
+    mc = form.get("market_cap_b")
+    if mc is not None and (isinstance(mc, bool) or not isinstance(mc, (int, float)) or mc <= 0):
+        bad("market_cap_b", "a positive number ($ billions) or null")
     if form.get("overnight") is not None:
         errs += overnight.validate(form["overnight"])
     return errs

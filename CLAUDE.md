@@ -93,7 +93,7 @@ One read per candidate per day, saved with `fp read add` before any decision. Fi
  "red_flags": [], "quotes": ["Raises FY revenue guidance to $1.2B from $1.1B"],
  "sources": ["https://www.sec.gov/Archives/edgar/data/.../ex99-1.htm"], "confidence": 0.7,
  "challenge": {"verdict": "holds", "notes": "the strongest case against, in a sentence or two"},
- "gap_pct": 6.5, "expected_move_pct": 5.0, "summary": "one line",
+ "gap_pct": 6.5, "expected_move_pct": 5.0, "market_cap_b": 42.0, "summary": "one line",
  "overnight": {"gap_at_4am_pct": 4.1, "overnight_share": 0.631, "gap_formed": "overnight", "overnight_volume": 182000,
                "premarket_volume_avg": 95000, "overnight_volume_rel": 1.92, "source": "alpaca"}}
 ```
@@ -118,13 +118,15 @@ One read per candidate per day, saved with `fp read add` before any decision. Fi
 6. **`gap_pct`** is the pre-market gap from the scan, in %, from the official 4 PM close. The form allows leaving
    it out, but the `inplay-long` gate fails a read without it. In the evening cycle it's the after-hours price
    against that day's official close, at the time of the read.
-7. **`expected_move_pct`:** how far, in %, the news justifies the stock moving from the 9:30 open by the 15:50
+7. **`market_cap_b`:** the company's market value in $ billions, from the scan or `get_equity_fundamentals`
+   (`null` if neither gives it). The gate lets a $10B+ company in from a 2% gap.
+8. **`expected_move_pct`:** how far, in %, the news justifies the stock moving from the 9:30 open by the 15:50
    exit: your estimate, written after the challenge pass (which can only lower it), never to fit an option price
    (fill it before you look at the chain). Anchor it on the catalyst's size against the company, the gap that's
    already happened (a gap that `fits` the news leaves less), and base rates: most gappers fade, so a typical day
    after a 4-8% gap is a couple of percent either way. `null` when you can't say; `fp opt` then trades nothing.
    For a `none_found` read leave it `null`.
-8. **`overnight`:** `fp overnight SYMBOL --price <scan price> --gap-pct <gap_pct>` prints where the gap formed (the
+9. **`overnight`:** `fp overnight SYMBOL --price <scan price> --gap-pct <gap_pct>` prints where the gap formed (the
    price at 4:00 ET vs the scan, as a share of the gap) and the overnight volume (21:00-04:00 ET) against a normal
    pre-market. Put its `overnight` object in the read as printed. Measurement only: the gate doesn't use it. Null
    fields mean the data source had no bars for them (no overnight data); save the read anyway.
@@ -221,6 +223,11 @@ one line and stop (after steps 5 and 6, if they apply).
      Write the rows (each with the scan's `gap_pct` added, or the raw answers) to a file and run
      `fp rank --file <it>`: it ranks by this morning's volume against a normal day. Read its `read` list (the top
      15). Say in the cycle summary when its `no_volume_today` isn't 0 (those names had no volume dated today).
+   - **Large caps:** a second `preview_scan`, the same but with the gap above `0.02` and average volume above
+     `1000000`. Keep the names worth $10B or more (the market-cap check above) that the first scan didn't return,
+     after the same stale-gap check, and rank them the same way with `fp rank --top 5`: up to 5 more reads. Big
+     companies move less on the same news and have the liquid options; the gate's large-cap path lets them in
+     from a 2% gap.
 4. **Read each candidate** (The read, above): `fp news SYMBOL`, then the primary documents with
    `fp news --text URL`, and `fp overnight SYMBOL --price PX --gap-pct G` with the scan's price and gap. Save each with `fp read add`. A candidate with no catalyst still gets a short read
    (`none_found`), so calibration sees what was passed over.
@@ -263,8 +270,8 @@ For each shortlisted ticker, in rank order:
 7. **The option:** `get_option_instruments` for that expiry's calls from the strike just below the stock to one
    past the stock x (1 + the read's `expected_move_pct`), `get_option_quotes` for them and for the put at the
    strike nearest the stock. Write them to a file as `{"expiration": ..., "calls": [{"strike", "bid", "ask", "iv",
-   "delta", "theta"}, ...], "put": {"strike", "bid", "ask"}}` (the quotes' `implied_volatility`, `delta`, `theta`
-   as given) and run `fp opt pick SYMBOL --chain <file> --spot <stock ask> --stop <stop> --account <value>`. It
+   "delta", "theta", "open_interest"}, ...], "put": {"strike", "bid", "ask"}}` (the quotes' `implied_volatility`,
+   `delta`, `theta`, `open_interest` as given) and run `fp opt pick SYMBOL --chain <file> --spot <stock ask> --stop <stop> --account <value>`. It
    logs the implied and expected moves and picks a `call`, a `spread` (a call debit spread, keyed "SYM EXP
    LONG/SHORTC") or `none`. `none` is a `skip` with its reason, and `plan close`.
 8. **Place it:** `journal SYMBOL trade --type <call|spread> --source read:<today>/SYMBOL --confidence <read's

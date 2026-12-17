@@ -39,6 +39,12 @@ class Validate(unittest.TestCase):
         for bad in (-1, "5%", True):
             self.assertEqual(reads.validate(form(expected_move_pct=bad))[0].split(":")[0], "expected_move_pct", bad)
 
+    def test_market_cap(self):
+        self.assertEqual(reads.validate(form(market_cap_b=42.5)), [])
+        self.assertEqual(reads.validate(form(market_cap_b=None)), [])
+        for bad in (0, -3, "10B"):
+            self.assertEqual(reads.validate(form(market_cap_b=bad))[0].split(":")[0], "market_cap_b", bad)
+
     def test_ticker_characters(self):
         for ok in ("ORCL", "brk.b", "BF-B"):
             self.assertEqual(reads.validate(form(ticker=ok)), [], ok)
