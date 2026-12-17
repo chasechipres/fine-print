@@ -43,6 +43,7 @@ uv run fp read add SYMBOL --file F.json     # save a read (or pipe the JSON on s
 uv run fp read show SYMBOL | read list      # today's read for a ticker | all of today's reads
 uv run fp gate SYMBOL                       # the read vs the strategy's rules: any FAIL means no trade
 uv run fp orb SYMBOL --high PX --low PX --account PX   # the breakout levels: entry trigger and limit, stop, target
+uv run fp rank --file F.json [--top 15]     # the gappers to read: this morning's volume vs a normal day
 uv run fp opt pick SYMBOL --chain F.json --spot PX --stop PX --account PX   # the option: call, debit spread or none
 uv run fp opt summary [--since YYYY-MM-DD]  # picks by choice: implied vs expected move, wins, P/L
 uv run fp preflight SYMBOL --price PX --stop PX --target PX --source read:YYYY-MM-DD/SYMBOL
@@ -207,15 +208,19 @@ one line and stop (after steps 5 and 6, if they apply).
    "% Change"); `price` above `5`; average volume
    `volumeAvg(candleCount=30, candlePeriod="1d", session="regular")` above `500000`; a `fundamental.marketCap`
    column (a column, not a filter: the scanner sometimes leaves the cap blank, and a blank cap fails a filter
-   silently, so the scan comes back short or empty); and a `dayVolume(session="all")` column, sorted high to low,
-   for pre-market activity. Today's reporters that gap already show up here; don't add the ones that don't (the
+   silently, so the scan comes back short or empty). No `dayVolume` column or sort: at 9:00 ET
+   `dayVolume(session="all")` still shows yesterday's volume, so ranking by it put a +19% earnings gapper (JBL,
+   2026-12-16) 17th and unread; the Rank step below uses this morning's volume. Today's reporters that gap already show up here; don't add the ones that don't (the
    gate's 4% floor fails them). Drop anything `fp blocks` blocks.
    - **Market cap:** for every name whose cap is blank, `get_equity_fundamentals` (`bounds: "extended"`) in one
      call; drop anything under $300M. Say in the cycle summary when caps were blank.
    - **Stale gaps:** `get_equity_quotes` for the rest. Keep a gap only when a trade from this morning
      (`venue_last_non_reg_trade_time` after 4:00 ET) shows it and the bid isn't back near the previous close;
      an overnight print can show a gap the live quote doesn't support.
-   - Keep the 15 most active.
+   - **Rank:** `get_equity_fundamentals` (`bounds: "extended"`) for every name still left, 20 symbols a call.
+     Write the rows (each with the scan's `gap_pct` added, or the raw answers) to a file and run
+     `fp rank --file <it>`: it ranks by this morning's volume against a normal day. Read its `read` list (the top
+     15). Say in the cycle summary when its `no_volume_today` isn't 0 (those names had no volume dated today).
 4. **Read each candidate** (The read, above): `fp news SYMBOL`, then the primary documents with
    `fp news --text URL`, and `fp overnight SYMBOL --price PX --gap-pct G` with the scan's price and gap. Save each with `fp read add`. A candidate with no catalyst still gets a short read
    (`none_found`), so calibration sees what was passed over.

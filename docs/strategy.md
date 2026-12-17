@@ -30,7 +30,7 @@ itself waits for the open and is mechanical.
 
 | Source | How | For |
 |---|---|---|
-| The gappers | Robinhood's scanner (`preview_scan`), at 9:00 ET | the candidates: gap ≥ 4%, price ≥ $5, market cap ≥ $300M (checked with `get_equity_fundamentals` when the scanner leaves it blank), liquid, the gap confirmed by a live quote |
+| The gappers | Robinhood's scanner (`preview_scan`), at 9:00 ET | the candidates: gap ≥ 4%, price ≥ $5, market cap ≥ $300M (checked with `get_equity_fundamentals` when the scanner leaves it blank), liquid, the gap confirmed by a live quote; the 15 most active this morning relative to a normal day (`fp rank`) |
 | Today's reporters | Robinhood's earnings calendar | earnings catalysts |
 | Same-day filings | `fp news` → SEC EDGAR (8-K and its press-release exhibit, Form 4, offerings) | the primary document behind the move |
 | Headlines | `fp news` → Alpaca's news API (Benzinga) | moves with no filing: analyst actions, partnerships, sector news |
