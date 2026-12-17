@@ -48,7 +48,7 @@ still passes through the hook, and anything it can't verify is refused.
 
 | Step | When | What |
 |---|---|---|
-| **Pre-market** | 9:00 ET | scan the gappers, read up to 15 of them, gate each read, shortlist at most 3 |
+| **Pre-market** | 9:00 ET | scan the gappers (every page of them), read up to 15 plus 5 large caps, gate each read, shortlist at most 3 |
 | **Open** | 9:36 ET | the first 5 minutes' range; a buy stop-limit just above its high, stop at its low, target at 2R |
 | **Exit loop** | all day | the watcher wakes Claude on a level; unfilled entries are cancelled at 10:30; everything is sold by 15:50 |
 | **After the close** | 16:10 ET | journal, track record, calibration; a weekly review on Fridays |

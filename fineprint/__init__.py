@@ -11,6 +11,7 @@ Claude reads the news and filings behind each stock in play and fills a fixed fo
   fades     do gaps bigger than their news fade? a simulated same-day short per read (no orders)
   ah        the after-hours entry test (paper only, no orders): log an evening candidate, simulate, compare
   vwap      a second entry for passing reads with no 9:30 breakout: back above VWAP, simulated (no orders)
+  scan      merge a scan's pages (200 rows each), say when it's short, and why each dropped name was skipped
   rank      rank the pre-market gappers by this morning's volume against a normal day (the 15 to read)
   opt       the option for a pick (options only): implied vs expected move, a call, a debit spread or none
   winprob   the win-chance log (paper only): a forecast per shortlisted pick, scored by Brier once it closes
@@ -216,6 +217,28 @@ def cmd_vwap(args) -> None:
         return
     today = date.today().isoformat()
     out(vwapentry.run(args.date or args.since or today, args.date or today))
+
+
+def cmd_scan(args) -> None:
+    from . import guardrails, scan, scanrank
+
+    def load(f):
+        data = json.loads(Path(f).read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else [data]
+
+    try:
+        pages = [scan.page(a) for f in args.file for a in load(f)]
+        exclude = {r["symbol"] for f in args.not_in or [] for a in load(f) for r in scan.page(a)["rows"]}
+        caps = {}
+        for f in args.caps or []:
+            caps.update(scan.caps_from(scanrank.rows_from(json.loads(Path(f).read_text(encoding="utf-8")))))
+        active = guardrails.active_blocks(guardrails.load(), date.today())
+    except (ValueError, OSError) as e:
+        sys.exit(f"refused: {e}")
+    syms = [r["symbol"] for p in pages for r in p["rows"]]
+    stale = {s.strip().upper() for s in (args.stale or "").split(",") if s.strip()}
+    out(scan.run(pages, min_cap_b=args.min_cap_b, blocked=scan.blocked_symbols(active, syms), caps=caps,
+                 exclude=exclude, stale=stale))
 
 
 def cmd_rank(args) -> None:
@@ -589,6 +612,18 @@ def main() -> None:
     when.add_argument("--since", help="every read from YYYY-MM-DD through today")
     vw.add_argument("--summary", action="store_true", help="the running count and R from private/logs/vwap.jsonl")
 
+    sc = sub.add_parser("scan", help="merge a scan's pages, say when it's short (200 rows a page) and where the next "
+                                     "page starts, and screen the names: kept, needing a market cap, skipped by reason")
+    sc.add_argument("--file", action="append", required=True,
+                    help="a saved preview_scan answer, one per page, in the order they were run (repeat)")
+    sc.add_argument("--min-cap-b", type=float, default=0.3,
+                    help="market-cap floor in $ billions (default 0.3; 10 for the large-cap scan)")
+    sc.add_argument("--caps", action="append",
+                    help="get_equity_fundamentals answers for the blank caps (repeat): fills them in")
+    sc.add_argument("--not-in", action="append",
+                    help="another scan's saved answers (repeat): its names are skipped as in_first_scan")
+    sc.add_argument("--stale", help="SYM,SYM: gaps the live-quote check didn't confirm (skipped as stale_gap)")
+
     rk = sub.add_parser("rank", help="rank the pre-market gappers by this morning's volume against a normal day")
     rk.add_argument("--file", help="JSON rows {symbol, gap_pct, volume, market_date, average_volume_30_days, "
                                    "average_volume}, or a raw get_equity_fundamentals answer (default: stdin)")
@@ -773,7 +808,7 @@ def main() -> None:
         p.error("wash add needs a symbol and --loss")
     {"research": cmd_research, "news": cmd_news, "read": cmd_read, "gate": cmd_gate, "orb": cmd_orb,
      "calibrate": cmd_calibrate, "overnight": cmd_overnight, "fades": cmd_fades, "vwap": cmd_vwap, "ah": cmd_ah,
-     "winprob": cmd_winprob, "opt": cmd_opt, "rank": cmd_rank, "check": cmd_check, "blocks": cmd_blocks, "plan": cmd_plan, "exits": cmd_exits, "wash": cmd_wash,
+     "winprob": cmd_winprob, "opt": cmd_opt, "rank": cmd_rank, "scan": cmd_scan, "check": cmd_check, "blocks": cmd_blocks, "plan": cmd_plan, "exits": cmd_exits, "wash": cmd_wash,
      "journal": cmd_journal, "monitor": cmd_monitor, "record": cmd_record,
      "size": cmd_size, "lock": cmd_lock, "peak": cmd_peak, "preflight": cmd_preflight, "init": cmd_init,
      "sync": cmd_sync, "paper": cmd_paper}[args.cmd](args)

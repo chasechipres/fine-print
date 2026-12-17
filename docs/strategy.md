@@ -30,7 +30,7 @@ itself waits for the open and is mechanical.
 
 | Source | How | For |
 |---|---|---|
-| The gappers | Robinhood's scanner (`preview_scan`), at 9:00 ET | the candidates: gap ≥ 4%, price ≥ $5, market cap ≥ $300M (checked with `get_equity_fundamentals` when the scanner leaves it blank), liquid, the gap confirmed by a live quote; the 15 most active this morning relative to a normal day (`fp rank`) |
+| The gappers | Robinhood's scanner (`preview_scan`), at 9:00 ET | the candidates: gap ≥ 4%, price ≥ $5, market cap ≥ $300M (checked with `get_equity_fundamentals` when the scanner leaves it blank), liquid, the gap confirmed by a live quote; every match read off the scanner's pages (200 rows each, `fp scan`); the 15 most active this morning relative to a normal day (`fp rank`) |
 | Today's reporters | Robinhood's earnings calendar | earnings catalysts |
 | Same-day filings | `fp news` → SEC EDGAR (8-K and its press-release exhibit, Form 4, offerings) | the primary document behind the move |
 | Headlines | `fp news` → Alpaca's news API (Benzinga) | moves with no filing: analyst actions, partnerships, sector news |
@@ -39,8 +39,11 @@ itself waits for the open and is mechanical.
 | Past 5-minute bars, every session | `fp ah` → Alpaca's consolidated (SIP) bars | the after-hours entry test |
 
 A second scan adds large caps ($10B or more) gapping 2% or more, up to 5 a day, since options-only needs the
-liquid option markets that big companies have. `fp opt` skips any pick whose at-the-money call's spread is over
-10% of its mid or whose open interest is under 100.
+liquid option markets that big companies have. On a broad rally that scan can match hundreds of names (369 on
+2026-12-17), so it's paged by price until every match is in, and the cycle summary counts the names it dropped by
+reason: blocked, already in the first scan, a stale gap, under the cap floor, no market cap, ranked out, or failed
+at the gate. `fp opt` skips any pick whose at-the-money call's spread is over 10% of its mid or whose open
+interest is under 100.
 
 Each candidate gets one **read**, a fixed form saved with `fp read add`: the catalyst type, whether it's new, its
 materiality (1-5, with a written rubric), whether the gap is smaller than, about right for, or bigger than the
