@@ -38,6 +38,10 @@ itself waits for the open and is mechanical.
 | Past 1-minute bars | `fp fades`, `fp vwap` → Alpaca's consolidated (SIP) bars, Yahoo when the keys aren't set | fade tracking, the VWAP second entry |
 | Past 5-minute bars, every session | `fp ah` → Alpaca's consolidated (SIP) bars | the after-hours entry test |
 
+A second scan adds large caps ($10B or more) gapping 2% or more, up to 5 a day, since options-only needs the
+liquid option markets that big companies have. `fp opt` skips any pick whose at-the-money call's spread is over
+10% of its mid or whose open interest is under 100.
+
 Each candidate gets one **read**, a fixed form saved with `fp read add`: the catalyst type, whether it's new, its
 materiality (1-5, with a written rubric), whether the gap is smaller than, about right for, or bigger than the
 news, red flags (dilution, going concern, a pending offering, promotion), the exact quotes behind each field, and
@@ -51,6 +55,9 @@ quote; a fact the sources don't state is `null`, never a guess.
    fits or understates the news; no red flags; confidence at least 0.5. Any FAIL is a skip, journaled with the
    read it cites. **The earnings path:** an earnings read needs only materiality 3 when the gap is 8% or more;
    every other check still applies (an operational or mixed beat, a gap that fits or understates the news).
+   **The large-cap path:** a company worth $10B or more is in play from a gap of 2%: big companies move less on
+   the same news, and theirs are the option markets tight enough to trade. A second scan adds up to 5 of them a
+   day; every other check still applies.
 2. **Shortlist:** at most 3 a day (the hook's daily cap), ranked by materiality, then how much the gap
    understates the news.
 3. **The opening range:** the first 5 minutes' high and low. `fp orb` turns them into levels on the stock: a

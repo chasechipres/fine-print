@@ -8,6 +8,9 @@ Strategies:
     inplay-long   a stock in play gapping up on real, new, material news the gap doesn't already price in.
                   Materiality 4 or more after the challenge, or 3 or more on the earnings path (an earnings
                   read with a gap of EARNINGS_MIN_GAP_PCT or more); every other check is the same on both.
+                  The large-cap path: a stock worth LARGE_CAP_MIN_USD_B ($ billions) or more, by the read's
+                  market_cap_b, is in play from a gap of LARGE_CAP_MIN_GAP_PCT: big companies move less on the
+                  same news, and their options are the liquid ones. Every other check still applies.
 
 `orb()` turns the opening range (the first ORB_MINUTES of the session) into the order: a buy stop-limit just above
 the range's high, a stop at its low and a target at TARGET_R times the risk, sized by sizing.shares.
@@ -30,6 +33,8 @@ LONG_CATALYSTS = ("earnings", "guidance", "contract", "fda", "product")
 # applies, so it also needs gap_fits_news under or fits and an operational or mixed beat.
 EARNINGS_MIN_MATERIALITY = 3
 EARNINGS_MIN_GAP_PCT = 8.0
+LARGE_CAP_MIN_USD_B = 10.0
+LARGE_CAP_MIN_GAP_PCT = 2.0
 
 
 def materiality(read: dict) -> int:
@@ -42,6 +47,15 @@ def earnings_path(read: dict) -> bool:
     """An earnings read whose gap is big enough for the lower materiality floor."""
     gap = read.get("gap_pct")
     return read["catalyst_type"] == "earnings" and gap is not None and gap >= EARNINGS_MIN_GAP_PCT
+
+
+def large_cap(read: dict) -> bool:
+    cap = read.get("market_cap_b")
+    return cap is not None and cap >= LARGE_CAP_MIN_USD_B
+
+
+def min_gap(read: dict) -> float:
+    return LARGE_CAP_MIN_GAP_PCT if large_cap(read) else MIN_GAP_PCT
 
 
 def min_materiality(read: dict) -> int:
@@ -69,9 +83,11 @@ def inplay_long(read: dict) -> list[tuple[str, bool, str]]:
     if cat == "earnings":
         checks.append(("beat_quality", read["quality"] in ("operational", "mixed"), str(read["quality"])))
     gap = read.get("gap_pct")
-    checks.append(("gap_up", gap is not None and gap >= MIN_GAP_PCT,
-                   f"{gap:+.1f}% (an in-play long needs a gap up of {MIN_GAP_PCT:g}% or more)" if gap is not None
-                   else "gap_pct missing from the read"))
+    floor = min_gap(read)
+    why = (f"a large cap (${read['market_cap_b']:g}B) needs a gap up of {floor:g}% or more" if large_cap(read)
+           else f"an in-play long needs a gap up of {floor:g}% or more")
+    checks.append(("gap_up", gap is not None and gap >= floor,
+                   f"{gap:+.1f}% ({why})" if gap is not None else "gap_pct missing from the read"))
     return checks
 
 
