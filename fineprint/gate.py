@@ -13,7 +13,9 @@ Strategies:
                   same news, and their options are the liquid ones. Every other check still applies.
 
 `orb()` turns the opening range (the first ORB_MINUTES of the session) into the order: a buy stop-limit just above
-the range's high, a stop at its low and a target at TARGET_R times the risk, sized by sizing.shares.
+the range's high, a stop at its low and a target at TARGET_R times the risk, sized by sizing.shares. The strategy now
+trades options only, so the cycle uses these levels on the stock and ignores the share size: an option can't rest a
+stop order on the stock, so the entry happens when the stock trades through the trigger, and options.py sizes it.
 """
 
 import math
@@ -50,19 +52,23 @@ def earnings_path(read: dict) -> bool:
 
 
 def large_cap(read: dict) -> bool:
+    """Whether the read's market cap puts it on the large-cap path."""
     cap = read.get("market_cap_b")
     return cap is not None and cap >= LARGE_CAP_MIN_USD_B
 
 
 def min_gap(read: dict) -> float:
+    """The gap floor that applies to this read: lower for a large cap."""
     return LARGE_CAP_MIN_GAP_PCT if large_cap(read) else MIN_GAP_PCT
 
 
 def min_materiality(read: dict) -> int:
+    """The materiality floor that applies to this read: lower on the earnings path."""
     return EARNINGS_MIN_MATERIALITY if earnings_path(read) else MIN_MATERIALITY
 
 
 def inplay_long(read: dict) -> list[tuple[str, bool, str]]:
+    """The inplay-long rules for one read, as (check, passed, detail) rows; any failure means no trade."""
     cat = read["catalyst_type"]
     floor = min_materiality(read)
     path = f"; earnings path: gap {EARNINGS_MIN_GAP_PCT:g}% or more" if earnings_path(read) else ""
@@ -95,12 +101,14 @@ STRATEGIES = {"inplay-long": inplay_long}
 
 
 def evaluate(read: dict, strategy: str = "inplay-long") -> list[dict]:
+    """Run a read through a named strategy's rules: one dict per check, with ok and a detail."""
     if strategy not in STRATEGIES:
         raise ValueError(f"unknown strategy {strategy}; one of {', '.join(STRATEGIES)}")
     return [{"check": n, "ok": ok, "detail": d} for n, ok, d in STRATEGIES[strategy](read)]
 
 
 def passes(read: dict, strategy: str = "inplay-long") -> bool:
+    """Whether a read passes every check of a strategy."""
     return all(c["ok"] for c in evaluate(read, strategy))
 
 

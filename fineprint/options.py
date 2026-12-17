@@ -48,6 +48,7 @@ def tick(price: float) -> float:
 
 
 def round_up(price: float, step: float) -> float:
+    """`price` rounded up to the next `step` (an option's price increment)."""
     return round(math.ceil(round(price / step, 6)) * step, 2)
 
 
@@ -161,6 +162,7 @@ def pick(read: dict, chain: dict, spot: float, stop: float, account: float, max_
 
 
 def log(result: dict, rid: str, log_path: Path = LOG, now: datetime | None = None) -> dict:
+    """Append one pick to the options log (without the full candidate list) and return the row."""
     row = {"id": rid, "date": rid.split("/")[0], "time": (now or datetime.now()).isoformat(timespec="seconds"),
            **{k: v for k, v in result.items() if k != "candidates"},
            "edges": {k: (c or {}).get("edge") for k, c in (result.get("candidates") or {}).items()}}
@@ -171,6 +173,7 @@ def log(result: dict, rid: str, log_path: Path = LOG, now: datetime | None = Non
 
 
 def load(log_path: Path = LOG) -> list[dict]:
+    """Every logged pick, oldest first."""
     if not log_path.exists():
         return []
     return [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines() if line.strip()]

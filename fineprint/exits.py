@@ -20,19 +20,23 @@ SHARE_TIME_STOP_DAYS = 10  # shares that haven't reached 1R (stop still below br
 
 
 def load(path: Path = PLANS) -> list[dict]:
+    """Every exit plan, open and closed, from the plans file (an empty list when there is none yet)."""
     return json.loads(path.read_text()) if path.exists() else []
 
 
 def save(plans: list[dict], path: Path = PLANS) -> None:
+    """Write the whole plan list back to the plans file."""
     paths.ensure(path.parent)
     path.write_text(json.dumps(plans, indent=2))
 
 
 def open_plans(plans: list[dict]) -> list[dict]:
+    """The plans still open."""
     return [p for p in plans if p["status"] == "open"]
 
 
 def has_open_plan(symbol: str, path: Path = PLANS) -> bool:
+    """Whether `symbol` has an open plan."""
     return any(p["symbol"] == symbol.upper() for p in open_plans(load(path)))
 
 
@@ -42,6 +46,8 @@ def has_entry_plan(symbol: str, path: Path = PLANS) -> bool:
 
 
 def reward_risk(direction: str, price: float, stop: float, target: float) -> float:
+    """Distance to the target over distance to the stop from `price`; raises ValueError unless price sits between them
+    on the plan's side."""
     bull = direction == "bullish"
     if (bull and not stop < price < target) or (not bull and not target < price < stop):
         raise ValueError(f"price {price} must be between the stop {stop} and the target {target}")
@@ -87,6 +93,7 @@ def add(symbol: str, asset: str, direction: str, stop: float, target: float, the
 
 
 def close(symbol: str, reason: str, path: Path = PLANS) -> dict:
+    """Mark `symbol`'s open plan closed with `reason` and return it; raises ValueError when it has none."""
     plans = load(path)
     for p in open_plans(plans):
         if p["symbol"] == symbol.upper():
@@ -164,6 +171,7 @@ def time_stop(plan: dict, today: date) -> bool:
 
 
 def last_price(symbol: str) -> float | None:
+    """The latest 1-minute close from Yahoo, or None when it can't be had (it may lag the live quote)."""
     from .market import yahoo_symbol
     import yfinance as yf
 
@@ -175,6 +183,7 @@ def last_price(symbol: str) -> float | None:
 
 
 def earnings_date(symbol: str) -> date | None:
+    """The next earnings date for `symbol`, or None when Yahoo doesn't list one."""
     from .market import next_earnings
 
     return next_earnings(symbol)
@@ -182,6 +191,10 @@ def earnings_date(symbol: str) -> date | None:
 
 def check(prices: dict[str, float] | None = None, today: date | None = None, path: Path = PLANS,
           earnings=earnings_date) -> list[dict]:
+    """The exit check: each open plan against its price (passed in, or Yahoo's), with its signals, or HOLD.
+
+    A leveraged fund is quoted on its underlying; when both prices are passed, `fund_stop` says where the fund's
+    resting stop belongs."""
     today = today or date.today()
     prices = {k.upper(): v for k, v in (prices or {}).items()}
     report = []

@@ -17,6 +17,7 @@ START, END = "<!-- track-record:start -->", "<!-- track-record:end -->"
 
 
 def load(path: Path = JOURNAL) -> list[dict]:
+    """Every journal entry, oldest first."""
     if not path.exists():
         return []
     return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
@@ -48,6 +49,7 @@ def tags(entry: dict | None) -> list[str]:
 
 
 def entry_confidence(exit_entry: dict, entries: list[dict]) -> float | None:
+    """The confidence of the trade an exit closed, or None when it can't be found."""
     trade = _entry_trade(exit_entry, entries)
     return trade.get("confidence") if trade else None
 
@@ -76,6 +78,8 @@ def _group(trades: list[dict]) -> dict:
 
 
 def summarize(entries: list[dict], plans: list[dict] = ()) -> dict:
+    """The track record from closed trades: wins and realized P/L overall, by entry confidence, by trade type
+    and by setup tag."""
     live = [{**e, "entry_confidence": entry_confidence(e, entries), "type": trade_type(e, entries, plans)}
             for e in entries if e["action"] == "exit" and e.get("pnl") is not None]
     bands = []
@@ -157,6 +161,7 @@ def render(s: dict, account_value: float | None = None, today: date | None = Non
 
 
 def write_readme(block: str, path: Path = README) -> None:
+    """Replace the track-record block in private/README.md with `block`."""
     text = path.read_text(encoding="utf-8")
     if START not in text or END not in text:
         raise ValueError(f"README has no {START} ... {END} block")

@@ -123,6 +123,7 @@ def simulate(bars: list[dict], report_day: date, read_day: date, account: float,
 
 
 def load(log: Path = LOG) -> list[dict]:
+    """Every logged after-hours entry, oldest first."""
     if not log.exists():
         return []
     return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines() if line.strip()]

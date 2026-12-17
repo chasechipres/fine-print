@@ -1,6 +1,6 @@
 """Single-stock leveraged ETFs: which stock each fund tracks, and translating the stock's levels to the fund.
 
-Plans for a fund keep their stop and target on the UNDERLYING (his levels are on the stock); the exit check
+Plans for a fund keep their stop and target on the UNDERLYING (the levels come from the stock's chart); the exit check
 quotes the underlying, and the resting stop on the fund is placed at fund_level(). Only funds listed here are
 treated as leveraged: add one only after checking its prospectus name (issuer, "2x Long <TICKER> Daily").
 """
@@ -59,10 +59,12 @@ TIME_STOP_DAYS = 5         # trading days a leveraged fund may sit without reach
 
 
 def underlying(symbol: str) -> tuple[str, int] | None:
+    """The (stock, leverage) a listed leveraged fund tracks, or None when `symbol` isn't one."""
     return FUNDS.get(symbol.upper())
 
 
 def funds_for(stock: str) -> list[str]:
+    """The listed leveraged funds that track `stock`."""
     return sorted(f for f, (u, _) in FUNDS.items() if u == stock.upper())
 
 

@@ -42,6 +42,7 @@ REPO_ENV = ("GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG", "GIT_CONFIG_PARAME
 
 @functools.cache
 def repo_env() -> frozenset[str]:
+    """The git variables that point git at a particular repo, to clear before running git elsewhere."""
     try:
         res = subprocess.run(["git", "rev-parse", "--local-env-vars"], capture_output=True, text=True)
         listed = res.stdout.split() if res.returncode == 0 else []
@@ -51,10 +52,12 @@ def repo_env() -> frozenset[str]:
 
 
 def clean_env() -> dict[str, str]:
+    """This process's environment without git's repo variables."""
     return {k: v for k, v in os.environ.items() if k not in repo_env()}
 
 
 def git(*args: str, cwd: Path = paths.ROOT, check: bool = True) -> subprocess.CompletedProcess:
+    """Run git in `cwd` with a clean environment and capture its output."""
     return subprocess.run(["git", *args], cwd=cwd, check=check, capture_output=True, text=True, env=clean_env())
 
 
@@ -70,6 +73,7 @@ def gh_user() -> str:
 
 
 def clone_url(clone: str) -> str:
+    """The URL to clone private/ from: the user's own default private repo, or the URL given."""
     return f"https://github.com/{gh_user()}/{REPO_NAME}.git" if clone == AUTO else clone
 
 
@@ -83,6 +87,7 @@ def _write_new(dest: Path, data: bytes) -> bool:
 
 
 def copy_templates(template: Path, private: Path) -> list[str]:
+    """Copy every template file that private/ doesn't have yet; never overwrite. Returns what was made."""
     made = []
     for src in sorted(template.rglob("*")):
         rel = src.relative_to(template)
@@ -102,12 +107,15 @@ def missing_limits(private: Path, template: Path) -> list[str]:
 
 
 def remote(private: Path) -> str:
+    """private/'s origin URL, or an empty string when it has none."""
     if not (private / ".git").exists():
         return ""
     return git("remote", "get-url", "origin", cwd=private, check=False).stdout.strip()
 
 
 def status(private: Path = paths.PRIVATE, template: Path = paths.TEMPLATE) -> dict:
+    """What private/ has: whether it exists and is a git repo, where it syncs, and template files or limits
+    it's missing."""
     url = remote(private)
     missing = [p.relative_to(template).as_posix() for p in template.rglob("*")
                if p.is_file() and not (private / p.relative_to(template)).exists()]
@@ -124,6 +132,8 @@ def status(private: Path = paths.PRIVATE, template: Path = paths.TEMPLATE) -> di
 
 def init(clone: str = "", github: str = "", root: Path = paths.ROOT, private: Path = paths.PRIVATE,
          template: Path = paths.TEMPLATE) -> dict:
+    """Set up private/: clone it (another machine), or create it from the templates as its own git repo and,
+    optionally, a private GitHub repo. Safe to re-run; returns a report and the status."""
     report: dict = {}
     if clone:
         if private.exists() and any(private.iterdir()):

@@ -44,11 +44,13 @@ TYPES = ("market", "limit", "stop_market", "stop_limit")
 
 
 def active(path: Path | None = None) -> bool:
+    """Whether paper trading is on here (the hook then refuses every real order)."""
     path = path or PAPER
     return path.exists() and json.loads(path.read_text()).get("active", False)
 
 
 def load(path: Path | None = None) -> dict:
+    """The paper account; raises ValueError when paper trading hasn't been started on this machine."""
     path = path or PAPER
     if not path.exists():
         raise ValueError("paper trading isn't started here: `fp sync --pull` if another machine started it, else "
@@ -57,6 +59,7 @@ def load(path: Path | None = None) -> dict:
 
 
 def save(state: dict, path: Path | None = None) -> None:
+    """Write the paper account back."""
     path = path or PAPER
     paths.ensure(path.parent)
     path.write_text(json.dumps(state, indent=2))
@@ -115,6 +118,7 @@ def parse_key(key: str) -> dict:
 
 
 def parse_quotes(items) -> dict[str, tuple[float, float]]:
+    """Parse SYMBOL=BID,ASK strings into {SYMBOL: (bid, ask)}."""
     out = {}
     for item in items or []:
         k, _, v = item.rpartition("=")
@@ -141,6 +145,7 @@ def _keys(state: dict) -> set[str]:
 
 
 def value(state: dict) -> float:
+    """The account's value: cash plus every position at its mark."""
     return round(state["cash"] + sum(p["qty"] * p["mark"] * p["mult"] for p in state["positions"].values()), 2)
 
 
@@ -381,6 +386,8 @@ def check(quotes: dict, path: Path | None = None, lows=None, highs=None, now: st
 
 
 def summary(state: dict) -> dict:
+    """The account at a glance: cash, value and return since the start, positions, open orders and the
+    values the loss stops use."""
     v = value(state)
     start_cash = state["starting_cash"]
     return {"started": state["started"], "starting_cash": start_cash, "cash": state["cash"], "value": v,
@@ -393,6 +400,7 @@ def summary(state: dict) -> dict:
 
 
 def status(quotes: dict | None = None, path: Path | None = None, now: str | None = None) -> dict:
+    """The account summary, after marking positions to `quotes` when they're given."""
     path = path or PAPER
     state, now = load(path), now or _now()
     if quotes:

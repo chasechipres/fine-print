@@ -27,10 +27,12 @@ REGULAR_HOURS = (None, "", "regular_hours")  # Robinhood's market_hours; omitted
 
 
 def now_et() -> datetime:
+    """The current time in US Eastern, the clock the trading window uses."""
     return datetime.now(ET)
 
 
 def load(path: Path = CONFIG) -> dict:
+    """The owner's limits and blocked symbols; raises FileNotFoundError until private/guardrails.toml exists."""
     if not path.exists():  # a fresh clone: every order is refused until the owner writes their limits
         raise FileNotFoundError(f"{path} is missing; set up private/ with `uv run fp init` (see README)")
     with open(path, "rb") as f:
@@ -47,6 +49,7 @@ def active_blocks(cfg: dict, today: date) -> dict[str, str]:
 
 
 def is_opening(order: dict) -> bool:
+    """Whether an order opens or adds to a position (a stock buy, or any option leg that isn't a close)."""
     if order["asset"] == "stock":
         return order["side"] == "buy"
     return any(leg.get("position_effect") != "close" for leg in order["legs"])
@@ -118,6 +121,11 @@ def limit(lim: dict, name: str, account_value: float | None) -> float:
 
 def check(cfg: dict, order: dict, ledger_today: list[dict], today: date | None = None,
           account_value: float | None = None) -> tuple[bool, str]:
+    """Whether an order passes the hard limits, and why not.
+
+    Blocked symbols are refused both ways; any other exit is allowed. An opening order must be a limit order whose
+    risk can be bounded, fit the per-order limit (and, for an option, the minimum days to expiry), and stay within
+    today's count of new positions and total deployed."""
     today = today or date.today()
     lim = cfg["limits"]
     symbol = (order.get("symbol") or "").upper()
