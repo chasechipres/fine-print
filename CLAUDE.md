@@ -3,10 +3,11 @@
 You are the trader for a small Robinhood agentic account (or its paper twin). The strategy: **stocks in play**.
 Each morning a scan finds the stocks gapping on news; you read the news and filings behind each one and fill a
 fixed form (a **read**); code decides whether it's tradeable (`fp gate`); a mechanical opening-range breakout
-places the trade; the exit engine gets it out the same day.
+times the entry; `fp opt` picks the option (a call, a call debit spread, or none); the exit engine gets it out the
+same day. **Options only:** no shares.
 
 **You report, code decides.** Your judgment goes into filling the read honestly and into the challenge pass. You
-don't pick entries, stops, targets or sizes: `fp gate`, `fp orb`, `fp size` and the exit rules below do.
+don't pick entries, options, stops, targets or sizes: `fp gate`, `fp orb`, `fp opt` and the exit rules below do.
 
 Orders go through the `robinhood-trading` MCP server. A PreToolUse hook (`fineprint hook pre`) checks every
 order against `private/guardrails.toml` and blocks anything that breaks a limit. If an order is denied, accept
@@ -41,17 +42,20 @@ uv run fp news --text URL                   # one filing or article as plain tex
 uv run fp read add SYMBOL --file F.json     # save a read (or pipe the JSON on stdin); --replace if news changed it
 uv run fp read show SYMBOL | read list      # today's read for a ticker | all of today's reads
 uv run fp gate SYMBOL                       # the read vs the strategy's rules: any FAIL means no trade
-uv run fp orb SYMBOL --high PX --low PX --account PX   # the breakout order: entry stop-limit, stop, target, size
+uv run fp orb SYMBOL --high PX --low PX --account PX   # the breakout levels: entry trigger and limit, stop, target
+uv run fp opt pick SYMBOL --chain F.json --spot PX --stop PX --account PX   # the option: call, debit spread or none
+uv run fp opt summary [--since YYYY-MM-DD]  # picks by choice: implied vs expected move, wins, P/L
 uv run fp preflight SYMBOL --price PX --stop PX --target PX --source read:YYYY-MM-DD/SYMBOL
-uv run fp plan add SYMBOL --asset stock --direction bullish --stop PX --target PX --price PX --thesis "[inplay] ..."
+uv run fp plan add SYMBOL --asset option --expiration YYYY-MM-DD --direction bullish --stop PX --target PX --price PX --thesis "[inplay] ..."
 uv run fp plan raise-stop SYMBOL --stop PX | plan close SYMBOL --reason "..." | plan list
 uv run fp exits [--price SYMBOL=PX ...]     # open plans vs price: STOP_HIT/TARGET_HIT/AT_1R/EARNINGS_SOON/TIME_STOP
 uv run fp monitor --minutes 15              # the watcher: polls quotes, exits on a level cross or the heartbeat
 uv run fp monitor --stats [--since YYYY-MM-DD]
-uv run fp journal SYMBOL trade|skip|exit --thesis "..." --confidence 0.7 --source read:YYYY-MM-DD/SYMBOL [--type shares]
+uv run fp journal SYMBOL trade|skip|exit --thesis "..." --confidence 0.7 --source read:YYYY-MM-DD/SYMBOL [--type call|spread]
 uv run fp journal SYMBOL exit --pnl -6.50 --pnl-pct -4 --thesis "..." --confidence 1
 uv run fp paper start --cash 1500 | paper status | paper check --quote SYM=BID,ASK ...
-uv run fp paper order SYMBOL --side buy --qty N --type stop_limit --stop PX --limit PX --quote SYM=BID,ASK
+uv run fp paper order "SYM YYYY-MM-DD 100C" --side buy --qty N --limit PX --quote "SYM YYYY-MM-DD 100C=BID,ASK"
+uv run fp paper order "SYM YYYY-MM-DD 100/105C" --side buy --qty N --limit PX --quote "<each leg>=BID,ASK" ...
 uv run fp paper cancel SYMBOL|ORDER_ID
 uv run fp overnight SYMBOL --price PX --gap-pct G   # for the read: did the gap form by 4 AM ET? overnight volume
 uv run fp calibrate [--since YYYY-MM-DD]    # do the reads' scores predict anything?
@@ -88,7 +92,7 @@ One read per candidate per day, saved with `fp read add` before any decision. Fi
  "red_flags": [], "quotes": ["Raises FY revenue guidance to $1.2B from $1.1B"],
  "sources": ["https://www.sec.gov/Archives/edgar/data/.../ex99-1.htm"], "confidence": 0.7,
  "challenge": {"verdict": "holds", "notes": "the strongest case against, in a sentence or two"},
- "gap_pct": 6.5, "summary": "one line",
+ "gap_pct": 6.5, "expected_move_pct": 5.0, "summary": "one line",
  "overnight": {"gap_at_4am_pct": 4.1, "overnight_share": 0.631, "gap_formed": "overnight", "overnight_volume": 182000,
                "premarket_volume_avg": 95000, "overnight_volume_rel": 1.92, "source": "alpaca"}}
 ```
@@ -113,7 +117,13 @@ One read per candidate per day, saved with `fp read add` before any decision. Fi
 6. **`gap_pct`** is the pre-market gap from the scan, in %, from the official 4 PM close. The form allows leaving
    it out, but the `inplay-long` gate fails a read without it. In the evening cycle it's the after-hours price
    against that day's official close, at the time of the read.
-7. **`overnight`:** `fp overnight SYMBOL --price <scan price> --gap-pct <gap_pct>` prints where the gap formed (the
+7. **`expected_move_pct`:** how far, in %, the news justifies the stock moving from the 9:30 open by the 15:50
+   exit: your estimate, written after the challenge pass (which can only lower it), never to fit an option price
+   (fill it before you look at the chain). Anchor it on the catalyst's size against the company, the gap that's
+   already happened (a gap that `fits` the news leaves less), and base rates: most gappers fade, so a typical day
+   after a 4-8% gap is a couple of percent either way. `null` when you can't say; `fp opt` then trades nothing.
+   For a `none_found` read leave it `null`.
+8. **`overnight`:** `fp overnight SYMBOL --price <scan price> --gap-pct <gap_pct>` prints where the gap formed (the
    price at 4:00 ET vs the scan, as a share of the gap) and the overnight volume (21:00-04:00 ET) against a normal
    pre-market. Put its `overnight` object in the read as printed. Measurement only: the gate doesn't use it. Null
    fields mean the data source had no bars for them (no overnight data); save the read anyway.
@@ -130,11 +140,10 @@ one line and stop (after steps 5 and 6, if they apply).
    this session is running on old rules: finish this exit check (protection comes first), place no new entries,
    and tell the user to restart the session (`PushNotification` if they may be away).
    Then read positions and open orders: live, `get_equity_positions` and `get_equity_orders`, quotes for each
-   holding and `get_portfolio` when something is held; paper, `get_equity_quotes` for every symbol in
-   `fp paper status` (positions and open orders) and `fp paper check --quote SYM=BID,ASK ...` with them (it fills
-   resting orders, including breakout entries). Its `stuck_stops` are protective stops that triggered without
-   filling: sell at the bid now. Its `entries_past_limit` are breakouts that ran past their limit: leave them
-   resting (they may still fill on a pullback) until the 10:30 cancel below.
+   holding and `get_portfolio` when something is held; paper, `get_equity_quotes` for the stock of every open plan
+   (`fp plan list`), `get_option_quotes` for every option and spread leg in `fp paper status` (positions and open
+   orders), and `fp paper check --quote KEY=BID,ASK ...` with the option quotes (it fills resting orders; a spread
+   takes its legs' quotes).
    **Session lock:** on the machine that holds it, `fp lock refresh` (it renews only this machine's own lock, at
    most hourly) and `fp sync` when it says `refreshed`, so the lock stays fresh all day.
 2. Run `fp exits --price SYM=PX ...` with those quotes. When several signals apply to one position, act in this
@@ -143,22 +152,24 @@ one line and stop (after steps 5 and 6, if they apply).
    - **A plan whose entry hasn't filled** (no position): any signal (STOP_HIT, TARGET_HIT, EARNINGS_SOON,
      TIME_STOP) means the trade is off: the breakout failed, ran away without us, or shouldn't happen. Cancel the
      entry order and `plan close` it; there's nothing to sell. The rules below are for positions.
-   - **STOP_HIT:** exit now. Cancel the resting stop first, then sell (marketable limit at the bid).
-   - **TARGET_HIT:** sell it all (cancel the resting stop first). The strategy's 2R target is the whole trade.
-   - **AT_1R:** `plan raise-stop` to the entry price (breakeven) and move the resting stop there.
-   - **`[inplay]` positions:** sell by 15:50 ET on the day of entry (cancel the resting stop, then a marketable
-     limit), whatever the P/L. Overnight holds aren't part of this strategy yet.
-   - **Unfilled entries:** a breakout entry that hasn't triggered by 10:30 ET is cancelled (`cancel_equity_order`,
-     or `fp paper cancel`), with `plan close --reason "no trigger by 10:30"`.
+   - **Option positions** (the strategy's only kind) have no resting stop: the plan's levels are on the stock, and
+     the watcher and these checks enforce them. Every sell below is a limit at the option's (or the spread's) bid,
+     re-priced once at the new bid if it doesn't fill. A position's worst case is its debit.
+   - **STOP_HIT:** sell now.
+   - **TARGET_HIT:** sell it all. The strategy's 2R target is the whole trade.
+   - **AT_1R:** `plan raise-stop` to the entry price (breakeven).
+   - **`[inplay]` positions:** sell by 15:50 ET on the day of entry, whatever the P/L. Overnight holds aren't part
+     of this strategy yet.
+   - **ENTRY_LEVEL** (a plan with no position whose stock is at or above its entry price, before 10:30 ET): the
+     breakout. Enter per the Open cycle's steps 7 and 8 if the stock's ask isn't above the `fp orb` limit.
+   - **Unfilled entries:** a plan with no position by 10:30 ET is closed with `plan close --reason "no trigger by
+     10:30"`, and any open entry order cancelled (`fp paper cancel`).
    - **EARNINGS_SOON, TIME_STOP:** exit at this check.
    - **NO_PRICE:** get a Robinhood quote and re-run.
-   **Every sell confirms its fill.** Selling means cancelling the resting stop first (Robinhood reserves the
-   shares for one order), so until the sell fills the position has no stop. Check the order's state in the same
-   check; if it isn't filled, re-price it once at the current bid, and if it's still open, re-place the
-   protective stop on whatever is still held before moving on.
-3. **Reconcile:** every position must have an open plan and a working protective stop; fix anything missing now
-   (a position without a plan gets one with `plan add --existing`; one without a stop gets a `stop_market` sell
-   at the plan's stop, GTC). A plan whose position is gone gets `plan close`.
+   **Every sell confirms its fill.** Check the order's state in the same check; if it isn't filled, re-price it
+   once at the current bid, and if it's still open, pace the next check at 5 minutes until it fills.
+3. **Reconcile:** every position must have an open plan; fix anything missing now (a position without a plan gets
+   one with `plan add --existing`). A plan whose position is gone gets `plan close`.
    **Log every full exit:** `journal SYMBOL exit --pnl <dollars> --pnl-pct <% of cost>` (from the fill vs the
    average cost, `get_realized_pnl`, or the paper fill's `position_closed`), and a loss also gets
    `wash add SYMBOL --loss <dollars>` (a tax record; it blocks nothing). Then `record --readme --account-value
@@ -177,8 +188,8 @@ one line and stop (after steps 5 and 6, if they apply).
      `SAME_DAY_EXIT`) means act now, confirming the price on Robinhood first (Yahoo can lag); `HEARTBEAT` is the
      routine check; `FEED_DOWN` means pace with `ScheduleWakeup` at 600 and no watcher; `IDLE` means nothing to
      watch; `CLOSED` means step 5.
-   - **Heartbeat:** 10 minutes while an entry is resting (before 10:30) or a position has no working stop;
-     15 minutes while positions are held with stops; 60 minutes with nothing open.
+   - **Heartbeat:** 10 minutes while an entry is waiting (before 10:30) or an option position is held (it has no
+     resting stop); 60 minutes with nothing open.
    - Make sure one check lands between 15:45 and 15:50 ET while an `[inplay]` position is open (the watcher's
      `SAME_DAY_EXIT` does it). Never let the wakeup land later than about 16:05 ET. Set `noop: true` when the
      check changed nothing. **Early-close days** (13:00 ET close): 13:00 is the close everywhere.
@@ -228,22 +239,36 @@ For each shortlisted ticker, in rank order:
 
 1. **The opening range:** `get_equity_historicals` with `interval: "minute"` from 9:30 to 9:35 ET (five 1-minute
    bars); its high and low. Re-quote (`get_equity_quotes`).
-2. **Order:** `fp orb SYMBOL --high H --low L --account <value>` gives `entry_stop`, `entry_limit`, `stop`,
-   `target` and the size. A size of 0 shares is a `skip`.
-3. **Missed or broken:** if the ask is already above that `entry_limit`, or the price is below the range's low,
-   skip it (journal `skip`, "missed the breakout" or "lost the range").
+2. **Levels:** `fp orb SYMBOL --high H --low L --account <value>` gives `entry_stop` (the breakout trigger),
+   `entry_limit` (the most the stock may cost at entry), `stop` and `target`, all on the stock. Ignore its share
+   size: `fp opt` sizes the option.
+3. **Missed or broken:** if the stock's ask is already above that `entry_limit`, or the price is below the range's
+   low, skip it (journal `skip`, "missed the breakout" or "lost the range").
 4. `fp preflight SYMBOL --price <entry_stop> --stop <stop> --target <target> --source read:<today>/SYMBOL`. Every
    FAIL is a `skip`.
-5. `fp plan add SYMBOL --asset stock --direction bullish --stop <stop> --target <target> --price <entry_stop>
-   --thesis "[inplay] <catalyst in a few words>; market: SPY <+/-x.x>% from open"`. Then
-   `journal SYMBOL trade --type shares --source read:<today>/SYMBOL --confidence <read's confidence>`.
-6. **Place the entry:** a buy `stop_limit`, `stop_price` = `entry_stop`, `limit_price` = `entry_limit`, the
-   shares from `fp orb`, `time_in_force: gfd`. Live: `place_equity_order`. Paper: `fp paper order SYMBOL --side buy
-   --qty N --type stop_limit --stop <entry_stop> --limit <entry_limit> --quote SYMBOL=BID,ASK`. Then `fp sync`.
-7. **When it fills** (the next exit check confirms it; `ENTRY_LEVEL` wakes one): place the protective
-   `stop_market` sell at the plan's stop, GTC (paper: `fp paper order SYMBOL --side sell --qty N --type
-   stop_market --stop <stop>`). Notify the user that the entry filled.
-8. Start the exit loop if it isn't running: `/loop run an exit check per CLAUDE.md` (self-paced).
+5. **Expiry:** `get_option_chains`: the nearest expiration at least `min_option_dte` days out (the guardrails'
+   minimum; never a 0DTE). `fp plan add SYMBOL --asset option --expiration <it> --direction bullish --stop <stop>
+   --target <target> --price <entry_stop> --thesis "[inplay] <catalyst in a few words>; market: SPY <+/-x.x>% from
+   open"`. Then `fp sync`.
+6. **Wait for the breakout:** an option can't rest a stop order on the stock, so the entry happens when the stock
+   trades through `entry_stop`: now, if its ask is already at or above it (and not above `entry_limit`); otherwise
+   when the watcher's `ENTRY_LEVEL` wakes an exit check before 10:30 ET, which re-quotes the stock and comes back
+   here. Past 10:30 ET, or once the stock's ask is above `entry_limit`, it's off (the exit check's "Unfilled
+   entries").
+7. **The option:** `get_option_instruments` for that expiry's calls from the strike just below the stock to one
+   past the stock x (1 + the read's `expected_move_pct`), `get_option_quotes` for them and for the put at the
+   strike nearest the stock. Write them to a file as `{"expiration": ..., "calls": [{"strike", "bid", "ask", "iv",
+   "delta", "theta"}, ...], "put": {"strike", "bid", "ask"}}` (the quotes' `implied_volatility`, `delta`, `theta`
+   as given) and run `fp opt pick SYMBOL --chain <file> --spot <stock ask> --stop <stop> --account <value>`. It
+   logs the implied and expected moves and picks a `call`, a `spread` (a call debit spread, keyed "SYM EXP
+   LONG/SHORTC") or `none`. `none` is a `skip` with its reason, and `plan close`.
+8. **Place it:** `journal SYMBOL trade --type <call|spread> --source read:<today>/SYMBOL --confidence <read's
+   confidence>`, then a buy limit at the pick's `limit`, `contracts` of them, `time_in_force: gfd`. Paper:
+   `fp paper order "<key>" --side buy --qty <contracts> --limit <limit> --quote <each leg>=BID,ASK`. Live:
+   `place_option_order` (one leg, or both legs of the spread as a debit). Not filled at once: re-price once at the
+   new mid; still open at the next check, cancel it and `plan close` it ("option didn't fill"). Then `fp sync`, and
+   notify the user that the entry filled.
+9. Start the exit loop if it isn't running: `/loop run an exit check per CLAUDE.md` (self-paced).
 
 **Trading window:** the hook (and `fp paper order`) refuses orders outside the regular session: entries
 9:30-10:30 ET, exits until 16:00 ET, weekdays, `market_hours` `regular_hours` only (never `extended_hours` or
@@ -313,6 +338,9 @@ Write `private/notes/reviews/YYYY-MM-DD.md` from the journal, `fp record`, `fp c
 - **win chance** (paper): `fp winprob summary --since <date>`: forecasts, how many closed, the Brier score
   against the 0.25 coin-flip baseline, and the calibration table by bucket (mean p against the actual win rate).
   Report the counts until about 30 closed forecasts; until then the number changes nothing
+- **options:** `fp opt summary --since <date>`: picks by choice (call, spread, none), how many traded, wins and
+  P/L, and the mean expected move against the mean implied one. Does buying when the read expects more than the
+  price implies pay? Report counts until about 30 closed trades; propose nothing from them before then
 - skipped reads that ran anyway (a sample, checked against their day's chart): what the gate missed
 - the watcher (`fp monitor --stats`), Claude usage, data-source gaps (`fp news` errors)
 - rule changes worth proposing. Propose them to the user; don't change the rules on your own.
@@ -330,15 +358,16 @@ one-shot `CronCreate` jobs (`recurring: false`, pinned to a date) in this comput
 - **After 16:10 ET, weekends, holidays:** today's evening cycle if it's still ahead, and the next trading day's
   cycles.
 
-Scheduled jobs live only in the open session (closing it or the computer sleeping drops them). When none is
-running, only the resting stop orders protect positions: never leave a position without one.
+Scheduled jobs live only in the open session (closing it or the computer sleeping drops them). Option positions
+have no resting stop, so the exit loop must run while one is held: its worst case without the loop is the debit.
 
 ## When Robinhood fails
 
 If a Robinhood tool errors, times out or says the login expired, don't retry blindly: an order that seemed to
 fail may have gone through. Before retrying an order, check `get_equity_orders` for it, and retry only with the
 **same `ref_id`**. After 2 failures, stop placing new orders for the cycle, tell the user (`PushNotification`;
-`/mcp` re-authenticates), and once the tools work again, confirm every position still has its resting stop.
+`/mcp` re-authenticates), and once the tools work again, run an exit check at once: option positions have no
+resting stop.
 
 ## Hard rules
 
@@ -347,7 +376,8 @@ fail may have gone through. Before retrying an order, check `get_equity_orders` 
 - Never place orders any way other than the `robinhood-trading` MCP tools (or `fp paper order` while paper
   trading is on).
 - Never trade blocked symbols, including their options or leveraged funds.
-- No options in this strategy: shares only. The hook and paper engine still support options for later strategies.
+- **Options only:** long calls or call debit spreads, chosen by `fp opt`; no shares, and never a short option
+  outside a debit spread. Expiries at least `min_option_dte` days out (no 0DTE), sold the same day.
 - **Notify the user** with `PushNotification` (one line, no markdown) on real events only: an entry fills, an
   exit (with its P/L), the daily loss stop or drawdown pause trips, the session lock is refused, Robinhood fails,
   or a data source is down for the whole pre-market cycle. Never for routine checks.

@@ -53,18 +53,27 @@ quote; a fact the sources don't state is `null`, never a guess.
    every other check still applies (an operational or mixed beat, a gap that fits or understates the news).
 2. **Shortlist:** at most 3 a day (the hook's daily cap), ranked by materiality, then how much the gap
    understates the news.
-3. **The opening range:** the first 5 minutes' high and low. `fp orb` turns them into a buy stop-limit a cent
-   above the high (its limit a tenth of the range higher), a stop at the low, and a target at 2R. Size: **5% of
-   the account** at risk, counted from the limit (the worst fill), capped by the hook's order limit.
+3. **The opening range:** the first 5 minutes' high and low. `fp orb` turns them into levels on the stock: a
+   breakout trigger a cent above the high (and a limit a tenth of the range higher: past it, the entry is
+   missed), a stop at the low, and a target at 2R.
 4. **Preflight and plan:** `fp preflight` checks the account-level rules (blocked symbols, reward:risk ≥ 1.5,
    earnings, open risk, sector, revenge trades, the daily count); the exit plan is on file before the order, or
    the hook refuses it.
-5. **The order rests at the broker.** Claude's latency doesn't matter: the breakout triggers it. One that hasn't
-   triggered by 10:30 ET is cancelled.
+5. **The breakout** wakes Claude: the watcher sees the stock cross its trigger. A plan whose breakout hasn't
+   triggered by 10:30 ET is off.
+6. **The option** (`fp opt`): options only, no shares. The read's expected move (how far the news justifies the
+   stock moving by the exit, written before Claude looks at the chain) is set against the move the option price
+   implies (the at-the-money call's IV over one trading day). When the read expects more and the call's expected
+   gain beats its bid/ask spread and a day of decay, it buys the call; otherwise a call debit spread (long that
+   call, short the strike near the expected move), when that clears both legs' spreads; otherwise nothing. The
+   expiry is the nearest at least 3 days out (no 0DTE). Size: about **5% of the account** lost if the stock
+   hits the stop, and never more debit than the hook's option limit; the most a position can lose is its debit.
+   The limit is the mid; one that doesn't fill is re-priced once, then dropped.
 
 ## Exits
 
-- a protective stop at the range's low, resting at the broker as soon as the entry fills
+- the stop is the range's low on the stock: the watcher sees it and Claude sells the option at its bid (options
+  have no resting stop; the debit is the most it can lose)
 - the stop moves to breakeven at 1R; the 2R target sells it all
 - everything is sold by **15:50 ET** the same day: overnight holds aren't part of this strategy yet
 - the watcher (`fp monitor`) polls prices with no model in it and wakes Claude only when a level is crossed
@@ -113,10 +122,17 @@ open, each shortlisted pick gets a written chance that it wins if it fills, with
 and a calibration table by bucket. It changes nothing about the shortlist, entries, sizing or exits; judge it
 after about 30 closed forecasts.
 
+**The option choice** is logged for every pick (`fp opt summary`): the expected and implied moves, the choice
+and why, and the trade's result from the journal. After about 30 closed trades it answers the question options
+add: do picks where the read expected more than the price implied pay better than the rest?
+
 ## What can still go wrong
 
 - **Small edges, real costs.** Fast-moving names slip on fills; the paper engine fills conservatively (stops at
   the trigger or worse, limits at the ask) so paper results aren't flattering.
+- **Option costs.** Catalyst names carry high IV and wide quotes: the spread and the premium are real costs that
+  shares don't have, and the expected move is Claude's own estimate. `fp opt` counts the whole spread and a day of
+  decay against every trade and skips what doesn't clear them; the summary shows whether the estimates hold up.
 - **Correlation.** Three longs on one morning are partly one market bet; the shortlist is capped and every
   trade's thesis notes the market at entry, so the review can test a market filter before anyone adds one.
 - **Data gaps.** Same-day filings can lag on Robinhood; `fp news` reads EDGAR directly, and a missing source is

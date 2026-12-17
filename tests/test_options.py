@@ -1,0 +1,98 @@
+import tempfile
+import unittest
+from datetime import date
+from pathlib import Path
+
+from fineprint import options
+from tests.test_reads import form
+
+TODAY = date(2026, 12, 16)
+
+
+def chain(**over):
+    """A $100 stock: 100 call IV 0.80 (implied day move 5.04%), the 105 and 110 calls above it."""
+    calls = [{"strike": 95, "bid": 7.40, "ask": 7.60, "iv": 0.82, "delta": 0.70, "theta": -0.20},
+             {"strike": 100, "bid": 4.40, "ask": 4.60, "iv": 0.80, "delta": 0.52, "theta": -0.22},
+             {"strike": 105, "bid": 2.45, "ask": 2.55, "iv": 0.78, "delta": 0.35, "theta": -0.18},
+             {"strike": 110, "bid": 1.20, "ask": 1.30, "iv": 0.77, "delta": 0.22, "theta": -0.12}]
+    return {"expiration": "2026-12-24", "calls": calls, "put": {"strike": 100, "bid": 4.30, "ask": 4.50}, **over}
+
+
+def pick(move, spot=100.2, stop=97.0, account=10000, **kw):
+    return options.pick(form(expected_move_pct=move), kw.pop("ch", chain()), spot, stop, account, 8, 3,
+                        today=TODAY, **kw)
+
+
+class Pick(unittest.TestCase):
+    def test_implied_and_straddle_moves(self):
+        r = pick(8)
+        self.assertEqual((r["atm_strike"], r["implied_move_pct"]), (100, 5.04))
+        self.assertEqual(r["straddle_move_pct"], round((4.5 + 4.4) / 100.2 * 100, 2))
+
+    def test_a_move_bigger_than_implied_buys_the_call(self):
+        r = pick(8)
+        self.assertEqual((r["choice"], r["key"], r["limit"]), ("call", "ORCL 2026-12-24 100C", 4.5))
+        # gain 0.52 x 100.2 x 8% = $416.83 a contract; costs $20 spread + $22 theta
+        self.assertEqual(r["candidates"]["call"]["edge"], 374.83)
+        # a loss at the stop: 0.52 x 3.2 x 100 + $20 = $186.40; 5% of $10,000 / that = 2; the 8% cap / $450 = 1
+        self.assertEqual((r["loss_at_stop_per_contract"], r["contracts"], r["max_loss"]), (186.4, 1, 450.0))
+
+    def test_a_move_inside_implied_takes_the_spread(self):
+        r = pick(4.5)
+        self.assertEqual((r["choice"], r["key"]), ("spread", "ORCL 2026-12-24 100/105C"))
+        self.assertEqual(r["limit"], 2.0)  # net 1.85 x 2.15, the mid
+        self.assertIn("doesn't beat implied", r["reason"])
+        # the short strike is the listed one nearest 100.2 x 1.045
+        self.assertEqual(pick(9.5, account=1e6)["candidates"]["spread"]["key"], "ORCL 2026-12-24 100/110C")
+
+    def test_no_trade_when_nothing_clears_its_cost(self):
+        r = pick(0.3)
+        self.assertEqual(r["choice"], "none")
+        self.assertIn("spread's edge", r["reason"])
+        wide = chain(calls=[dict(c, bid=c["bid"] - 1, ask=c["ask"] + 1) for c in chain()["calls"]])
+        self.assertEqual(pick(4.5, ch=wide)["choice"], "none")
+
+    def test_no_expected_move_is_no_trade(self):
+        r = options.pick(form(), chain(), 100.2, 97, 10000, 8, 3, today=TODAY)
+        self.assertEqual((r["choice"], r["reason"]), ("none", "the read has no expected_move_pct"))
+
+    def test_size_zero_when_one_contract_is_over_the_cap(self):
+        r = pick(8, account=1500)  # 8% of $1,500 is $120, the call is $450
+        self.assertEqual(r["choice"], "none")
+        self.assertIn("over the option cap", r["reason"])
+
+    def test_refusals(self):
+        with self.assertRaisesRegex(ValueError, "days out"):
+            pick(8, ch=chain(expiration="2026-12-18"))
+        with self.assertRaisesRegex(ValueError, "below the stock price"):
+            pick(8, stop=101)
+        with self.assertRaisesRegex(ValueError, "missing iv"):
+            pick(8, ch=chain(calls=[{"strike": 100, "bid": 1, "ask": 1.1, "delta": 0.5, "theta": -0.1}]))
+
+    def test_ticks(self):
+        self.assertEqual(options.round_up(4.451, options.tick(4.451)), 4.5)
+        self.assertEqual(options.round_up(2.041, options.tick(2.041)), 2.05)
+        self.assertEqual(options.round_up(1.20, 0.01), 1.2)
+
+
+class LogAndSummary(unittest.TestCase):
+    def test_summary_joins_the_journal_and_keeps_the_last_pick_per_read(self):
+        with tempfile.TemporaryDirectory() as d:
+            log = Path(d) / "options.jsonl"
+            options.log({**pick(0.3), "symbol": "ORCL"}, "2026-12-16/ORCL", log)
+            options.log(pick(8), "2026-12-16/ORCL", log)  # the breakout came later: a call
+            options.log({**pick(4.5), "symbol": "NVDA"}, "2026-12-16/NVDA", log)
+            journal = [
+                {"action": "trade", "symbol": "ORCL", "source": "read:2026-12-16/ORCL", "time": "2026-12-16T09:40:00"},
+                {"action": "exit", "symbol": "ORCL", "pnl": 120.0, "time": "2026-12-16T11:00:00"},
+            ]
+            s = options.summary(options.load(log), journal, today=TODAY)
+        self.assertEqual(s["picks"], 2)
+        self.assertEqual(s["by_choice"]["call"], {"picks": 1, "traded": 1, "closed": 1, "wins": 1, "pnl": 120.0,
+                                                  "mean_expected_pct": 8, "mean_implied_pct": 5.04})
+        self.assertEqual((s["by_choice"]["spread"]["picks"], s["by_choice"]["spread"]["traded"]), (1, 0))
+        self.assertEqual(s["by_choice"]["none"]["picks"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
