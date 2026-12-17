@@ -43,6 +43,7 @@ uv run fp read add SYMBOL --file F.json     # save a read (or pipe the JSON on s
 uv run fp read show SYMBOL | read list      # today's read for a ticker | all of today's reads
 uv run fp gate SYMBOL                       # the read vs the strategy's rules: any FAIL means no trade
 uv run fp orb SYMBOL --high PX --low PX --account PX   # the breakout levels: entry trigger and limit, stop, target
+uv run fp scan --file P1.json [--file P2.json] [--caps F.json] [--min-cap-b 10] [--not-in P.json] [--stale S,S]   # every page? why names were skipped
 uv run fp rank --file F.json [--top 15]     # the gappers to read: this morning's volume vs a normal day
 uv run fp opt pick SYMBOL --chain F.json --spot PX --stop PX --account PX   # the option: call, debit spread or none
 uv run fp opt summary [--since YYYY-MM-DD]  # picks by choice: implied vs expected move, wins, P/L
@@ -213,21 +214,32 @@ one line and stop (after steps 5 and 6, if they apply).
    silently, so the scan comes back short or empty). No `dayVolume` column or sort: at 9:00 ET
    `dayVolume(session="all")` still shows yesterday's volume, so ranking by it put a +19% earnings gapper (JBL,
    2026-12-16) 17th and unread; the Rank step below uses this morning's volume. Today's reporters that gap already show up here; don't add the ones that don't (the
-   gate's 4% floor fails them). Drop anything `fp blocks` blocks.
-   - **Market cap:** for every name whose cap is blank, `get_equity_fundamentals` (`bounds: "extended"`) in one
-     call; drop anything under $300M. Say in the cycle summary when caps were blank.
-   - **Stale gaps:** `get_equity_quotes` for the rest. Keep a gap only when a trade from this morning
+   gate's 4% floor fails them).
+   - **Every page:** `preview_scan` returns at most 200 rows, highest last price first, and `total_items` says
+     how many matched (on 2026-12-17 the large-cap scan matched 369 and returned 200, so the 169 cheapest went
+     unread). Save each answer to a file as it comes (the raw answer) and run `fp scan --file <page 1>`. While it
+     says `"complete": false`, run the same scan again with one more filter, `next_page`'s: `price`
+     `PREDICATE_LESS_THAN` its `value` (look the predicate up with `get_scanner_datapoints` if it's refused), save
+     it, and run `fp scan` again with every page so far (`--file` each, in order). Never rank or read a scan that
+     isn't complete. `fp scan` also drops what `fp blocks` blocks.
+   - **Market cap:** for every name in `fp scan`'s `needs_cap` (blank caps), `get_equity_fundamentals`
+     (`bounds: "extended"`), 20 symbols a call; save the answers and run `fp scan` again with `--caps <file>`
+     (repeat it per file). It drops anything under $300M, and anything still without a cap (funds and ETFs have
+     none) as `no_market_cap`. Say in the cycle summary when caps were blank.
+   - **Stale gaps:** `get_equity_quotes` for `fp scan`'s `keep`. Keep a gap only when a trade from this morning
      (`venue_last_non_reg_trade_time` after 4:00 ET) shows it and the bid isn't back near the previous close;
-     an overnight print can show a gap the live quote doesn't support.
-   - **Rank:** `get_equity_fundamentals` (`bounds: "extended"`) for every name still left, 20 symbols a call.
+     an overnight print can show a gap the live quote doesn't support. Run `fp scan` once more with
+     `--stale SYM,SYM` for the ones that fail, so they're counted.
+   - **Rank:** `get_equity_fundamentals` (`bounds: "extended"`) for every name in `keep`, 20 symbols a call.
      Write the rows (each with the scan's `gap_pct` added, or the raw answers) to a file and run
      `fp rank --file <it>`: it ranks by this morning's volume against a normal day. Read its `read` list (the top
      15). Say in the cycle summary when its `no_volume_today` isn't 0 (those names had no volume dated today).
    - **Large caps:** a second `preview_scan`, the same but with the gap above `0.02` and average volume above
-     `1000000`. Keep the names worth $10B or more (the market-cap check above) that the first scan didn't return,
-     after the same stale-gap check, and rank them the same way with `fp rank --top 5`: up to 5 more reads. Big
-     companies move less on the same news and have the liquid options; the gate's large-cap path lets them in
-     from a 2% gap.
+     `1000000`, paged the same way until complete. Run `fp scan` on its pages with `--min-cap-b 10` and
+     `--not-in <each first-scan page>`, then the same market-cap and stale-gap steps: it keeps the names worth $10B
+     or more that the first scan didn't return. Rank them the same way with `fp rank --top 5`: up to 5 more
+     reads. Big companies move less on the same news and have the liquid options; the gate's large-cap path lets
+     them in from a 2% gap.
 4. **Read each candidate** (The read, above): `fp news SYMBOL`, then the primary documents with
    `fp news --text URL`, and `fp overnight SYMBOL --price PX --gap-pct G` with the scan's price and gap. Save each with `fp read add`. A candidate with no catalyst still gets a short read
    (`none_found`), so calibration sees what was passed over.
@@ -243,7 +255,10 @@ one line and stop (after steps 5 and 6, if they apply).
    "<one line>"`: your chance that the trade closes with a profit if its entry fills, written once and never
    revised. It's logging only: it never changes the shortlist, the entry, the size or the exits.
 6. **Before 9:30:** tell the user the shortlist in one line (`PushNotification` only if they asked for it in
-   `private/CLAUDE.md`).
+   `private/CLAUDE.md`). The cycle summary also says where the rest went, one line per scan: how many matched
+   (`total_items`) and how many pages it took, then the skipped counts by reason (`fp scan`'s `skipped_counts`:
+   blocked, in the first scan, stale gap, under the cap floor, no market cap), how many `fp rank` ranked out,
+   and how many reads failed the gate, by the check that failed.
 
 ## Open cycle (9:36 ET)
 
@@ -315,7 +330,7 @@ one.
 
 1. **Lock:** `fp sync --pull`, `lock acquire`, `fp sync`. Refused: stop and tell the user.
 2. **Candidates:** today's after-close reporters (`get_earnings_calendar`) and the after-hours movers
-   (`preview_scan` with the pre-market filters and the same market-cap check, each checked with
+   (`preview_scan` with the pre-market filters, paged and screened with `fp scan` the same way, each checked with
    `get_equity_quotes`: `last_non_reg_trade_price` against today's official close). Keep those up 4% or more after hours whose news came out after 16:00 ET
    today (the 8-K's EDGAR acceptance time, or the headline's), at most the 15 most active. Drop anything
    `fp blocks` blocks.
