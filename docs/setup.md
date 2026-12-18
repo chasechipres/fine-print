@@ -44,6 +44,24 @@ ALPACA_API_SECRET_KEY=...
 Check them with `uv run fp news NVDA --hours 72`: no `filings_error` or `news_error` means both work. Without them
 the reads fall back to Robinhood's filings, and a move nothing explains is read as `none_found`.
 
+## Publish paper trades to a website (optional)
+
+Off by default. To show the paper account's closed trades on a website that runs the
+[personal-website](https://github.com/chasechipres/personal-website#trade-ingestion) ingest API, add its token to
+the same `.env` (or your shell) on the machine that trades:
+
+```sh
+INGEST_TOKEN=...                                  # the API's bearer token
+FP_INGEST_URL=https://example.com/api/ingest/trades   # optional; defaults to chasechipres.com's
+```
+
+Then every `fp sync` sends each fill of every closed paper position (buy and sell: instrument, side, quantity,
+fill price and time) once, with an idempotency key per fill. The site works out percentages from them; no account
+value, cash or P/L is sent, positions still open are held back until they close, and live trades are never sent.
+Publishing never places an order or stops a sync: if the site can't be reached, the next sync tries again.
+`uv run fp site status` shows what's pending without sending; `uv run fp site push` sends now. Fill times are read
+as the trading machine's local time, as the paper account writes them.
+
 ## Your private folder
 
 Everything about you and your account lives in `private/`: its own git repo, ignored by this one, so nothing

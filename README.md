@@ -182,6 +182,7 @@ paper drawdown is deeper than its test ever showed. The details are in [Strategy
 | Code | Python 3.12, the standard library plus `yfinance`; managed with [uv](https://docs.astral.sh/uv/) |
 | Data | SEC EDGAR (filings), Alpaca's news and historical-bars APIs, Yahoo Finance |
 | Testing and CI | `unittest` (pytest also runs it), GitHub Actions on Linux, Windows and macOS, a pre-commit hook that scans for secrets (gitleaks) and runs the tests |
+| Publishing | optional: closed paper trades to a website's ingest API on each `fp sync` ([setup](docs/setup.md#publish-paper-trades-to-a-website-optional)) |
 | Hosting | an always-free Oracle Cloud VM with `tmux`, optionally Tailscale ([guide](docs/cloud.md)) |
 
 ## Project layout
