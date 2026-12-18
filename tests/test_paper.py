@@ -280,21 +280,22 @@ class Paper(unittest.TestCase):
 
     def test_weekly_loss_stop_refuses_new_entries_until_monday(self):
         self.order("CRWV", "buy", 10, limit=53.10, quotes={"CRWV": (53.00, 53.05)})
-        down = {"CRWV": (47.0, 47.1), "NVDA": (199.9, 200)}  # paper value 1500 -> 1440: -4% (the daily stop is 20%)
+        down = {"CRWV": (38.0, 38.1), "NVDA": (199.9, 200)}  # paper value 1500 -> 1350: -10% (the daily stop is 20%)
         r = self.order("NVDA", "buy", 1, limit=200, quotes=down)
-        self.assertRegex(r["refused"], "weekly loss stop: down 4.0% this week")
+        self.assertRegex(r["refused"], "weekly loss stop: down 10.0% this week")
         self.assertIn("until Monday 2026-11-09", r["refused"])
         self.assertEqual(paper.load(self.path)["value"]["week_start_value"], 1500)
         # The next Monday starts a new week from that day's first value, so it lifts by itself.
         r = self.order("NVDA", "buy", 1, limit=200, quotes=down, now="2026-11-09T09:40:00", today=date(2026, 11, 9))
         self.assertNotIn("refused", r)
-        self.assertEqual(paper.load(self.path)["value"]["week_start_value"], 1440)
+        self.assertEqual(paper.load(self.path)["value"]["week_start_value"], 1350)
 
     def test_weekly_loss_stop_is_configurable_and_zero_turns_it_off(self):
         self.order("CRWV", "buy", 10, limit=53.10, quotes={"CRWV": (53.00, 53.05)})
-        down = {"CRWV": (47.0, 47.1), "NVDA": (199.9, 200)}
-        self.cfg["limits"]["max_weekly_loss_pct"] = 5
+        down = {"CRWV": (47.0, 47.1), "NVDA": (199.9, 200)}  # -4%: under the default 8%
         self.assertNotIn("refused", self.order("NVDA", "buy", 1, limit=200, quotes=down))
+        self.cfg["limits"]["max_weekly_loss_pct"] = 3
+        self.assertRegex(self.order("NVDA", "buy", 1, limit=200, quotes=down)["refused"], "weekly loss stop: down 4.0%")
         self.cfg["limits"]["max_weekly_loss_pct"] = 0
         self.assertNotIn("refused", self.order("NVDA", "buy", 1, limit=200, quotes=down))
 

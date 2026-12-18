@@ -154,7 +154,7 @@ ones, `fp winprob` scores Claude's pre-trade win chances with a Brier score, and
 simulated trades without placing orders: fading gaps that overstate their news (`fp fades`), a second entry back
 above VWAP (`fp vwap`) and an after-hours entry (`fp ah`). Every idea that's turned down or stopped goes to a
 graveyard with the reason (`fp graveyard`), so it isn't quietly retested, and two paper kill switches cap the
-cost of being wrong: no new entries for the rest of the week after a 3% weekly loss, and a setup stops once its
+cost of being wrong: no new entries for the rest of the week after an 8% weekly loss, and a setup stops once its
 paper drawdown is deeper than its test ever showed. The details are in [Strategy](docs/strategy.md).
 
 ## Design decisions

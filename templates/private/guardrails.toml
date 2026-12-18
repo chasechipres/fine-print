@@ -12,8 +12,8 @@ max_option_premium_pct = 8       # options: max loss per order (debit paid, or s
 max_daily_deployed_pct = 100     # total opening cost per calendar day. Cautious: 50
 max_daily_loss_pct = 20          # no new entries once the account is this far below its first value today. Cautious: 10
 max_drawdown_pct = 30            # no new entries once the account is this far below its peak; you resume with `fp peak reset`
-max_weekly_loss_pct = 3          # paper only: no new entries until Monday once the account is this far below its first
-                                 # value of the week. At 5% risk a trade, one full loss trips it. 0 turns it off
+max_weekly_loss_pct = 8          # paper only: no new entries until Monday once the account is this far below its first
+                                 # value of the week. At 5% risk a trade, two full losses trip it. 0 turns it off
 max_setup_drawdown_pct = 15      # paper only: a setup ([inplay], ...) stops taking entries, and goes to the graveyard,
                                  # once its paper P/L is this far below its best (% of the paper start), unless
                                  # [setup_test_drawdown] below gives its test's deepest drawdown. 0 turns it off

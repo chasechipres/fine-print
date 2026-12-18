@@ -17,7 +17,7 @@ from datetime import date, timedelta
 
 DEFAULT_PCT = 20.0
 DEFAULT_DRAWDOWN_PCT = 30.0
-DEFAULT_WEEKLY_PCT = 3.0
+DEFAULT_WEEKLY_PCT = 8.0
 
 
 def week_of(day: str) -> str:

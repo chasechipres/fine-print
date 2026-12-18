@@ -139,8 +139,8 @@ that did it and why (`fp graveyard add`), and an idea is checked there before it
 (`fp graveyard check`): a dead idea retested later looks new and gets a second, luckier chance. Candidate trades
 the gate fails are already in the journal as skips, so the graveyard holds the setups and ideas, not each trade.
 Two paper-only stops cap what a bad week or a broken setup can cost. The weekly loss stop: once the paper account
-is 3% below its first value of the week, no new entries until Monday. The setup drawdown stop: a setup (a thesis
-tag such as `[inplay]`) stops once its paper drawdown is deeper than the worst its test or replay showed, and is
+is 8% below its first value of the week (two full-risk losses), no new entries until Monday. The setup drawdown
+stop: a setup (a thesis tag such as `[inplay]`) stops once its paper drawdown is deeper than the worst its test or replay showed, and is
 retired to the graveyard until you revive it (`fp graveyard revive`). No test of enough trades exists for
 `[inplay]` yet, so until one is recorded in `[setup_test_drawdown]` it stops at 15% of the paper start. Replays
 over days the model may have seen in training look better than the live result will, which is why only forward
