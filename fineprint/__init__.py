@@ -240,7 +240,7 @@ def cmd_scan(args) -> None:
         return data if isinstance(data, list) else [data]
 
     try:
-        pages = [scan.page(a) for f in args.file for a in load(f)]
+        pages = [scan.page(a, after_hours=args.after_hours) for f in args.file for a in load(f)]
         exclude = {r["symbol"] for f in args.not_in or [] for a in load(f) for r in scan.page(a)["rows"]}
         caps = {}
         for f in args.caps or []:
@@ -654,6 +654,9 @@ def main() -> None:
     sc.add_argument("--not-in", action="append",
                     help="another scan's saved answers (repeat): its names are skipped as in_first_scan")
     sc.add_argument("--stale", help="SYM,SYM: gaps the live-quote check didn't confirm (skipped as stale_gap)")
+    sc.add_argument("--after-hours", action="store_true",
+                    help="the evening scan: the gap is its 'AH chg' column (tradeAllDay.price / price - 1, the move "
+                         "since today's close), not '%% Change' (the whole day's move)")
 
     rk = sub.add_parser("rank", help="rank the pre-market gappers by this morning's volume against a normal day")
     rk.add_argument("--file", help="JSON rows {symbol, gap_pct, volume, market_date, average_volume_30_days, "

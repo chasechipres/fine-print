@@ -43,7 +43,7 @@ uv run fp read add SYMBOL --file F.json     # save a read (or pipe the JSON on s
 uv run fp read show SYMBOL | read list      # today's read for a ticker | all of today's reads
 uv run fp gate SYMBOL                       # the read vs the strategy's rules: any FAIL means no trade
 uv run fp orb SYMBOL --high PX --low PX --account PX   # the breakout levels: entry trigger and limit, stop, target
-uv run fp scan --file P1.json [--file P2.json] [--caps F.json] [--min-cap-b 10] [--not-in P.json] [--stale S,S]   # every page? why names were skipped
+uv run fp scan --file P1.json [--file P2.json] [--caps F.json] [--min-cap-b 10] [--not-in P.json] [--stale S,S] [--after-hours]   # every page? why names were skipped
 uv run fp rank --file F.json [--top 15]     # the gappers to read: this morning's volume vs a normal day
 uv run fp opt pick SYMBOL --chain F.json --spot PX --stop PX --account PX   # the option: call, debit spread or none
 uv run fp opt summary [--since YYYY-MM-DD]  # picks by choice: implied vs expected move, wins, P/L
@@ -329,11 +329,19 @@ target, out by 15:50 on the read day; `fineprint/afterhours.py`). No exit check:
 one.
 
 1. **Lock:** `fp sync --pull`, `lock acquire`, `fp sync`. Refused: stop and tell the user.
-2. **Candidates:** today's after-close reporters (`get_earnings_calendar`) and the after-hours movers
-   (`preview_scan` with the pre-market filters, paged and screened with `fp scan` the same way, each checked with
-   `get_equity_quotes`: `last_non_reg_trade_price` against today's official close). Keep those up 4% or more after hours whose news came out after 16:00 ET
-   today (the 8-K's EDGAR acceptance time, or the headline's), at most the 15 most active. Drop anything
-   `fp blocks` blocks.
+2. **Candidates:** today's after-close reporters (`get_earnings_calendar`) and the after-hours movers. Keep those
+   up 4% or more after hours whose news came out after 16:00 ET today (the 8-K's EDGAR acceptance time, or the
+   headline's), at most the 15 most active. Drop anything `fp blocks` blocks.
+   - **The after-hours scan** screens on the move since today's close, not the pre-market gap filter: after the
+     close, `changeFromCloseAllDayRatio` measures the whole day from yesterday's close (on 2026-12-17 it matched 396
+     names on a rally, none of them after-hours movers). `preview_scan` with the filter
+     `tradeAllDay.price > price * 1.04` (predicate `=`, value `True`) in place of the gap filter, the pre-market
+     scan's `price` and average-volume filters, and two columns: `fundamental.marketCap` and `AH chg`
+     (`tradeAllDay.price / price - 1`). Page it and screen it like the pre-market scan, with
+     `fp scan --after-hours` (every page, and `--caps` for blank caps): it reads the gap from `AH chg`, and pages
+     on it. If it says rows have no after-hours move, the column is missing: run the scan again with it.
+   - **Confirm each** kept name and each reporter with `get_equity_quotes`: `last_non_reg_trade_price` against
+     today's official close.
 3. **Read each** (The read, above) with `fp news SYMBOL --hours 6` and the primary documents, challenge pass
    included, and save it under the **next trading day**: `fp read add SYMBOL --file F.json --date <next trading
    day>`. Leave out `overnight`: the pre-market cycle adds it.
