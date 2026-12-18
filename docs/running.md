@@ -45,6 +45,7 @@ uv run fp blocks                                # blocked symbols, limits, today
 uv run fp exits                                 # open plans vs current prices
 uv run fp monitor --minutes 15                  # the watcher: exits with a JSON line on a level cross
 uv run fp paper status                          # the paper account
+uv run fp site status                           # closed paper trades waiting to publish (needs INGEST_TOKEN)
 ```
 
 ## A day
@@ -119,7 +120,8 @@ uv run fp lock release && uv run fp sync -m "handoff"
 - **Shared plans, reads and paper account.** Exit plans, today's reads and `state/paper_account.json` sync too.
   A private folder made before the paper account synced gets it added to its `.gitignore` allow-list by its next
   `fp sync`.
-- **Local on purpose:** `private/state/account.json` (account values), so each machine keeps its own drawdown peak.
+- **Local on purpose:** `private/state/account.json` (account values), so each machine keeps its own drawdown peak,
+  and `private/state/site_sent.json` (which fills `fp sync` has published; a resend is stored once anyway).
 - **Time zones:** cron uses each machine's clock. If they differ, say so in `private/CLAUDE.md`.
 
 ## Track your performance

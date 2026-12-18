@@ -9,7 +9,8 @@ private/
     notes/             weekly reviews
     logs/              journal.jsonl, wash_sales.jsonl, fades.jsonl, afterhours.jsonl, vwap.jsonl, winprob.jsonl,
                        options.jsonl
-    state/             plans.json, ledger.jsonl, session.lock, paper_account.json (synced); account.json (local only)
+    state/             plans.json, ledger.jsonl, session.lock, paper_account.json (synced); account.json and
+                       site_sent.json (local only)
 """
 
 from pathlib import Path

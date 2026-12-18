@@ -30,7 +30,8 @@ Claude reads the news and filings behind each stock in play and fills a fixed fo
   lock      one machine at a time: acquire|refresh|release|status the session lock
   peak      drawdown baseline: show, or reset (owner only)
   init      set up private/ (your limits, reads, journal, plans); --github, --clone, --check
-  sync      commit private/, then pull and push it when it has a remote
+  sync      commit private/, then pull and push it when it has a remote (and publish closed paper trades, if set)
+  site      publish closed paper trades to a website's ingest API (on only with INGEST_TOKEN): status|push
   paper     paper trading: a simulated account that takes the orders instead of Robinhood
   hook      (used by Claude Code hooks) pre|post
 """
@@ -609,11 +610,36 @@ def cmd_init(args) -> None:
 
 
 def cmd_sync(args) -> None:
-    """`fp sync`: commit private/ and pull and push it when it has a remote."""
+    """`fp sync`: commit private/ and pull and push it when it has a remote, then publish closed paper trades."""
     from . import init
 
     try:
-        out(init.sync(args.message, args.pull))
+        res = init.sync(args.message, args.pull)
+    except ValueError as e:
+        sys.exit(f"refused: {e}")
+    if (published := _publish()) is not None:
+        res["site"] = published
+    out(res)
+
+
+def _publish() -> dict | None:
+    """Closed paper trades to the website, when INGEST_TOKEN is set (else None). Never stops a sync."""
+    from . import site
+
+    if not site.config():
+        return None
+    try:
+        return site.push()
+    except Exception as e:  # a broken paper file or sent log must not break a sync
+        return {"error": f"{type(e).__name__}: {e}"}
+
+
+def cmd_site(args) -> None:
+    """`fp site`: what would be published (status) or publish now (push). Paper only, closed positions only."""
+    from . import site
+
+    try:
+        out(site.status() if args.action == "status" else site.push())
     except ValueError as e:
         sys.exit(f"refused: {e}")
 
@@ -831,6 +857,9 @@ def main() -> None:
     sy.add_argument("-m", "--message", default="cycle: notes, journal, plans", help="commit message")
     sy.add_argument("--pull", action="store_true", help="only pull (start of an exit check)")
 
+    st = sub.add_parser("site", help="closed paper trades to a website's ingest API: status, push (needs INGEST_TOKEN)")
+    st.add_argument("action", choices=["status", "push"])
+
     pp = sub.add_parser("paper", help="paper trading: start, order, cancel, check (fills resting orders), status")
     pp.add_argument("action", choices=["start", "order", "cancel", "check", "status"])
     pp.add_argument("key", nargs="?", help="symbol, contract ('NVDA 2026-11-20 200C') or, for cancel, an order id")
@@ -892,4 +921,4 @@ def main() -> None:
      "winprob": cmd_winprob, "graveyard": cmd_graveyard, "opt": cmd_opt, "rank": cmd_rank, "scan": cmd_scan, "check": cmd_check, "blocks": cmd_blocks, "plan": cmd_plan, "exits": cmd_exits, "wash": cmd_wash,
      "journal": cmd_journal, "monitor": cmd_monitor, "record": cmd_record,
      "size": cmd_size, "lock": cmd_lock, "peak": cmd_peak, "preflight": cmd_preflight, "init": cmd_init,
-     "sync": cmd_sync, "paper": cmd_paper}[args.cmd](args)
+     "sync": cmd_sync, "site": cmd_site, "paper": cmd_paper}[args.cmd](args)
