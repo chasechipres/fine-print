@@ -125,7 +125,7 @@ sequenceDiagram
 | **Open** | 9:36 | the first 5 minutes' range sets the trigger, stop and 2R target on the stock; the entry happens when the stock breaks out, or not at all after 10:30 |
 | **Exit loop** | all day | a model-free watcher polls quotes and wakes Claude only when a level is crossed; everything is sold by 15:50 |
 | **After the close** | 16:10 | journal, track record, calibration, and the measurement-only tests below |
-| **Evening** | 16:20 | paper only: reads after-close news and simulates an after-hours entry beside the 9:30 one |
+| **Evening** | 16:20 | paper only: scans for stocks up 4%+ since the close (the after-hours move, not the day's), reads after-close news and simulates an after-hours entry beside the 9:30 one |
 | **Weekly review** | Fridays | a written review of calibration, fades, entries and options; rule changes are proposed, never made by Claude alone |
 
 ## From read to options trade

@@ -17,6 +17,12 @@ and screens the rows:
                 with --caps
 
 `screen()` returns the names to rank (`keep`), the ones still waiting on a market cap, and the skipped ones.
+
+The evening cycle's scan (`--after-hours`) screens on the after-hours move, not the scanner's "% Change": after the
+close, `changeFromCloseAllDayRatio` measures the whole day from the previous close (on 2026-12-17 it matched 396
+names on a broad rally, none of them after-hours movers). That scan filters on `tradeAllDay.price > price * 1.04`
+and carries an `AH chg` column (`tradeAllDay.price / price - 1`): the last trade, after hours included, against
+today's official close. With `after_hours`, a row's `gap_pct` comes from that column, and paging uses it too.
 """
 
 import math
@@ -28,6 +34,8 @@ LARGE_CAP_B = 10.0      # the large-cap scan's floor
 REASONS = ("blocked", "in_first_scan", "stale_gap", "under_min_cap", "no_market_cap")
 SYMBOL_KEYS = ("Symbol", "symbol")
 CHANGE_KEYS = ("% Change", "change_from_close_ratio")
+AH_KEYS = ("AH chg", "tradeAllDay.price / price - 1")   # the evening scan's after-hours move column
+AH_COLUMN = {"display_name": "AH chg", "expression": "tradeAllDay.price / price - 1"}
 LAST_KEYS = ("Last", "last")
 PRICE_KEYS = ("price", "Price")
 CAP_KEYS = ("Market cap", "Cap", "fundamental.marketCap", "market_cap")
@@ -50,8 +58,10 @@ def _first(cols: dict, keys) -> object:
     return None
 
 
-def page(answer) -> dict:
-    """One preview_scan answer ({"data": {"result": ...}}, or the result itself) as {total_items, sorted_by, rows}."""
+def page(answer, after_hours: bool = False) -> dict:
+    """One preview_scan answer ({"data": {"result": ...}}, or the result itself) as {total_items, sorted_by, rows}.
+
+    after_hours: `gap_pct` is the `AH chg` column (the move since today's close), not "% Change"."""
     res = answer
     if isinstance(res, dict) and isinstance(res.get("data"), dict):
         res = res["data"].get("result", res["data"])
@@ -63,14 +73,14 @@ def page(answer) -> dict:
         sym = str(_first(cols, SYMBOL_KEYS) or "").strip().upper()
         if not sym:
             continue
-        change = _num(_first(cols, CHANGE_KEYS))
+        change = _num(_first(cols, AH_KEYS if after_hours else CHANGE_KEYS))
         cap = _num(_first(cols, CAP_KEYS))
         rows.append({"symbol": sym, "gap_pct": None if change is None else round(change * 100, 2),
                      "last": _num(_first(cols, LAST_KEYS)), "close": _num(_first(cols, PRICE_KEYS)),
                      "cap_b": None if cap is None else round(cap / 1e9, 3)})
     total = _num(res.get("total_items"))
     return {"total_items": int(total) if total is not None else len(rows), "sorted_by": res.get("sorted_by"),
-            "rows": rows}
+            "rows": rows, "after_hours": after_hours}
 
 
 def _sort(sorted_by) -> tuple[str, bool]:
@@ -186,6 +196,16 @@ def run(pages: list[dict], **kw) -> dict:
     m = merge(pages)
     rows = m.pop("rows")
     out = {**m, **screen(rows, **kw)}
+    warnings = []
     if not m["complete"]:
-        out["warning"] = "the scan is short: run the next page before ranking, or names go unread"
+        warnings.append("the scan is short: run the next page before ranking, or names go unread")
+    if any(p.get("after_hours") for p in pages):
+        out["gap"] = "after_hours"
+        missing = [r["symbol"] for r in rows if r["gap_pct"] is None]
+        if missing:
+            out["no_after_hours_change"] = missing
+            warnings.append(f"{len(missing)} rows have no after-hours move: run the scan again with the column "
+                            f"{AH_COLUMN['display_name']!r} = {AH_COLUMN['expression']}")
+    if warnings:
+        out["warning"] = "; ".join(warnings)
     return out

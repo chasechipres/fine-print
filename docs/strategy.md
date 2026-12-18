@@ -109,14 +109,15 @@ breakout: entry on the first 1-minute close below the opening range by 10:30 ET,
 2R target, out by 15:50 ET. `fits` reads are the control group. It places no orders; a short side gets built
 only if about 30 samples show `over` gaps fading better than the rest.
 
-**The after-hours entry test** (paper only) asks whether news that comes out after the close is better traded
-that evening than at the next open. An evening cycle at 16:20 ET reads it and saves the read under the next
-trading day; a read that passes the gate is logged with `fp ah add` before the entry window. `fp ah run` then
-simulates the entry from 5-minute bars: the 16:00-16:30 ET range, entry on the first 5-minute close above its high
-by 19:55, a stop at the range low (on 5-minute closes overnight and in the pre-market, on any touch from 9:30), a
-2R target, out by 15:50 ET on the read day, sized like the 9:30 entry. Results are shown raw and with 0.5% of
-slippage on each fill outside the regular session. It places no orders (the trading window stays the regular
-session); `fp ah summary` sets it next to the 9:30 trades on the same reads.
+**The after-hours entry test** (paper only) asks whether news that comes out after the close is better traded that
+evening than at the next open. An evening cycle at 16:20 ET finds it (today's after-close reporters, and a scan of
+stocks up 4% or more after hours: the last trade against today's close, not the day's whole move), reads it and
+saves the read under the next trading day; a read that passes the gate is logged with `fp ah add` before the entry
+window. `fp ah run` then simulates the entry from 5-minute bars: the 16:00-16:30 ET range, entry on the first
+5-minute close above its high by 19:55, a stop at the range low (on 5-minute closes overnight and in the
+pre-market, on any touch from 9:30), a 2R target, out by 15:50 ET on the read day, sized like the 9:30 entry.
+Results are shown raw and with 0.5% of slippage on each fill outside the regular session. It places no orders (the
+trading window stays the regular session); `fp ah summary` sets it next to the 9:30 trades on the same reads.
 
 **The VWAP second entry** (measurement only) asks whether a read that passed the gate but never broke out by
 10:30 is worth a second try. `fp vwap` simulates it from the day's bars: the first 5-minute close back above the

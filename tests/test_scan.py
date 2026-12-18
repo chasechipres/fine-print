@@ -161,3 +161,78 @@ class Command(unittest.TestCase):
         self.assertEqual(full["skipped"]["stale_gap"], ["S367"])
         self.assertEqual(full["skipped_counts"]["under_min_cap"], 5)   # S000-S004: $5-9B
         self.assertEqual(len(full["keep"]), 369 - 7)
+
+
+def evening(n=9, total=None, with_column=True):
+    """The evening scan: names up 4-8% after hours. "% Change" is the whole day's move from yesterday's close (on a
+    rally, big and unrelated); "AH chg" is the move since today's close, the one the evening cycle screens on."""
+    out = []
+    for i in range(n):
+        close = round(6 + i * 2.5, 2)
+        ah = 0.04 + (i % 5) / 100
+        cols = {"Symbol": f"E{i:03d}", "% Change": f"{-0.03 + (i % 7) / 100:.4f}", "Last": f"{close * (1 + ah):.4f}",
+                "price": f"{close:.2f}", "Market cap": f"{(1 + i) * 1e9:.0f}"}
+        if with_column:
+            cols["AH chg"] = f"{ah:.4f}"
+        out.append(cols)
+    return out
+
+
+class AfterHours(unittest.TestCase):
+    def test_gap_is_the_after_hours_move(self):
+        cols = evening()
+        p = scan.page(answer(cols), after_hours=True)
+        got = {r["symbol"]: r["gap_pct"] for r in p["rows"]}
+        self.assertEqual(got, {c["Symbol"]: round(float(c["AH chg"]) * 100, 2) for c in cols})
+        # the pre-market reading of the same rows takes the whole day's move instead
+        day = {r["symbol"]: r["gap_pct"] for r in scan.page(answer(cols))["rows"]}
+        self.assertNotEqual(got, day)
+
+    def test_expression_key_works_too(self):
+        cols = [{**{k: v for k, v in c.items() if k != "AH chg"}, "tradeAllDay.price / price - 1": c["AH chg"]}
+                for c in evening()]
+        self.assertTrue(all(r["gap_pct"] >= 4 for r in scan.page(answer(cols), after_hours=True)["rows"]))
+
+    def test_pages_on_the_after_hours_move(self):
+        # 260 after-hours movers, some down on the day: the pre-market reading can't page them (a row "gaps down"),
+        # the after-hours one can, and every name is read once
+        cols = evening(260)
+        self.assertTrue(any(float(c["% Change"]) < 0 for c in cols))
+        self.assertIsNone(scan.next_page(scan.page(answer(cols)))["add_filter"])
+        pages, ceiling = [], None
+        while True:
+            rows = [c for c in cols if ceiling is None or float(c["price"]) < ceiling]
+            pages.append(scan.page(answer(rows), after_hours=True))
+            nxt = scan.next_page(pages[-1])
+            if nxt is None:
+                break
+            self.assertEqual(nxt["add_filter"], "price below")
+            ceiling = nxt["value"]
+        self.assertEqual(len(pages), 2)
+        m = scan.merge(pages)
+        self.assertTrue(m["complete"])
+        self.assertEqual({r["symbol"] for r in m["rows"]}, {c["Symbol"] for c in cols})
+
+    def test_missing_column_is_flagged(self):
+        out = scan.run([scan.page(answer(evening(with_column=False)), after_hours=True)])
+        self.assertEqual(out["gap"], "after_hours")
+        self.assertEqual(len(out["no_after_hours_change"]), 9)
+        self.assertIn("AH chg", out["warning"])
+
+    def test_premarket_output_unchanged(self):
+        out = scan.run([scan.page(answer(universe(179)))])
+        self.assertNotIn("gap", out)
+        self.assertNotIn("warning", out)
+
+    def test_command_flag(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "eve.json"
+            f.write_text(json.dumps(answer(evening())))
+            buf = io.StringIO()
+            with mock.patch("fineprint.guardrails.load", return_value={"blocked": []}), \
+                    mock.patch("sys.argv", ["fp", "scan", "--file", str(f), "--after-hours"]), redirect_stdout(buf):
+                main()
+        out = json.loads(buf.getvalue())
+        self.assertTrue(out["complete"])
+        self.assertEqual(out["gap"], "after_hours")
+        self.assertTrue(all(r["gap_pct"] >= 4 for r in out["keep"]))
