@@ -1,0 +1,74 @@
+import tempfile
+import unittest
+from datetime import datetime
+from pathlib import Path
+
+from fineprint import graveyard
+
+
+class Graveyard(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.log = Path(self.dir.name) / "graveyard.jsonl"
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def add(self, setup="vwap", kind="rejected", when="2026-12-18T17:00:00", **kw):
+        return graveyard.add(setup, kind, kw.get("rule", "weekly review"), kw.get("reason", "no edge after 20"),
+                             kw.get("evidence"), log=self.log, now=datetime.fromisoformat(when))
+
+    def test_names_ignore_brackets_and_case(self):
+        self.assertEqual(graveyard.name(" [InPlay] "), "inplay")
+        with self.assertRaises(ValueError):
+            graveyard.name("rm -rf /")
+
+    def test_add_logs_the_rule_reason_and_evidence(self):
+        row = self.add(evidence="22 entries, 7 wins, -0.3R")
+        self.assertEqual((row["setup"], row["kind"], row["rule"]), ("vwap", "rejected", "weekly review"))
+        self.assertEqual(row["evidence"], "22 entries, 7 wins, -0.3R")
+        self.assertEqual(graveyard.load(self.log), [row])
+
+    def test_check_finds_a_buried_idea_and_its_history(self):
+        self.add()
+        c = graveyard.check("VWAP", graveyard.load(self.log))
+        self.assertTrue(c["buried"])
+        self.assertEqual(c["status"], "rejected")
+        self.assertEqual(len(c["history"]), 1)
+        self.assertFalse(graveyard.check("fades", graveyard.load(self.log))["buried"])
+
+    def test_burying_twice_is_refused_the_first_reason_stands(self):
+        self.add()
+        with self.assertRaises(ValueError):
+            self.add(reason="another reason")
+
+    def test_add_needs_a_known_kind_rule_and_reason(self):
+        with self.assertRaises(ValueError):
+            self.add(kind="revived")
+        with self.assertRaises(ValueError):
+            self.add(reason=" ")
+
+    def test_revive_unburies_and_records_when(self):
+        self.add("inplay", "retired", rule="setup drawdown stop")
+        with self.assertRaises(ValueError):
+            graveyard.revive("inplay", "", log=self.log)
+        graveyard.revive("inplay", "new test of 120 trades", log=self.log,
+                         now=datetime.fromisoformat("2026-12-21T08:00:00"))
+        rows = graveyard.load(self.log)
+        self.assertIsNone(graveyard.buried("inplay", rows))
+        self.assertEqual(graveyard.revived_at("inplay", rows), "2026-12-21T08:00:00")
+        with self.assertRaises(ValueError):
+            graveyard.revive("inplay", "again", log=self.log)
+        self.add("inplay", "retired", when="2026-12-28T08:00:00")  # can be buried again after a revive
+        self.assertEqual(graveyard.summary(graveyard.load(self.log))["rows"][0]["burials"], 2)
+
+    def test_summary_counts_buried_setups(self):
+        self.add("vwap")
+        self.add("fades", when="2026-12-19T17:00:00")
+        graveyard.revive("fades", "short side tested again", log=self.log)
+        s = graveyard.summary(graveyard.load(self.log))
+        self.assertEqual((s["setups"], s["buried"]), (2, 1))
+
+
+if __name__ == "__main__":
+    unittest.main()

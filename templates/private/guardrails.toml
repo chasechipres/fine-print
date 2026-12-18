@@ -12,9 +12,20 @@ max_option_premium_pct = 8       # options: max loss per order (debit paid, or s
 max_daily_deployed_pct = 100     # total opening cost per calendar day. Cautious: 50
 max_daily_loss_pct = 20          # no new entries once the account is this far below its first value today. Cautious: 10
 max_drawdown_pct = 30            # no new entries once the account is this far below its peak; you resume with `fp peak reset`
+max_weekly_loss_pct = 3          # paper only: no new entries until Monday once the account is this far below its first
+                                 # value of the week. At 5% risk a trade, one full loss trips it. 0 turns it off
+max_setup_drawdown_pct = 15      # paper only: a setup ([inplay], ...) stops taking entries, and goes to the graveyard,
+                                 # once its paper P/L is this far below its best (% of the paper start), unless
+                                 # [setup_test_drawdown] below gives its test's deepest drawdown. 0 turns it off
 min_option_dte = 3               # no opening options that expire sooner than this many days
 max_new_positions_per_day = 3    # opening orders per calendar day
 require_limit_orders = true      # opening orders must carry a limit price (stock dollar-amount orders excepted)
+
+# The deepest drawdown each setup showed in its test or replay data, in % of the account (paper only). A setup listed
+# here stops once its paper drawdown goes deeper than this; one not listed uses max_setup_drawdown_pct. Record a
+# setup here only from a test of enough trades (about 100): a short replay's worst is shallower than it should be.
+[setup_test_drawdown]
+# inplay = 12.0
 
 # --- blocked symbols ---
 # Any order in these symbols is refused (buys, sells, and options on them). Say why in private/CLAUDE.md.

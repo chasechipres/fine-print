@@ -15,6 +15,7 @@ Claude reads the news and filings behind each stock in play and fills a fixed fo
   rank      rank the pre-market gappers by this morning's volume against a normal day (the 15 to read)
   opt       the option for a pick (options only): implied vs expected move, a call, a debit spread or none
   winprob   the win-chance log (paper only): a forecast per shortlisted pick, scored by Brier once it closes
+  graveyard rejected and retired setups with the rule and reason, the setup drawdown stop's status, revive (owner)
   research  technicals + fundamentals for one or more tickers (Yahoo)
   check     dry-run an order (JSON) through the exact PreToolUse hook
   blocks    blocked symbols, logged wash-sale windows, limits and today's orders
@@ -305,6 +306,34 @@ def cmd_winprob(args) -> None:
     try:
         day = date.fromisoformat(args.date) if args.date else date.today()
         out(winprob.add(args.symbol, day, args.p, args.why or ""))
+    except ValueError as e:
+        sys.exit(f"refused: {e}")
+
+
+def cmd_graveyard(args) -> None:
+    """`fp graveyard`: bury a rejected or retired setup, check one before testing it again, list them, show the
+    setup drawdown stop, or (owner only) revive one."""
+    from . import exits, graveyard, guardrails, paper, record, setupstop
+
+    try:
+        if args.action == "add":
+            out(graveyard.add(args.setup, args.kind, args.rule or "", args.reason or "", args.evidence))
+        elif args.action == "revive":
+            out(graveyard.revive(args.setup, args.reason or ""))
+        elif args.action == "check":
+            out(graveyard.check(args.setup, graveyard.load()))
+        elif args.action == "setups":
+            if not paper.active():
+                sys.exit("refused: the setup drawdown stop is paper only, and paper trading isn't on")
+            st, journal, rows = paper.load(), record.load(), graveyard.load()
+            names = {graveyard.name(t) for e in journal if e.get("action") == "trade" and e.get("paper")
+                     for t in record.tags(e)}
+            names |= {graveyard.name(t) for p in exits.open_plans(exits.load()) for t in record.tags(p)}
+            names |= {r["setup"] for r in rows}
+            cfg = guardrails.load()
+            out([setupstop.status(n, cfg, journal, rows, st["starting_cash"], st["started"]) for n in sorted(names)])
+        else:
+            out(graveyard.summary(graveyard.load()))
     except ValueError as e:
         sys.exit(f"refused: {e}")
 
@@ -686,6 +715,18 @@ def main() -> None:
     wp.add_argument("--date", help="the read's date, YYYY-MM-DD (default: today)")
     wp.add_argument("--since", help="summary: forecasts from YYYY-MM-DD on")
 
+    gy = sub.add_parser("graveyard", help="rejected and retired setups, each with the rule that did it and why, so a "
+                                          "dead idea isn't retested; the setup drawdown stop (paper)")
+    gy.add_argument("action", choices=["add", "check", "list", "setups", "revive"],
+                    help="add: bury a setup or idea; check: is it buried, and its history; list: every setup; "
+                         "setups: each paper setup's drawdown against its limit; revive: the owner brings one back")
+    gy.add_argument("setup", nargs="?", default="", help="the setup's thesis tag (inplay), or a short idea name")
+    gy.add_argument("--kind", choices=["rejected", "retired"], default="rejected",
+                    help="add: rejected (tested or proposed, turned down) or retired (traded, then stopped)")
+    gy.add_argument("--rule", help="add: the gate, test or review that rejected it (e.g. 'weekly review 2026-12-18')")
+    gy.add_argument("--reason", help="add: why, in a line; revive: what changed since")
+    gy.add_argument("--evidence", help="add: the numbers behind it (trades, win rate, R, the sample's dates)")
+
     ah = sub.add_parser("ah", help="the after-hours entry test (paper only, simulated from bars, no orders)")
     ah.add_argument("action", choices=["add", "run", "summary"],
                     help="add: log an evening read as a candidate; run: simulate and log finished entries; "
@@ -836,13 +877,19 @@ def main() -> None:
         p.error("opt pick needs a symbol, --chain, --spot, --stop and --account")
     if args.cmd == "winprob" and args.action == "add" and (not args.symbol or args.p is None or not args.why):
         p.error("winprob add needs a symbol, --p and --why")
+    if args.cmd == "graveyard" and args.action in ("add", "check", "revive") and not args.setup:
+        p.error(f"graveyard {args.action} needs a setup name")
+    if args.cmd == "graveyard" and args.action == "add" and not (args.rule and args.reason):
+        p.error("graveyard add needs --rule and --reason")
+    if args.cmd == "graveyard" and args.action == "revive" and not args.reason:
+        p.error("graveyard revive needs --reason")
     if args.cmd == "read" and args.action == "show" and not args.symbol:
         p.error("read show needs a symbol")
     if args.cmd == "wash" and args.action == "add" and (not args.symbol or args.loss is None):
         p.error("wash add needs a symbol and --loss")
     {"research": cmd_research, "news": cmd_news, "read": cmd_read, "gate": cmd_gate, "orb": cmd_orb,
      "calibrate": cmd_calibrate, "overnight": cmd_overnight, "fades": cmd_fades, "vwap": cmd_vwap, "ah": cmd_ah,
-     "winprob": cmd_winprob, "opt": cmd_opt, "rank": cmd_rank, "scan": cmd_scan, "check": cmd_check, "blocks": cmd_blocks, "plan": cmd_plan, "exits": cmd_exits, "wash": cmd_wash,
+     "winprob": cmd_winprob, "graveyard": cmd_graveyard, "opt": cmd_opt, "rank": cmd_rank, "scan": cmd_scan, "check": cmd_check, "blocks": cmd_blocks, "plan": cmd_plan, "exits": cmd_exits, "wash": cmd_wash,
      "journal": cmd_journal, "monitor": cmd_monitor, "record": cmd_record,
      "size": cmd_size, "lock": cmd_lock, "peak": cmd_peak, "preflight": cmd_preflight, "init": cmd_init,
      "sync": cmd_sync, "paper": cmd_paper}[args.cmd](args)

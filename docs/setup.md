@@ -56,7 +56,7 @@ personal lands in the shared repo.
 | `README.md` | your track record | `fp record --readme` |
 | `reads/` | one read per candidate per day: the form Claude filled and the quotes behind it | Claude, via `fp read` |
 | `notes/` | weekly reviews | Claude |
-| `logs/` | `journal.jsonl` (every decision, citing its read), `wash_sales.jsonl` (loss exits), `fades.jsonl` (fade tracking), `afterhours.jsonl` (the after-hours test), `vwap.jsonl` (the VWAP second entry), `winprob.jsonl` (the win-chance log), `options.jsonl` (each pick's option choice) | Claude, via `fp` |
+| `logs/` | `journal.jsonl` (every decision, citing its read), `wash_sales.jsonl` (loss exits), `fades.jsonl` (fade tracking), `afterhours.jsonl` (the after-hours test), `vwap.jsonl` (the VWAP second entry), `winprob.jsonl` (the win-chance log), `graveyard.jsonl` (rejected and retired setups), `options.jsonl` (each pick's option choice) | Claude, via `fp` |
 | `state/` | `plans.json`, `ledger.jsonl`, `session.lock`, `paper_account.json` (synced); `account.json` (never leaves the machine) | `fp` and the hook |
 
 **Pick how it's stored:**

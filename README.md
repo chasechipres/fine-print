@@ -78,7 +78,8 @@ Three layers, each with one job:
 - **The hook enforces.** A Claude Code `PreToolUse` hook sees every Robinhood tool call. Orders are normalized and
   checked against hard limits (blocked symbols, the trading window, order size, the daily count, a daily loss
   stop, a drawdown pause, an exit plan on file); anything it can't parse or verify is refused. In paper mode it
-  refuses every real order, and the same checks run in `fp paper order`.
+  refuses every real order, and the same checks run in `fp paper order`, plus a weekly loss stop and a setup
+  drawdown stop that only the paper account has for now.
 
 ## A trading day
 
@@ -151,7 +152,10 @@ sequenceDiagram
 Whether the reads add an edge is **measured, not assumed**. `fp calibrate` checks whether high scores beat low
 ones, `fp winprob` scores Claude's pre-trade win chances with a Brier score, and three shadow strategies log
 simulated trades without placing orders: fading gaps that overstate their news (`fp fades`), a second entry back
-above VWAP (`fp vwap`) and an after-hours entry (`fp ah`). The details are in [Strategy](docs/strategy.md).
+above VWAP (`fp vwap`) and an after-hours entry (`fp ah`). Every idea that's turned down or stopped goes to a
+graveyard with the reason (`fp graveyard`), so it isn't quietly retested, and two paper kill switches cap the
+cost of being wrong: no new entries for the rest of the week after a 3% weekly loss, and a setup stops once its
+paper drawdown is deeper than its test ever showed. The details are in [Strategy](docs/strategy.md).
 
 ## Design decisions
 

@@ -133,6 +133,19 @@ open, each shortlisted pick gets a written chance that it wins if it fills, with
 and a calibration table by bucket. It changes nothing about the shortlist, entries, sizing or exits; judge it
 after about 30 closed forecasts.
 
+**The graveyard and the kill switches** are there so the bot can't fool itself and stays cheap while it learns.
+Every setup or idea that is turned down or stopped goes to `private/logs/graveyard.jsonl` with the rule or test
+that did it and why (`fp graveyard add`), and an idea is checked there before it's tested or proposed again
+(`fp graveyard check`): a dead idea retested later looks new and gets a second, luckier chance. Candidate trades
+the gate fails are already in the journal as skips, so the graveyard holds the setups and ideas, not each trade.
+Two paper-only stops cap what a bad week or a broken setup can cost. The weekly loss stop: once the paper account
+is 3% below its first value of the week, no new entries until Monday. The setup drawdown stop: a setup (a thesis
+tag such as `[inplay]`) stops once its paper drawdown is deeper than the worst its test or replay showed, and is
+retired to the graveyard until you revive it (`fp graveyard revive`). No test of enough trades exists for
+`[inplay]` yet, so until one is recorded in `[setup_test_drawdown]` it stops at 15% of the paper start. Replays
+over days the model may have seen in training look better than the live result will, which is why only forward
+paper trades count toward the stop and why a short replay's worst drawdown makes a poor limit.
+
 **The option choice** is logged for every pick (`fp opt summary`): the expected and implied moves, the choice
 and why, and the trade's result from the journal. After about 30 closed trades it answers the question options
 add: do picks where the read expected more than the price implied pay better than the rest?

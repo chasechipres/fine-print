@@ -6,7 +6,9 @@ place_option_order, and orders go through `fp paper order` instead. The file syn
 source: quotes come from get_equity_quotes / get_option_quotes and are passed in as `--quote KEY=BID,ASK`.
 
 The same guardrails apply as to a real order (blocked symbols, size and daily caps against the paper account's
-value, an exit plan before an entry, the daily loss stop and the drawdown pause).
+value, an exit plan before an entry, the daily loss stop and the drawdown pause), plus two kill switches that only
+the paper account has for now: the weekly loss stop (dailyloss.py, max_weekly_loss_pct) and the setup drawdown
+stop (setupstop.py).
 
 Fills, kept on the conservative side:
 - market: buys at the ask, sells at the bid.
@@ -35,7 +37,7 @@ import re
 from datetime import date, datetime
 from pathlib import Path
 
-from . import dailyloss, exits, guardrails, paths
+from . import dailyloss, exits, guardrails, paths, setupstop
 
 PAPER = paths.STATE / "paper_account.json"
 CONTRACT_RE = re.compile(r"^([A-Z.]+) (\d{4}-\d{2}-\d{2}) (\d+(?:\.\d+)?)([CP])$")
@@ -267,7 +269,7 @@ def _apply_fill(state: dict, o: dict, px: float, now: str) -> dict:
 
 def order(key: str, side: str, qty: float, typ: str, limit: float | None = None, stop: float | None = None,
           quotes: dict | None = None, path: Path | None = None, cfg: dict | None = None, today: date | None = None,
-          has_plan=exits.has_entry_plan, now: str | None = None) -> dict:
+          has_plan=exits.has_entry_plan, now: str | None = None, setup_stop=setupstop.check_symbol) -> dict:
     """Place a paper order; fill it now if the quote allows, else it rests until `check`."""
     path = path or PAPER
     state, now = load(path), now or _now()
@@ -310,7 +312,10 @@ def order(key: str, side: str, qty: float, typ: str, limit: float | None = None,
             lim = (cfg or guardrails.load())["limits"]
             ok, why = dailyloss.check(state["value"], now[:10],
                                       lim.get("max_daily_loss_pct", dailyloss.DEFAULT_PCT),
-                                      lim.get("max_drawdown_pct", dailyloss.DEFAULT_DRAWDOWN_PCT))
+                                      lim.get("max_drawdown_pct", dailyloss.DEFAULT_DRAWDOWN_PCT),
+                                      lim.get("max_weekly_loss_pct", dailyloss.DEFAULT_WEEKLY_PCT))
+            if ok:
+                ok, why = setup_stop(k["symbol"], state, cfg or guardrails.load(), now)
             reason = reason if ok else why
     if ok and side == "buy" and typ == "market" and k["key"] in quotes:
         cost = quotes[k["key"]][1] * qty * k["mult"]
@@ -396,7 +401,8 @@ def summary(state: dict) -> dict:
                               "unrealized": round((p["mark"] - p["avg_cost"]) * p["qty"] * p["mult"], 2)}
                           for k, p in state["positions"].items()},
             "open_orders": [o for o in state["orders"] if o["state"] == "open"],
-            "day": {"start_value": state["value"]["start_value"], "peak_value": state["value"]["peak_value"]}}
+            "day": {"start_value": state["value"]["start_value"], "peak_value": state["value"]["peak_value"],
+                    "week_start_value": state["value"].get("week_start_value")}}
 
 
 def status(quotes: dict | None = None, path: Path | None = None, now: str | None = None) -> dict:

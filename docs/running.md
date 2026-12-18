@@ -38,6 +38,8 @@ uv run fp fades --summary                       # do gaps bigger than their news
 uv run fp ah summary                            # after-hours test entries vs the 9:30 entries (no orders)
 uv run fp vwap --summary                        # a second entry back above VWAP for reads with no breakout (no orders)
 uv run fp winprob summary                       # the win-chance log (paper): Brier score and calibration by bucket
+uv run fp graveyard check vwap                  # was this idea rejected before, and why? (check before retesting it)
+uv run fp graveyard setups                      # each paper setup's drawdown against its stop
 uv run fp opt summary                           # option picks by choice: expected vs implied move, wins, P/L
 uv run fp blocks                                # blocked symbols, limits, today's orders
 uv run fp exits                                 # open plans vs current prices
@@ -131,6 +133,7 @@ uv run fp lock release && uv run fp sync -m "handoff"
 | `private/logs/afterhours.jsonl` | the after-hours entry test: evening candidates and their simulated entries |
 | `private/logs/vwap.jsonl` | the VWAP second entry: each passing read with no 9:30 breakout and its simulated entry back above VWAP |
 | `private/logs/options.jsonl` | each pick's option choice: the implied and expected moves, a call, a spread or none, and why |
+| `private/logs/graveyard.jsonl` | rejected and retired setups and ideas, each with the rule or test that did it and why, plus revives |
 | `private/logs/winprob.jsonl` | the win-chance log (paper): each shortlisted pick's forecast chance of a win and its reason, scored from the journal |
 | `private/notes/reviews/` | weekly review: P/L, calibration, what the gate missed, rule changes Claude proposes |
 
