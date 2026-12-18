@@ -65,6 +65,8 @@ uv run fp ah add SYMBOL --date YYYY-MM-DD --news-at YYYY-MM-DDTHH:MM   # after-h
 uv run fp ah run | ah summary [--since YYYY-MM-DD]   # simulate the after-hours entries | compare them with 9:30
 uv run fp vwap [--date YYYY-MM-DD | --since YYYY-MM-DD] [--summary]   # the VWAP second entry (simulated, no orders)
 uv run fp winprob add SYMBOL --p 0.45 --why "..." | winprob summary [--since YYYY-MM-DD]   # win-chance log (paper)
+uv run fp graveyard add SETUP --kind rejected|retired --rule "..." --reason "..." [--evidence "..."]   # bury an idea
+uv run fp graveyard check SETUP | graveyard list | graveyard setups   # buried before? | all | paper setups' drawdown stop
 uv run fp research SYMBOL                   # technicals + fundamentals (Yahoo): trend, ATR, sector, earnings
 uv run fp size --account PX --entry PX --stop PX
 uv run fp check place_equity_order '<args JSON>'   # dry-run the exact hook
@@ -205,7 +207,11 @@ one line and stop (after steps 5 and 6, if they apply).
 2. **Account:** live, `get_portfolio` (the hook needs today's value before any entry), buying power and today's
    P/L; paper, `fp paper status`. The hook (and paper) refuse entries once the account is `max_daily_loss_pct`
    below its first value of the day or `max_drawdown_pct` below its peak (`peak show`); then place no entries
-   and notify the user. Only the user resets the peak.
+   and notify the user. Only the user resets the peak. Paper adds two kill switches: the weekly loss stop (no
+   entries until Monday once the account is `max_weekly_loss_pct` below its first value of the week; it lifts by
+   itself) and the setup drawdown stop (a setup whose paper drawdown is deeper than its test's worst, or
+   `max_setup_drawdown_pct`, is retired to the graveyard; `fp graveyard setups` shows where each stands). Only the
+   user revives a retired setup (`fp graveyard revive`).
 3. **Scan** with `preview_scan` (check `get_scanner_datapoints` if an expression is refused):
    gap `changeFromCloseAllDayRatio(candlePeriod="1d")` above `0.04` (from the official 4 PM close; the scanner's
    "% Change"); `price` above `5`; average volume
@@ -378,6 +384,11 @@ Write `private/notes/reviews/YYYY-MM-DD.md` from the journal, `fp record`, `fp c
   price implies pay? Report counts until about 30 closed trades; propose nothing from them before then
 - skipped reads that ran anyway (a sample, checked against their day's chart): what the gate missed
 - the watcher (`fp monitor --stats`), Claude usage, data-source gaps (`fp news` errors)
+- **graveyard:** `fp graveyard setups` (each paper setup's drawdown against its stop) and `fp graveyard list`.
+  Before proposing a rule change or a new setup, `fp graveyard check <name>`: if it was buried, say when and why,
+  and what's different now. When the user turns a proposal down, or a measured test (fades, VWAP, after-hours,
+  options) is judged after its sample and dropped, `fp graveyard add <name> --kind rejected --rule "weekly review
+  <date>" --reason "..." --evidence "<counts, win rate, R>"`
 - rule changes worth proposing. Propose them to the user; don't change the rules on your own.
 
 ## Schedule
@@ -414,7 +425,7 @@ resting stop.
 - **Options only:** long calls or call debit spreads, chosen by `fp opt`; no shares, and never a short option
   outside a debit spread. Expiries at least `min_option_dte` days out (no 0DTE), sold the same day.
 - **Notify the user** with `PushNotification` (one line, no markdown) on real events only: an entry fills, an
-  exit (with its P/L), the daily loss stop or drawdown pause trips, the session lock is refused, Robinhood fails,
+  exit (with its P/L), the daily loss stop, drawdown pause, weekly loss stop or setup drawdown stop trips, the session lock is refused, Robinhood fails,
   or a data source is down for the whole pre-market cycle. Never for routine checks.
 - Commit `private/` only with `fp sync`; its `.gitignore` keeps `state/account.json` and other local files out.
   Nothing personal goes in the public repo. The pre-commit hook scans both repos for secrets; don't skip it with

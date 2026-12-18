@@ -24,9 +24,10 @@ class Paper(unittest.TestCase):
     def tearDown(self):
         self.dir.cleanup()
 
-    def order(self, key, side, qty, typ="limit", limit=None, stop=None, quotes=None, plan=True):
+    def order(self, key, side, qty, typ="limit", limit=None, stop=None, quotes=None, plan=True, now=NOW, today=TODAY,
+              setup_stop=lambda symbol, state, cfg, now: (True, "ok")):
         return paper.order(key, side, qty, typ, limit, stop, quotes or {}, path=self.path, cfg=self.cfg,
-                           today=TODAY, has_plan=lambda s: plan, now=NOW)
+                           today=today, has_plan=lambda s: plan, now=now, setup_stop=setup_stop)
 
     def test_marketable_buy_fills_at_the_ask_and_moves_cash(self):
         r = self.order("CRWV", "buy", 10, limit=53.10, quotes={"CRWV": (53.00, 53.05)})
@@ -276,6 +277,38 @@ class Paper(unittest.TestCase):
         self.order("CRWV", "buy", 20, limit=53.10, quotes={"CRWV": (53.00, 53.05)})
         r = self.order("NVDA", "buy", 1, limit=200, quotes={"CRWV": (30.0, 30.1), "NVDA": (199.9, 200)})
         self.assertRegex(r["refused"], "daily loss stop|drawdown pause")
+
+    def test_weekly_loss_stop_refuses_new_entries_until_monday(self):
+        self.order("CRWV", "buy", 10, limit=53.10, quotes={"CRWV": (53.00, 53.05)})
+        down = {"CRWV": (38.0, 38.1), "NVDA": (199.9, 200)}  # paper value 1500 -> 1350: -10% (the daily stop is 20%)
+        r = self.order("NVDA", "buy", 1, limit=200, quotes=down)
+        self.assertRegex(r["refused"], "weekly loss stop: down 10.0% this week")
+        self.assertIn("until Monday 2026-11-09", r["refused"])
+        self.assertEqual(paper.load(self.path)["value"]["week_start_value"], 1500)
+        # The next Monday starts a new week from that day's first value, so it lifts by itself.
+        r = self.order("NVDA", "buy", 1, limit=200, quotes=down, now="2026-11-09T09:40:00", today=date(2026, 11, 9))
+        self.assertNotIn("refused", r)
+        self.assertEqual(paper.load(self.path)["value"]["week_start_value"], 1350)
+
+    def test_weekly_loss_stop_is_configurable_and_zero_turns_it_off(self):
+        self.order("CRWV", "buy", 10, limit=53.10, quotes={"CRWV": (53.00, 53.05)})
+        down = {"CRWV": (47.0, 47.1), "NVDA": (199.9, 200)}  # -4%: under the default 8%
+        self.assertNotIn("refused", self.order("NVDA", "buy", 1, limit=200, quotes=down))
+        self.cfg["limits"]["max_weekly_loss_pct"] = 3
+        self.assertRegex(self.order("NVDA", "buy", 1, limit=200, quotes=down)["refused"], "weekly loss stop: down 4.0%")
+        self.cfg["limits"]["max_weekly_loss_pct"] = 0
+        self.assertNotIn("refused", self.order("NVDA", "buy", 1, limit=200, quotes=down))
+
+    def test_setup_drawdown_stop_refuses_entries_but_never_exits(self):
+        stopped = lambda symbol, state, cfg, now: (False, f"setup drawdown stop: inplay retired ({symbol})")
+        r = self.order("NVDA", "buy", 1, limit=200, quotes={"NVDA": (199.9, 200)}, setup_stop=stopped)
+        self.assertEqual(r["refused"], "setup drawdown stop: inplay retired (NVDA)")
+        self.order("CRWV", "buy", 10, limit=53.10, quotes={"CRWV": (53.00, 53.05)})
+
+        def never(*a):
+            raise AssertionError("an exit must not consult the setup stop")
+        r = self.order("CRWV", "sell", 10, limit=52.0, quotes={"CRWV": (53.00, 53.05)}, setup_stop=never)
+        self.assertIn("fill", r)
 
     def test_hook_refuses_real_orders_while_paper_is_on(self):
         event = {"tool_name": "mcp__robinhood-trading__place_equity_order",

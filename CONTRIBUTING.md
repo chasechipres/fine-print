@@ -42,7 +42,9 @@ fine-print/                 shared (this repo)
 │   ├── exits.py            exit plans and the exit check
 │   ├── monitor.py          the watcher: wakes the session when a level is crossed
 │   ├── paper.py            paper trading: a simulated account that takes the orders instead of Robinhood
-│   ├── dailyloss.py        daily loss stop and drawdown pause
+│   ├── dailyloss.py        daily loss stop, weekly loss stop (paper) and drawdown pause
+│   ├── setupstop.py        the setup drawdown stop: a setup past its test's worst drawdown stops (paper)
+│   ├── graveyard.py        rejected and retired setups, with the rule and reason, so they aren't retested
 │   ├── news.py             SEC filings (EDGAR) and news headlines (Alpaca) for the reads
 │   ├── reads.py            the catalyst read: the form Claude fills, stored and calibrated
 │   ├── gate.py             a strategy's entry rules, and the opening-range order

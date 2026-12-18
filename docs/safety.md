@@ -44,6 +44,8 @@ entries until it has today's:
 | Per day | ≤ 3 new positions, ≤ 100% of the account deployed (an entry Robinhood reports cancelled or rejected unfilled stops counting once Claude reads its order state; a partial fill counts what filled) |
 | Daily loss stop | no new entries once the account is 20% below its first `get_portfolio` value of the day (`max_daily_loss_pct`); exits always pass |
 | Drawdown pause | no new entries once the account is 30% below its highest recorded value (`max_drawdown_pct`); you resume it with `fp peak reset` |
+| Weekly loss stop | paper only: no new entries until Monday once the paper account is 8% below its first value of the week (`max_weekly_loss_pct`); it lifts by itself |
+| Setup drawdown stop | paper only: a setup (a thesis tag like `[inplay]`) stops taking entries once its paper drawdown is deeper than its test's worst (`[setup_test_drawdown]`), or 15% of the paper start with no test recorded (`max_setup_drawdown_pct`); it goes to the graveyard, and you bring it back with `fp graveyard revive` |
 | Blocked both ways | nothing by default; the template has commented-out examples (index funds you also buy elsewhere, stocks you hold elsewhere) |
 
 Claude can't edit `private/state/`: it's on its deny list, and only `fp` commands change it. Editing the hook
