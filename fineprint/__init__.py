@@ -16,6 +16,7 @@ Claude reads the news and filings behind each stock in play and fills a fixed fo
   opt       the option for a pick (options only): implied vs expected move, a call, a debit spread or none
   winprob   the win-chance log (paper only): a forecast per shortlisted pick, scored by Brier once it closes
   graveyard rejected and retired setups with the rule and reason, the setup drawdown stop's status, revive (owner)
+  quant     the five quant checks on each setup's paper record: luck, tries, edge, size, sealed test (read-only)
   research  technicals + fundamentals for one or more tickers (Yahoo)
   check     dry-run an order (JSON) through the exact PreToolUse hook
   blocks    blocked symbols, logged wash-sale windows, limits and today's orders
@@ -309,6 +310,40 @@ def cmd_winprob(args) -> None:
         out(winprob.add(args.symbol, day, args.p, args.why or ""))
     except ValueError as e:
         sys.exit(f"refused: {e}")
+
+
+def cmd_quant(args) -> None:
+    """`fp quant`: the five quant checks on each setup's closed paper trades. Reads only; writes nothing."""
+    from . import dailyloss, graveyard, guardrails, paper, quant, record, winprob
+
+    try:
+        st = paper.load()
+    except ValueError as e:
+        sys.exit(f"refused: {e}")
+    try:
+        lim = guardrails.load()["limits"]
+        max_dd = float(lim.get("max_drawdown_pct", dailyloss.DEFAULT_DRAWDOWN_PCT))
+    except FileNotFoundError:
+        max_dd = dailyloss.DEFAULT_DRAWDOWN_PCT
+    before = {}
+    for item in args.before or []:
+        setup, _, value = item.partition("=")
+        try:
+            before[graveyard.name(setup)] = float(value)
+        except ValueError:
+            sys.exit(f"refused: --before takes SETUP=VALUE (the earlier test's result, any unit), not {item!r}")
+    shadow = {}
+    for idea, fname in quant.SHADOW_LOGS.items():
+        f = LOG_DIR / fname
+        shadow[idea] = sum(1 for line in f.read_text(encoding="utf-8").splitlines() if line.strip()) if f.exists() else 0
+    journal = record.load()
+    rep = quant.report(journal, graveyard.load(), shadow, st["starting_cash"], max_dd,
+                       since=args.since or st["started"][:10], cost_pct=args.cost_pct, before=before,
+                       extra_tries=args.extra_tries, runs=args.runs, winprob=winprob.summary(winprob.load(), journal))
+    if args.json:
+        out(rep)
+    else:
+        print(quant.render(rep))
 
 
 def cmd_graveyard(args) -> None:
@@ -741,6 +776,18 @@ def main() -> None:
     wp.add_argument("--date", help="the read's date, YYYY-MM-DD (default: today)")
     wp.add_argument("--since", help="summary: forecasts from YYYY-MM-DD on")
 
+    from . import quant
+    qt = sub.add_parser("quant", help="the five quant checks (luck, tries, edge, size, sealed test) on each setup's "
+                                      "closed paper trades; read-only")
+    qt.add_argument("--since", help="closed trades from YYYY-MM-DD on (default: the paper account's start)")
+    qt.add_argument("--cost-pct", type=float, default=quant.COST_PCT,
+                    help="assumed round-trip cost, %% of the premium (fees and slippage past the paper fill)")
+    qt.add_argument("--before", action="append", metavar="SETUP=VALUE",
+                    help="the setup's earlier test or replay result (only its sign is used); repeat per setup")
+    qt.add_argument("--extra-tries", type=int, default=0, help="ideas tested that no log holds (replays, by hand)")
+    qt.add_argument("--runs", type=int, default=quant.RUNS, help="simulated traders and sizing runs")
+    qt.add_argument("--json", action="store_true", help="the full numbers as JSON instead of the tables")
+
     gy = sub.add_parser("graveyard", help="rejected and retired setups, each with the rule that did it and why, so a "
                                           "dead idea isn't retested; the setup drawdown stop (paper)")
     gy.add_argument("action", choices=["add", "check", "list", "setups", "revive"],
@@ -918,7 +965,7 @@ def main() -> None:
         p.error("wash add needs a symbol and --loss")
     {"research": cmd_research, "news": cmd_news, "read": cmd_read, "gate": cmd_gate, "orb": cmd_orb,
      "calibrate": cmd_calibrate, "overnight": cmd_overnight, "fades": cmd_fades, "vwap": cmd_vwap, "ah": cmd_ah,
-     "winprob": cmd_winprob, "graveyard": cmd_graveyard, "opt": cmd_opt, "rank": cmd_rank, "scan": cmd_scan, "check": cmd_check, "blocks": cmd_blocks, "plan": cmd_plan, "exits": cmd_exits, "wash": cmd_wash,
+     "winprob": cmd_winprob, "graveyard": cmd_graveyard, "quant": cmd_quant, "opt": cmd_opt, "rank": cmd_rank, "scan": cmd_scan, "check": cmd_check, "blocks": cmd_blocks, "plan": cmd_plan, "exits": cmd_exits, "wash": cmd_wash,
      "journal": cmd_journal, "monitor": cmd_monitor, "record": cmd_record,
      "size": cmd_size, "lock": cmd_lock, "peak": cmd_peak, "preflight": cmd_preflight, "init": cmd_init,
      "sync": cmd_sync, "site": cmd_site, "paper": cmd_paper}[args.cmd](args)

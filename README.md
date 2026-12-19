@@ -155,7 +155,10 @@ simulated trades without placing orders: fading gaps that overstate their news (
 above VWAP (`fp vwap`) and an after-hours entry (`fp ah`). Every idea that's turned down or stopped goes to a
 graveyard with the reason (`fp graveyard`), so it isn't quietly retested, and two paper kill switches cap the
 cost of being wrong: no new entries for the rest of the week after an 8% weekly loss, and a setup stops once its
-paper drawdown is deeper than its test ever showed. The details are in [Strategy](docs/strategy.md).
+paper drawdown is deeper than its test ever showed. `fp quant` puts each setup's paper record through five
+checks before its result counts as more than luck: could no-edge traders have drawn it, does it clear the bar for
+every idea tried, what is one trade worth after costs, what drawdown its size brings, and does the forward record
+keep the earlier test's sign. The details are in [Strategy](docs/strategy.md).
 
 ## Design decisions
 
