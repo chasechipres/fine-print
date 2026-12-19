@@ -146,6 +146,25 @@ retired to the graveyard until you revive it (`fp graveyard revive`). No test of
 over days the model may have seen in training look better than the live result will, which is why only forward
 paper trades count toward the stop and why a short replay's worst drawdown makes a poor limit.
 
+**The quant checks** (`fp quant`, read-only) ask whether a setup's paper record is more than luck, with five
+tests run in code on its closed paper trades. Every number is in R, the P/L per $1 of premium (the most a long call
+or debit spread can lose), after an assumed round-trip cost (`--cost-pct`, 3% of the premium: paper fills already
+cross the spread on market and stop exits, but a limit entry can fill at the mid, which a real one often won't).
+
+| Check | Computes | Passes if |
+|---|---|---|
+| Luck | where the setup's total ranks among 10,000 simulated traders with no edge and the same volatility | above 95% of them |
+| Tries | the t-stat the best of N no-edge ideas reaches 95% of the time, Φ⁻¹(0.95^(1/N)), with N every idea tried: graveyard setups, tagged setups, shadow tests, plus `--extra-tries` | its t-stat beats that bar |
+| Edge | win rate, average win and loss, and what one trade earns after costs | above zero |
+| Size | 10,000 runs of 1,000 trades drawn from its own results, at 1%, 2% and 5% risk: the median result and the 95% worst drawdown | at the bot's 5% risk, that drawdown stays inside the drawdown pause |
+| Sealed test | the forward paper total, never a replay of past days | above zero, and the same sign as the earlier test (`--before inplay=57`) |
+
+The rules were built on replays, and replays leak (a model reading an old day may remember how it ended), so the
+forward paper trades are the sealed data; `--since` seals from a later date, such as the last rule change. A setup
+under 100 closed trades shows its numbers but no pass ("too few"), and the report ends with one table per setup:
+check, result, why. Simulations use fixed seeds, so the same data gives the same report. It writes nothing and
+changes no trade, size or limit.
+
 **The option choice** is logged for every pick (`fp opt summary`): the expected and implied moves, the choice
 and why, and the trade's result from the journal. After about 30 closed trades it answers the question options
 add: do picks where the read expected more than the price implied pay better than the rest?
