@@ -141,7 +141,10 @@ sequenceDiagram
    and open-risk caps, no revenge trades) and an exit plan on file before any order, or the hook refuses it.
 5. **The option** (`fp opt pick`): the read's expected move is set against the move the option price implies.
    If the read expects more and a call's expected gain beats its spread and a day of decay, it buys the call;
-   otherwise a call debit spread if that clears both legs' costs; otherwise nothing. The expiry is the nearest
+   otherwise a call debit spread if that clears both legs' costs; otherwise nothing. Thin options are no trade:
+   every leg needs a spread within 10% of its mid (20% for a spread's short call), open interest of 100 or more
+   and a quote under 120 seconds old (a quote with no time only warns), and each failed check is logged with its
+   value and limit. The expiry is the nearest
    at least 3 days out (never 0DTE). Size: a stop-out costs about 5% of the account, and never more debit than
    the hook's option limit.
 6. **Place it:** a limit order through the hook into the paper account (or Robinhood, live), journaled with the

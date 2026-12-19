@@ -292,10 +292,13 @@ For each shortlisted ticker, in rank order:
 7. **The option:** `get_option_instruments` for that expiry's calls from the strike just below the stock to one
    past the stock x (1 + the read's `expected_move_pct`), `get_option_quotes` for them and for the put at the
    strike nearest the stock. Write them to a file as `{"expiration": ..., "calls": [{"strike", "bid", "ask", "iv",
-   "delta", "theta", "open_interest"}, ...], "put": {"strike", "bid", "ask"}}` (the quotes' `implied_volatility`,
-   `delta`, `theta`, `open_interest` as given) and run `fp opt pick SYMBOL --chain <file> --spot <stock ask> --stop <stop> --account <value>`. It
+   "delta", "theta", "open_interest", "updated_at"}, ...], "put": {"strike", "bid", "ask"}}` (the quotes'
+   `implied_volatility`, `delta`, `theta`, `open_interest` and `updated_at` as given, never filled in or
+   guessed: a missing open interest is a liquidity skip, a missing quote time a warning) and run `fp opt pick SYMBOL --chain <file> --spot <stock ask> --stop <stop> --account <value>`. It
    logs the implied and expected moves and picks a `call`, a `spread` (a call debit spread, keyed "SYM EXP
-   LONG/SHORTC") or `none`. `none` is a `skip` with its reason, and `plan close`.
+   LONG/SHORTC") or `none`. `none` is a `skip` with its reason, and `plan close`. A liquidity skip's reason has
+   one line per failed check (contract, check, value, limit), also in `private/logs/liquidity.jsonl`; quote those
+   lines in the cycle summary, and any `liquidity_warnings` lines too.
 8. **Place it:** `journal SYMBOL trade --type <call|spread> --source read:<today>/SYMBOL --confidence <read's
    confidence>`, then a buy limit at the pick's `limit`, `contracts` of them, `time_in_force: gfd`. Paper:
    `fp paper order "<key>" --side buy --qty <contracts> --limit <limit> --quote <each leg>=BID,ASK`. Live:

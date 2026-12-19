@@ -42,8 +42,11 @@ A second scan adds large caps ($10B or more) gapping 2% or more, up to 5 a day, 
 liquid option markets that big companies have. On a broad rally that scan can match hundreds of names (369 on
 2026-12-17), so it's paged by price until every match is in, and the cycle summary counts the names it dropped by
 reason: blocked, already in the first scan, a stale gap, under the cap floor, no market cap, ranked out, or failed
-at the gate. `fp opt` skips any pick whose at-the-money call's spread is over 10% of its mid or whose open
-interest is under 100.
+at the gate. `fp opt` checks liquidity on every leg it would trade and skips when a check fails: the
+at-the-money call's spread over 10% of its mid (20% for a debit spread's short call), open interest under 100 or
+missing, or a quote more than 120 seconds old. A quote with no time isn't a skip: the pick goes on with a
+warning. A thin short call takes only the spread off the table. Each failed check, and each warning, is one line
+in `private/logs/liquidity.jsonl`: the contract, the check, the value and the limit.
 
 Each candidate gets one **read**, a fixed form saved with `fp read add`: the catalyst type, whether it's new, its
 materiality (1-5, with a written rubric), whether the gap is smaller than, about right for, or bigger than the

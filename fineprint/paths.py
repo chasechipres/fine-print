@@ -8,7 +8,7 @@ private/
     reads/             catalyst reads, one per ticker per day (`fp read add`)
     notes/             weekly reviews
     logs/              journal.jsonl, wash_sales.jsonl, fades.jsonl, afterhours.jsonl, vwap.jsonl, winprob.jsonl,
-                       options.jsonl
+                       options.jsonl, liquidity.jsonl
     state/             plans.json, ledger.jsonl, session.lock, paper_account.json (synced); account.json and
                        site_sent.json (local only)
 """
