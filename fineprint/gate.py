@@ -6,8 +6,10 @@ middle of a cycle.
 
 Strategies:
     inplay-long   a stock in play gapping up on real, new, material news the gap doesn't already price in.
-                  Materiality 4 or more after the challenge, or 3 or more on the earnings path (an earnings
-                  read with a gap of EARNINGS_MIN_GAP_PCT or more); every other check is the same on both.
+                  Materiality 4 or more, or 3 or more on the earnings path (an earnings read with a gap of
+                  EARNINGS_MIN_GAP_PCT or more); every other check is the same on both. The challenge pass
+                  blocks a read it breaks; a "weakened" verdict is kept for calibration and doesn't lower the
+                  score (it took a point off until 2026-12-19 and lowered every long-catalyst 4 since Dec 2).
                   The large-cap path: a stock worth LARGE_CAP_MIN_USD_B ($ billions) or more, by the read's
                   market_cap_b, is in play from a gap of LARGE_CAP_MIN_GAP_PCT: big companies move less on the
                   same news, and their options are the liquid ones. Every other check still applies.
@@ -40,9 +42,9 @@ LARGE_CAP_MIN_GAP_PCT = 2.0
 
 
 def materiality(read: dict) -> int:
-    """The score after the challenge pass, which can only lower it."""
-    verdict = read["challenge"]["verdict"]
-    return read["materiality"] - (1 if verdict == "weakened" else 0)
+    """The score the gate uses: the read's own. A "weakened" challenge no longer takes a point off (the rubric
+    already asks for a quote behind a 4); "broken" fails the challenge check instead."""
+    return read["materiality"]
 
 
 def earnings_path(read: dict) -> bool:
@@ -76,7 +78,7 @@ def inplay_long(read: dict) -> list[tuple[str, bool, str]]:
         ("catalyst", cat in LONG_CATALYSTS, f"{cat} (needs one of {', '.join(LONG_CATALYSTS)})"),
         ("new", read["is_new"] is True, "new information" if read["is_new"] else "a rehash of older news"),
         ("materiality", materiality(read) >= floor,
-         f"{materiality(read)} after the challenge (min {floor}{path})"),
+         f"{materiality(read)} (min {floor}{path})"),
         ("gap_fits_news", read["gap_fits_news"] in ("under", "fits"),
          f"{read['gap_fits_news']} (a gap bigger than the news has little left)"),
         ("red_flags", not read["red_flags"], ", ".join(read["red_flags"]) or "none"),
