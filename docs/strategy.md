@@ -48,16 +48,18 @@ interest is under 100.
 Each candidate gets one **read**, a fixed form saved with `fp read add`: the catalyst type, whether it's new, its
 materiality (1-5, with a written rubric), whether the gap is smaller than, about right for, or bigger than the
 news, red flags (dilution, going concern, a pending offering, promotion), the exact quotes behind each field, and
-a confidence. A second pass argues the other side and can only lower the read. Every field must come from a
-quote; a fact the sources don't state is `null`, never a guess.
+a confidence. A second pass argues the other side: it can break the read (no trade) or mark it weakened (kept
+for calibration), never raise it. Every field must come from a quote; a fact the sources don't state is `null`,
+never a guess.
 
 ## From read to order
 
 1. **Gate** (`fp gate`): the catalyst is earnings, guidance, a contract with a dollar figure, an approval or a
-   product; it's new; materiality is at least 4 after the challenge; the stock gapped up at least 4%; the gap
-   fits or understates the news; no red flags; confidence at least 0.5. Any FAIL is a skip, journaled with the
-   read it cites. **The earnings path:** an earnings read needs only materiality 3 when the gap is 8% or more;
-   every other check still applies (an operational or mixed beat, a gap that fits or understates the news).
+   product; it's new; materiality is at least 4; the challenge pass didn't break the read; the stock
+   gapped up at least 4%; the gap fits or understates the news; no red flags; confidence at least 0.5. Any FAIL
+   is a skip, journaled with the read it cites. **The earnings path:** an earnings read needs only materiality 3
+   when the gap is 8% or more; every other check still applies (an operational or mixed beat, a gap that fits or
+   understates the news).
    **The large-cap path:** a company worth $10B or more is in play from a gap of 2%: big companies move less on
    the same news, and theirs are the option markets tight enough to trade. A second scan adds up to 5 of them a
    day; every other check still applies.
@@ -92,9 +94,9 @@ quote; a fact the sources don't state is `null`, never a guess.
 
 The weekly review asks one question above all: **do the reads predict anything?** `fp calibrate` lines every
 read up with the P/L of the trade that cited it: do materiality 5s beat 4s, does a gap that understates the news
-beat one that fits, which catalysts work, and whether a gap that formed overnight (by 4 AM ET, in the after-hours
-or the 23/5 overnight session) behaves differently from one that formed in the morning pre-market. After about 30
-trades:
+beat one that fits, which catalysts work, whether reads the challenge weakened do worse than ones it left
+standing, and whether a gap that formed overnight (by 4 AM ET, in the after-hours or the 23/5 overnight session)
+behaves differently from one that formed in the morning pre-market. After about 30 trades:
 
 - **If the scores separate winners from losers,** the reads add an edge: tighten the gate toward the best scores.
 - **If they don't,** the reads aren't adding anything and the strategy is just the breakout rule. Then the

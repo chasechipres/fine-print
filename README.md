@@ -34,7 +34,7 @@ flowchart LR
     end
     subgraph CL [Claude Code session · judgment]
         RD{{"Read the documents<br/>fill the fixed form"}}
-        CH{{"Challenge pass<br/>can only lower it"}}
+        CH{{"Challenge pass<br/>broken = no trade"}}
     end
     subgraph CODE [fineprint package · decisions]
         GT["Gate<br/>fp gate"]
@@ -71,7 +71,7 @@ Three layers, each with one job:
 - **Claude reports.** It reads 8-Ks, press releases and headlines and fills a fixed form: the catalyst type,
   whether it's new, materiality on a written 1-5 rubric, whether the gap understates or overstates the news, red
   flags, and the exact quote behind every field. A fact the sources don't state is `null`, never a guess. A
-  second pass argues the other side and can only lower the score.
+  second pass argues the other side: it can break a read (no trade), never raise it.
 - **Code decides.** The entry rules, the entry level, the option, the size and the exits are plain Python in
   `fineprint/`, covered by unit tests, so they can be measured and changed on purpose instead of drifting with a
   prompt.
@@ -131,9 +131,9 @@ sequenceDiagram
 
 ## From read to options trade
 
-1. **Gate** (`fp gate`): a real catalyst type, new, materiality at least 4 after the challenge (3 on the
-   earnings path), a gap of 4% or more (2% for a company worth $10B or more), a gap that doesn't already price
-   the news in, no red flags, enough confidence. Any fail is a skip, journaled against the read.
+1. **Gate** (`fp gate`): a real catalyst type, new, materiality at least 4 (3 on the earnings path), not
+   broken by the challenge pass, a gap of 4% or more (2% for a company worth $10B or more), a gap that doesn't
+   already price the news in, no red flags, enough confidence. Any fail is a skip, journaled against the read.
 2. **Shortlist:** at most 3 a day, ranked by materiality, then by how much the gap understates the news.
 3. **Opening range** (`fp orb`): the first 5 minutes' high and low become a breakout trigger, a stop at the
    range's low and a target at 2R, all on the stock.

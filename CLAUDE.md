@@ -114,9 +114,10 @@ One read per candidate per day, saved with `fp read add` before any decision. Fi
    (`stale_news`), paid promotion (`promotion`).
 4. **Challenge pass.** Then argue the other side: the strongest case that the read is wrong (the news is old,
    the number is smaller than it looks, the guidance raise only matches what analysts expected). Set
-   `challenge.verdict`: `holds`, `weakened` (the gate takes a point off materiality) or `broken` (no trade). The
-   challenge can only lower a read, never raise it. When a subagent is available, give it only the form and the
-   sources for this pass, so it isn't anchored by your reasoning; a smaller model is fine for it.
+   `challenge.verdict`: `holds`, `weakened` (a real doubt that doesn't break the read: the gate keeps the score,
+   and calibration compares `weakened` reads with `holds`) or `broken` (no trade). The challenge never raises a
+   read. When a subagent is available, give it only the form and the sources for this pass, so it isn't
+   anchored by your reasoning; a smaller model is fine for it.
 5. **Confidence** is how sure you are of the fields, not of the trade.
 6. **`gap_pct`** is the pre-market gap from the scan, in %, from the official 4 PM close. The form allows leaving
    it out, but the `inplay-long` gate fails a read without it. In the evening cycle it's the after-hours price
@@ -363,10 +364,10 @@ Write `private/notes/reviews/YYYY-MM-DD.md` from the journal, `fp record`, `fp c
 
 - P/L, win rate and average R for `[inplay]` trades; how many reads, how many passed the gate, how many triggered
 - **calibration:** do materiality 5s beat 4s, does `gap_fits_news: under` beat `fits`, which catalysts work, do
-  gaps that formed `overnight` behave differently from `premarket` ones (`by_gap_formed`, `by_overnight_volume`;
-  report counts until there are enough samples, and propose no gate change from them yet). If
-  after about 30 trades the scores don't separate winners from losers, say so plainly: the reads aren't adding
-  an edge, and the strategy is just the breakout rule
+  `weakened` reads do worse than `holds` (`by_challenge`), do gaps that formed `overnight` behave differently from
+  `premarket` ones (`by_gap_formed`, `by_overnight_volume`; report counts until there are enough samples, and propose
+  no gate change from them yet). If after about 30 trades the scores don't separate winners from losers, say so
+  plainly: the reads aren't adding an edge, and the strategy is just the breakout rule
 - **fades:** do `over` gaps fade from the opening-range break-down? `fp fades --summary`: trigger rate, win rate
   and average R for `over` against `fits` and all reads, and by catalyst. Judge it after about 30 triggered
   `over` samples; until then report the counts, not a verdict. It's measurement only: no short trades

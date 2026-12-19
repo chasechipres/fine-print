@@ -140,6 +140,21 @@ class Calibration(unittest.TestCase):
         self.assertEqual(c["by_materiality"]["4"], {"reads": 1, "passed": 1, "traded": 1, "wins": 1, "pnl": 42.5})
         self.assertEqual(c["by_materiality"]["3"]["traded"], 0)
 
+    def test_groups_by_challenge_verdict(self):
+        weakened = {"verdict": "weakened", "notes": "the raise matched the consensus"}
+        rs = [{**form(), "id": "2026-12-02/ORCL"},
+              {**form(ticker="MU", challenge=weakened), "id": "2026-12-02/MU"},
+              {**form(ticker="NET", challenge=weakened), "id": "2026-12-03/NET"}]
+        journal = [
+            {"time": "2026-12-02T09:40:00", "symbol": "MU", "action": "trade", "source": "read:2026-12-02/MU"},
+            {"time": "2026-12-02T15:45:00", "symbol": "MU", "action": "exit", "pnl": -12.0},
+        ]
+        c = reads.calibration(rs, journal, verdict=gate.passes)
+        self.assertEqual(c["passed"], 3)  # a weakened 4 passes the gate
+        self.assertEqual(c["by_challenge"]["holds"], {"reads": 1, "passed": 1, "traded": 0, "wins": 0, "pnl": 0.0})
+        self.assertEqual(c["by_challenge"]["weakened"], {"reads": 2, "passed": 2, "traded": 1, "wins": 0,
+                                                         "pnl": -12.0})
+
 
 if __name__ == "__main__":
     unittest.main()
