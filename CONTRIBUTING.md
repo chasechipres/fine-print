@@ -46,6 +46,7 @@ fine-print/                 shared (this repo)
 │   ├── dailyloss.py        daily loss stop, weekly loss stop (paper) and drawdown pause
 │   ├── setupstop.py        the setup drawdown stop: a setup past its test's worst drawdown stops (paper)
 │   ├── graveyard.py        rejected and retired setups, with the rule and reason, so they aren't retested
+│   ├── quant.py            the five quant checks on each setup's paper record: luck, tries, edge, size, sealed
 │   ├── news.py             SEC filings (EDGAR) and news headlines (Alpaca) for the reads
 │   ├── reads.py            the catalyst read: the form Claude fills, stored and calibrated
 │   ├── gate.py             a strategy's entry rules, and the opening-range order
