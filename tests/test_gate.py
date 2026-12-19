@@ -39,11 +39,18 @@ class InplayLong(unittest.TestCase):
         detail = {c["check"]: c["detail"] for c in gate.evaluate(form(gap_pct=2.5, market_cap_b=40))}["gap_up"]
         self.assertIn("large cap ($40B)", detail)
 
-    def test_challenge_only_lowers(self):
+    def test_challenge(self):
         weakened = {"verdict": "weakened", "notes": "the contract is a renewal"}
-        self.assertEqual(failed(form(challenge=weakened)), {"materiality"})  # 4 - 1
-        self.assertEqual(failed(form(materiality=5, challenge=weakened)), set())
-        self.assertEqual(failed(form(materiality=5, challenge={"verdict": "broken", "notes": "x"})), {"challenge"})
+        broken = {"verdict": "broken", "notes": "the news is a year old"}
+        # weakened keeps the score: a 4 stays a 4 (it took a point off until 2026-12-19)
+        self.assertEqual(gate.materiality(form(challenge=weakened)), 4)
+        self.assertEqual(failed(form(challenge=weakened)), set())
+        self.assertEqual(failed(form(materiality=3, challenge=weakened)), {"materiality"})  # never raises a 3
+        # broken blocks the trade at any score
+        self.assertEqual(failed(form(challenge=broken)), {"challenge"})
+        self.assertEqual(failed(form(materiality=5, challenge=broken)), {"challenge"})
+        detail = {c["check"]: c["detail"] for c in gate.evaluate(form(challenge=weakened))}
+        self.assertEqual(detail["challenge"], "weakened")
 
     def test_contracts_need_a_dollar_figure_and_earnings_a_real_beat(self):
         self.assertEqual(failed(form(catalyst_type="contract", dollar_size_stated=False)), {"dollar_size"})
@@ -56,9 +63,9 @@ class InplayLong(unittest.TestCase):
         # an earnings read at 3 passes with a gap of 8% or more ...
         self.assertEqual(failed(form(**beat, materiality=3, gap_pct=big)), set())
         self.assertEqual(failed(form(**beat, materiality=3, gap_pct=14.2)), set())
-        # ... including a 4 the challenge weakened to 3
+        # ... and a weakened 3 still does: weakened doesn't lower the score
         weakened = {"verdict": "weakened", "notes": "the beat matched the whisper number"}
-        self.assertEqual(failed(form(**beat, materiality=4, challenge=weakened, gap_pct=16.5)), set())
+        self.assertEqual(failed(form(**beat, materiality=3, challenge=weakened, gap_pct=16.5)), set())
         # below 8% it still needs 4
         self.assertEqual(failed(form(**beat, materiality=3, gap_pct=big - 0.1)), {"materiality"})
         # 2 never passes, and the path doesn't lift the other checks
