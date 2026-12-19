@@ -44,9 +44,9 @@ liquid option markets that big companies have. On a broad rally that scan can ma
 reason: blocked, already in the first scan, a stale gap, under the cap floor, no market cap, ranked out, or failed
 at the gate. `fp opt` checks liquidity on every leg it would trade and skips when a check fails: the
 at-the-money call's spread over 10% of its mid (20% for a debit spread's short call), open interest under 100 or
-missing, or a quote more than 120 seconds old (or with no time). A thin short call takes only the spread off the
-table. Each failed check is one line in `private/logs/liquidity.jsonl`: the contract, the check, the value and
-the limit.
+missing, or a quote more than 120 seconds old. A quote with no time isn't a skip: the pick goes on with a
+warning. A thin short call takes only the spread off the table. Each failed check, and each warning, is one line
+in `private/logs/liquidity.jsonl`: the contract, the check, the value and the limit.
 
 Each candidate gets one **read**, a fixed form saved with `fp read add`: the catalyst type, whether it's new, its
 materiality (1-5, with a written rubric), whether the gap is smaller than, about right for, or bigger than the

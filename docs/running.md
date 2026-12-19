@@ -135,7 +135,7 @@ uv run fp lock release && uv run fp sync -m "handoff"
 | `private/logs/afterhours.jsonl` | the after-hours entry test: evening candidates and their simulated entries |
 | `private/logs/vwap.jsonl` | the VWAP second entry: each passing read with no 9:30 breakout and its simulated entry back above VWAP |
 | `private/logs/options.jsonl` | each pick's option choice: the implied and expected moves, a call, a spread or none, and why |
-| `private/logs/liquidity.jsonl` | each liquidity skip, one row per failed check: the contract, the leg, the check (spread, open interest, quote age), the value, the limit and a readable line |
+| `private/logs/liquidity.jsonl` | each liquidity skip, one row per failed check, and each warning (a quote with no time): the contract, the leg, the check (spread, open interest, quote age), the value, the limit and a readable line |
 | `private/logs/graveyard.jsonl` | rejected and retired setups and ideas, each with the rule or test that did it and why, plus revives |
 | `private/logs/winprob.jsonl` | the win-chance log (paper): each shortlisted pick's forecast chance of a win and its reason, scored from the journal |
 | `private/notes/reviews/` | weekly review: P/L, calibration, what the gate missed, rule changes Claude proposes |

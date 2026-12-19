@@ -79,22 +79,36 @@ class Pick(unittest.TestCase):
         self.assertIn("100C (long leg): open interest missing (min 100)", r["reason"])
         self.assertEqual(r["liquidity_kills"][0]["check"], "open_interest")
 
-    def test_a_stale_or_missing_quote_time_is_no_trade(self):
+    def test_a_stale_quote_is_no_trade(self):
         r = pick(8, ch=with_leg(100, updated_at="2026-12-16T14:40:00Z"))  # 5 minutes old
         self.assertEqual(r["choice"], "none")
         self.assertIn("100C (long leg): quote 300s old > max 120s", r["reason"])
         kill = r["liquidity_kills"][0]
         self.assertEqual((kill["check"], kill["value"], kill["limit"]), ("quote_age_s", 300, 120))
-        for bad in (None, "", "not a time"):
-            r = pick(8, ch=with_leg(100, updated_at=bad))
-            self.assertIn("quote time missing or unreadable", r["reason"])
+        self.assertEqual(pick(8, ch=with_leg(100, updated_at="2026-12-16T14:43:00Z"))["choice"], "call")  # 120s
         # an offset is honored, no offset means UTC, and a clock a little ahead counts as fresh
         self.assertEqual(pick(8, ch=with_leg(100, updated_at="2026-12-16T09:44:00-05:00"))["choice"], "call")
         self.assertEqual(pick(8, ch=with_leg(100, updated_at="2026-12-16T14:44:00"))["choice"], "call")
         self.assertEqual(pick(8, ch=with_leg(100, updated_at="2026-12-16T14:45:05Z"))["choice"], "call")
 
+    def test_a_missing_quote_time_warns_and_the_pick_goes_on(self):
+        for bad in (None, "", "not a time"):
+            r = pick(8, ch=with_leg(100, updated_at=bad))
+            self.assertEqual(r["choice"], "call")
+            self.assertNotIn("liquidity_kills", r)
+            w = r["liquidity_warnings"]
+            self.assertEqual([(x["leg"], x["check"], x["value"]) for x in w], [("long", "quote_age_s", None)])
+            self.assertEqual(w[0]["line"], "ORCL 2026-12-24 100C (long leg): quote time missing or unreadable, "
+                                           "age not checked (max 120s)")
+        # the spread warns for both legs; the call doesn't warn for a short leg it won't trade
+        no_time = chain(calls=[dict(c, updated_at=None) for c in chain()["calls"]])
+        r = pick(4.5, ch=no_time)
+        self.assertEqual((r["choice"], [x["leg"] for x in r["liquidity_warnings"]]), ("spread", ["long", "short"]))
+        self.assertEqual([x["leg"] for x in pick(8, ch=no_time)["liquidity_warnings"]], ["long"])
+        self.assertNotIn("liquidity_warnings", pick(8))
+
     def test_every_failed_check_gets_its_own_line(self):
-        r = pick(8, ch=with_leg(100, bid=4.0, ask=5.0, open_interest=10, updated_at=None))
+        r = pick(8, ch=with_leg(100, bid=4.0, ask=5.0, open_interest=10, updated_at="2026-12-16T14:00:00Z"))
         self.assertEqual([k["check"] for k in r["liquidity_kills"]], ["spread_pct", "open_interest", "quote_age_s"])
         self.assertEqual(r["reason"].count("(long leg)"), 3)
 
@@ -139,22 +153,30 @@ class Pick(unittest.TestCase):
 
 
 class LogAndSummary(unittest.TestCase):
-    def test_each_liquidity_kill_is_one_row_in_the_liquidity_log(self):
+    def test_each_liquidity_kill_and_warning_is_one_row_in_the_liquidity_log(self):
         with tempfile.TemporaryDirectory() as d:
             log = Path(d) / "options.jsonl"
             options.log(pick(8, ch=with_leg(100, open_interest=40, updated_at=None)), "2026-12-16/ORCL", log,
                         now=datetime(2026, 12, 16, 9, 45))
-            options.log(pick(8), "2026-12-16/ORCL", log)  # a call: no liquidity rows
+            options.log(pick(8), "2026-12-16/ORCL", log)  # a clean call: no liquidity rows
             rows = [json.loads(x) for x in (Path(d) / "liquidity.jsonl").read_text().splitlines()]
             picks = options.load(log)
         self.assertEqual(len(rows), 2)
         self.assertEqual(rows[0], {"id": "2026-12-16/ORCL", "date": "2026-12-16", "time": "2026-12-16T09:45:00",
-                                   "symbol": "ORCL", "contract": "ORCL 2026-12-24 100C", "leg": "long",
+                                   "symbol": "ORCL", "kind": "skip", "choice": "none",
+                                   "contract": "ORCL 2026-12-24 100C", "leg": "long",
                                    "check": "open_interest", "value": 40, "limit": 100,
                                    "line": "ORCL 2026-12-24 100C (long leg): open interest 40 < min 100"})
-        self.assertEqual(rows[1]["check"], "quote_age_s")
+        self.assertEqual((rows[1]["kind"], rows[1]["check"], rows[1]["value"]), ("warning", "quote_age_s", None))
         self.assertNotIn("liquidity", picks[0])  # the full check list stays out of the options log
-        self.assertEqual(len(picks[0]["liquidity_kills"]), 2)
+        self.assertEqual((len(picks[0]["liquidity_kills"]), len(picks[0]["liquidity_warnings"])), (1, 1))
+
+    def test_a_warning_on_a_trade_is_logged(self):
+        with tempfile.TemporaryDirectory() as d:
+            log = Path(d) / "options.jsonl"
+            options.log(pick(8, ch=with_leg(100, updated_at=None)), "2026-12-16/ORCL", log)
+            rows = [json.loads(x) for x in (Path(d) / "liquidity.jsonl").read_text().splitlines()]
+        self.assertEqual([(r["kind"], r["choice"], r["check"]) for r in rows], [("warning", "call", "quote_age_s")])
 
     def test_summary_joins_the_journal_and_keeps_the_last_pick_per_read(self):
         with tempfile.TemporaryDirectory() as d:

@@ -21,15 +21,17 @@ and prices what each choice costs to get in and out of:
     none      neither clears its cost, the read has no expected move, or the options are thin (below)
 
 Liquidity, checked on every leg that would be traded, before anything else is priced. Each failed check is a skip
-with one line in the reason (and in private/logs/liquidity.jsonl): the contract, the leg, the check, the value and
-the limit.
+with one line in the reason (and a "skip" row in private/logs/liquidity.jsonl): the contract, the leg, the check,
+the value and the limit.
 
     spread_pct     the leg's bid/ask spread, % of its mid: over MAX_SPREAD_PCT on the long (at-the-money) call, or
                    over MAX_SHORT_SPREAD_PCT on a debit spread's short call (out of the money, so a lower price and
                    a wider spread in % for the same market)
     open_interest  under MIN_OPEN_INTEREST, or missing from the chain (no data is no trade)
-    quote_age_s    the quote's `updated_at` is more than MAX_QUOTE_AGE_S old when the pick runs, or missing or
-                   unreadable (a stale quote can't price the entry)
+    quote_age_s    the quote's `updated_at` is more than MAX_QUOTE_AGE_S old when the pick runs (a stale quote
+                   can't price the entry). A missing or unreadable `updated_at` isn't a skip: the pick goes on
+                   with a warning line (in `liquidity_warnings` and the liquidity log), since the quote source may
+                   not give a time
 
 A thin long call is no trade. A thin short call only takes the spread off the table: the call can still trade.
 
@@ -95,7 +97,8 @@ def _age_s(updated_at, now: datetime) -> float | None:
 
 
 def liquidity(c: dict, contract: str, leg: str, max_spread_pct: float, now: datetime) -> list[dict]:
-    """The three liquidity checks on one leg, each {contract, leg, check, value, limit, ok, line}."""
+    """The three liquidity checks on one leg, each {contract, leg, check, value, limit, ok, line}. A failed
+    check has ok False; a check that couldn't run (no quote time) has ok True and warn True."""
     mid = (c["bid"] + c["ask"]) / 2
     spread = round((c["ask"] - c["bid"]) / mid * 100, 1) if mid > 0 else None
     oi = c.get("open_interest")
@@ -109,12 +112,19 @@ def liquidity(c: dict, contract: str, leg: str, max_spread_pct: float, now: date
         ("open_interest", oi, MIN_OPEN_INTEREST, oi is not None and oi >= MIN_OPEN_INTEREST,
          f"{who}: open interest {oi} < min {MIN_OPEN_INTEREST}" if oi is not None
          else f"{who}: open interest missing (min {MIN_OPEN_INTEREST})"),
-        ("quote_age_s", age, MAX_QUOTE_AGE_S, age is not None and age <= MAX_QUOTE_AGE_S,
+        ("quote_age_s", age, MAX_QUOTE_AGE_S, age is None or age <= MAX_QUOTE_AGE_S,
          f"{who}: quote {age}s old > max {MAX_QUOTE_AGE_S}s" if age is not None
-         else f"{who}: quote time missing or unreadable (max {MAX_QUOTE_AGE_S}s)"),
+         else f"{who}: quote time missing or unreadable, age not checked (max {MAX_QUOTE_AGE_S}s)"),
     ]
-    return [{"contract": contract, "leg": leg, "check": check, "value": value, "limit": limit, "ok": ok,
-             **({} if ok else {"line": line})} for check, value, limit, ok, line in checks]
+    out = []
+    for check, value, limit, ok, line in checks:
+        row = {"contract": contract, "leg": leg, "check": check, "value": value, "limit": limit, "ok": ok}
+        if not ok:
+            row["line"] = line
+        elif check == "quote_age_s" and value is None:
+            row.update(warn=True, line=line)
+        out.append(row)
+    return out
 
 
 def _candidate(kind: str, key: str, legs: list[dict], net_delta: float, bid: float, ask: float, theta: float,
@@ -135,7 +145,19 @@ def pick(read: dict, chain: dict, spot: float, stop: float, account: float, max_
          min_dte: int, today: date | None = None, risk_pct: float = sizing.OPTION_RISK_PCT,
          now: datetime | None = None) -> dict:
     """The option to trade for a read that passed the gate, or none with the reason. Per-contract dollars.
-    `liquidity` lists every check run; `liquidity_kills` the failed ones that took a choice off the table."""
+    `liquidity` lists every check run; `liquidity_kills` the failed ones that took a choice off the table;
+    `liquidity_warnings` the checks that couldn't run on the long call, and on the short call when the spread
+    is the choice."""
+    res = _pick(read, chain, spot, stop, account, max_option_pct, min_dte, today, risk_pct, now)
+    legs = {"long", "short"} if res.get("choice") == "spread" else {"long"}
+    warns = [c for c in res.get("liquidity") or [] if c.get("warn") and c["leg"] in legs]
+    if warns:
+        res["liquidity_warnings"] = warns
+    return res
+
+
+def _pick(read: dict, chain: dict, spot: float, stop: float, account: float, max_option_pct: float,
+          min_dte: int, today: date | None, risk_pct: float, now: datetime | None) -> dict:
     today = today or date.today()
     now = now or datetime.now(timezone.utc)
     calls = _check_chain(chain, spot)
@@ -223,7 +245,8 @@ def pick(read: dict, chain: dict, spot: float, stop: float, account: float, max_
 def log(result: dict, rid: str, log_path: Path = LOG, now: datetime | None = None,
         liquidity_path: Path | None = None) -> dict:
     """Append one pick to the options log (without the full candidate list) and return the row. Each liquidity
-    kill also goes to the liquidity log as its own row, with `line` the readable one-liner."""
+    kill and warning also goes to the liquidity log as its own row (`kind` skip or warning), with `line` the
+    readable one-liner."""
     time = (now or datetime.now()).isoformat(timespec="seconds")
     row = {"id": rid, "date": rid.split("/")[0], "time": time,
            **{k: v for k, v in result.items() if k not in ("candidates", "liquidity")},
@@ -231,13 +254,15 @@ def log(result: dict, rid: str, log_path: Path = LOG, now: datetime | None = Non
     paths.ensure(log_path.parent)
     with open(log_path, "a", encoding="utf-8") as f:
         f.write(json.dumps(row) + "\n")
-    kills = result.get("liquidity_kills") or []
+    kills = [("skip", k) for k in result.get("liquidity_kills") or []] + \
+            [("warning", w) for w in result.get("liquidity_warnings") or []]
     if kills:
         liquidity_path = liquidity_path or log_path.parent / LIQUIDITY_LOG.name
         paths.ensure(liquidity_path.parent)
         with open(liquidity_path, "a", encoding="utf-8") as f:
-            for k in kills:
+            for kind, k in kills:
                 f.write(json.dumps({"id": rid, "date": row["date"], "time": time, "symbol": result.get("symbol"),
+                                    "kind": kind, "choice": result.get("choice"),
                                     **{x: k[x] for x in ("contract", "leg", "check", "value", "limit", "line")}})
                         + "\n")
     return row
