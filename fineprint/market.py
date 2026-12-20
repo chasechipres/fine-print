@@ -5,7 +5,7 @@ from datetime import date
 
 import yfinance as yf
 
-from .indicators import atr, ema, rsi
+from .indicators import atr, dmi, ema, rsi
 
 # yfinance logs HTTP errors (e.g. no fundamentals for ETFs) to stderr; we report gaps in the JSON instead.
 logging.getLogger("yfinance").setLevel(logging.CRITICAL)
@@ -33,7 +33,7 @@ def _pct(a: float, b: float) -> float:
 
 
 def technicals(symbol: str) -> dict:
-    """A year of daily bars as a snapshot: EMAs and trend, RSI, ATR, volume against its 20-day average,
+    """A year of daily bars as a snapshot: EMAs and trend, RSI, ATR, ADX, volume against its 20-day average,
     ranges, returns and the last 15 candles."""
     h = yf.Ticker(yahoo_symbol(symbol)).history(period="1y", auto_adjust=True)
     if len(h) < 60:
@@ -51,6 +51,7 @@ def technicals(symbol: str) -> dict:
         "rsi14": round(rsi(closes), 1),
         "atr14": round(atr(highs, lows, closes), 2),
         "atr_pct": round(atr(highs, lows, closes) / px * 100, 2),
+        "adx14": round(dmi(highs, lows, closes)["adx"], 1),
         "volume_ratio": round(vols[-1] / avg_vol20, 2),
         "high_20d": round(max(highs[-20:]), 2), "low_20d": round(min(lows[-20:]), 2),
         "high_52w": round(max(highs), 2), "low_52w": round(min(lows), 2),
@@ -62,6 +63,34 @@ def technicals(symbol: str) -> dict:
             for d, r in h.tail(15).iterrows()
         ],
     }
+
+
+TREND_PERIOD = 14
+
+
+def trend(symbol: str, before: date, history=None) -> dict:
+    """ATR and ADX (14-day, Wilder) from the daily bars of the sessions before `before` (a read's day), for logging
+    on the read: measurement only, nothing trades on it. A read saved the evening before its day uses that day's
+    finished session; a pre-market read uses yesterday's. Never raises: when Yahoo has no bars, too few, or the
+    lookup fails, it returns {"missing": why} instead, and the read saves as usual. history(symbol) -> a DataFrame
+    of daily bars (default Yahoo's, a year, adjusted), for tests."""
+    out = {"source": "yahoo", "period": TREND_PERIOD}
+    try:
+        h = (history or _daily_history)(symbol)
+        h = h[[d.date() < before for d in h.index]].dropna(subset=["High", "Low", "Close"])
+        if len(h) < 2 * TREND_PERIOD + 1:
+            return {**out, "missing": f"{len(h)} daily bars before {before.isoformat()}; needs {2 * TREND_PERIOD + 1}"}
+        highs, lows, closes = (h[c].tolist() for c in ("High", "Low", "Close"))
+        a, d = atr(highs, lows, closes, TREND_PERIOD), dmi(highs, lows, closes, TREND_PERIOD)
+        return {**out, "as_of": h.index[-1].date().isoformat(), "close": round(closes[-1], 2),
+                "atr14": round(a, 2), "atr_pct": round(a / closes[-1] * 100, 2) if closes[-1] else None,
+                "adx14": round(d["adx"], 1), "plus_di14": round(d["plus_di"], 1), "minus_di14": round(d["minus_di"], 1)}
+    except Exception as e:  # a lookup failure is logged on the read, never a reason to refuse it
+        return {**out, "missing": f"lookup failed: {type(e).__name__}: {e}"[:200]}
+
+
+def _daily_history(symbol: str):
+    return yf.Ticker(yahoo_symbol(symbol)).history(period="1y", auto_adjust=True)
 
 
 def dollar_volume(symbol: str, days: int = 20) -> float | None:

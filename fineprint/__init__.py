@@ -136,7 +136,11 @@ def cmd_read(args) -> None:
             if args.symbol and str(form.get("ticker", "")).upper() != args.symbol.upper():
                 sys.exit(f"refused: the form's ticker {form.get('ticker')!r} isn't {args.symbol.upper()}")
             day = date.fromisoformat(args.date) if args.date else None
-            out(reads.save(form, day, replace=args.replace))
+            measured = None
+            if not reads.validate(form):  # measure only a form that will save; logging only, never refuses a read
+                from . import market
+                measured = market.trend(str(form["ticker"]), day or date.today())
+            out(reads.save(form, day, replace=args.replace, trend=measured))
         elif args.action == "show":
             day = args.date or date.today().isoformat()
             out(reads.load(f"{day}/{args.symbol.upper()}"))
@@ -339,7 +343,8 @@ def cmd_quant(args) -> None:
     journal = record.load()
     rep = quant.report(journal, graveyard.load(), shadow, st["starting_cash"], max_dd,
                        since=args.since or st["started"][:10], cost_pct=args.cost_pct, before=before,
-                       extra_tries=args.extra_tries, runs=args.runs, winprob=winprob.summary(winprob.load(), journal))
+                       extra_tries=args.extra_tries, runs=args.runs, winprob=winprob.summary(winprob.load(), journal),
+                       trend=args.by_trend)
     if args.json:
         out(rep)
     else:
@@ -787,6 +792,8 @@ def main() -> None:
     qt.add_argument("--extra-tries", type=int, default=0, help="ideas tested that no log holds (replays, by hand)")
     qt.add_argument("--runs", type=int, default=quant.RUNS, help="simulated traders and sizing runs")
     qt.add_argument("--json", action="store_true", help="the full numbers as JSON instead of the tables")
+    qt.add_argument("--by-trend", action="store_true",
+                    help="also break closed trades down by the ADX and ATR %% logged on their reads (no check)")
 
     gy = sub.add_parser("graveyard", help="rejected and retired setups, each with the rule that did it and why, so a "
                                           "dead idea isn't retested; the setup drawdown stop (paper)")

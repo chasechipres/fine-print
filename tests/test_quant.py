@@ -129,5 +129,41 @@ class Report(unittest.TestCase):
         self.assertTrue(all(s[c]["verdict"] == "no data" for c in quant.CHECKS))
 
 
+class ByTrend(unittest.TestCase):
+    def entries(self):
+        out = journal([20.0, -10.0, 30.0, 5.0])
+        for e in out:
+            if e["action"] == "trade":
+                e["source"] = f"read:2026-12-01/{e['symbol']}"
+        return out
+
+    TRENDS = {"2026-12-01/S0": {"adx14": 32.0, "atr_pct": 2.5}, "2026-12-01/S1": {"adx14": 14.0, "atr_pct": 4.0},
+              "2026-12-01/S2": {"adx14": 26.0, "atr_pct": 7.5}, "2026-12-01/S3": {"missing": "no bars"}}
+
+    def load(self, rid):
+        return {"trend": self.TRENDS[rid]}
+
+    def test_groups_closed_trades_by_the_trend_on_their_read(self):
+        bt = report(self.entries(), trend=True, cost_pct=0, load_read=self.load)["by_trend"]
+        self.assertEqual(bt["by_adx"]["trending"], {"trades": 2, "wins": 2, "total_r": 0.5, "win_rate": 1.0,
+                                                    "mean_r": 0.25})
+        self.assertEqual(bt["by_adx"]["flat"]["total_r"], -0.1)
+        self.assertEqual(bt["by_adx"]["unknown"]["trades"], 1)
+        self.assertEqual(sorted(bt["by_atr_pct"]), ["atr 3-6%", "atr 6%+", "atr under 3%", "unknown"])
+
+    def test_a_missing_read_is_unknown_and_the_breakdown_is_optional(self):
+        def gone(rid):
+            raise ValueError("no read")
+        bt = report(self.entries(), trend=True, load_read=gone)["by_trend"]
+        self.assertEqual(list(bt["by_adx"]), ["unknown"])
+        self.assertNotIn("by_trend", report(self.entries()))
+
+    def test_render_adds_the_breakdown_after_the_checks(self):
+        text = quant.render(report(self.entries(), trend=True, load_read=self.load))
+        self.assertIn("By trend on the cited read", text)
+        self.assertIn("| trending | 2 |", text)
+        self.assertNotIn("By trend", quant.render(report(self.entries())))
+
+
 if __name__ == "__main__":
     unittest.main()

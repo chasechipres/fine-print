@@ -155,7 +155,8 @@ sequenceDiagram
 Whether the reads add an edge is **measured, not assumed**. `fp calibrate` checks whether high scores beat low
 ones, `fp winprob` scores Claude's pre-trade win chances with a Brier score, and three shadow strategies log
 simulated trades without placing orders: fading gaps that overstate their news (`fp fades`), a second entry back
-above VWAP (`fp vwap`) and an after-hours entry (`fp ah`). Every idea that's turned down or stopped goes to a
+above VWAP (`fp vwap`) and an after-hours entry (`fp ah`). Each read also logs the stock's ATR and ADX, so the
+record can later show whether trending stocks did better. Every idea that's turned down or stopped goes to a
 graveyard with the reason (`fp graveyard`), so it isn't quietly retested, and two paper kill switches cap the
 cost of being wrong: no new entries for the rest of the week after an 8% weekly loss, and a setup stops once its
 paper drawdown is deeper than its test ever showed. `fp quant` puts each setup's paper record through five

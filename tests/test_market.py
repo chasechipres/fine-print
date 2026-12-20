@@ -101,5 +101,36 @@ class DayBars(unittest.TestCase):
         y.assert_not_called()
 
 
+def daily(n, first=date(2026, 10, 1), step=1.0):
+    """n daily bars from `first`, each `step` higher than the last (a DataFrame like Yahoo's history)."""
+    idx = pd.DatetimeIndex([datetime(first.year, first.month, first.day) + pd.Timedelta(days=i) for i in range(n)],
+                           tz="America/New_York")
+    closes = [100.0 + i * step for i in range(n)]
+    return pd.DataFrame({"High": [c + 1 for c in closes], "Low": [c - 1 for c in closes], "Close": closes}, index=idx)
+
+
+class Trend(unittest.TestCase):
+    def test_uses_only_bars_before_the_reads_day(self):
+        h = daily(60)  # Oct 1 .. Nov 29
+        t = market.trend("ORCL", date(2026, 11, 20), history=lambda s: h)
+        self.assertEqual(t["as_of"], "2026-11-19")
+        self.assertEqual(t["close"], 149.0)
+        self.assertEqual(t["atr14"], 2.0)
+        self.assertAlmostEqual(t["atr_pct"], 1.34)
+        self.assertGreater(t["adx14"], 25)
+        self.assertGreater(t["plus_di14"], t["minus_di14"])
+        self.assertNotIn("missing", t)
+
+    def test_too_few_bars_or_a_failed_lookup_is_logged_not_raised(self):
+        short = market.trend("NEW", date(2026, 12, 1), history=lambda s: daily(10))
+        self.assertIn("10 daily bars", short["missing"])
+
+        def boom(symbol):
+            raise ConnectionError("yahoo down")
+        failed = market.trend("ORCL", date(2026, 12, 1), history=boom)
+        self.assertIn("yahoo down", failed["missing"])
+        self.assertNotIn("adx14", failed)
+
+
 if __name__ == "__main__":
     unittest.main()
