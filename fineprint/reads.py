@@ -29,6 +29,11 @@ expected_move_pct (how far, in %, the news justifies the stock moving from the 9
 the challenge pass, which can only lower it; `fp opt` compares it with the move the option price implies and
 trades no option without it), market_cap_b (the company's market value in $ billions, from the scan or
 get_equity_fundamentals; the gate's large-cap path reads it).
+
+Measured by code, not part of the form: `trend`, which `fp read add` stores on every read: ATR(14), ATR as % of
+the close and ADX(14) with +DI/-DI, from the daily bars before the read's day (market.trend), or {"missing": why}
+when there were none. Logging only: no gate, size or exit reads it; `fp calibrate` and `fp quant --by-trend` group
+by it. A form's own `trend` is dropped.
 """
 
 import json
@@ -141,9 +146,10 @@ def _existing(rid: str, root: Path | None = None) -> Path | None:
 
 
 def save(form: dict, day: date | None = None, root: Path | None = None, replace: bool = False,
-         now: str | None = None) -> dict:
+         now: str | None = None, trend: dict | None = None) -> dict:
     """Validate and store a read. One read per ticker per day; replace=True overwrites it (new news came out),
-    keeping a count of revisions."""
+    keeping a count of revisions. `trend` is the code-measured ATR/ADX (market.trend), stored as the read's `trend`;
+    a form's own `trend` is never kept."""
     errs = validate(form)
     if errs:
         raise ValueError("read refused: " + "; ".join(errs))
@@ -156,8 +162,10 @@ def save(form: dict, day: date | None = None, root: Path | None = None, replace:
         if not replace:
             raise ValueError(f"{rid} already has a read; pass --replace if new information changed it")
         revision = json.loads(old.read_text(encoding="utf-8")).get("revision", 0) + 1
-    rec = {**form, "ticker": form["ticker"].upper(), "id": rid, "saved": now or datetime.now().isoformat(timespec="seconds"),
-           "revision": revision}
+    rec = {**{k: v for k, v in form.items() if k != "trend"}, "ticker": form["ticker"].upper(), "id": rid,
+           "saved": now or datetime.now().isoformat(timespec="seconds"), "revision": revision}
+    if trend is not None:
+        rec["trend"] = trend
     paths.ensure(p.parent)
     p.write_text(json.dumps(rec, indent=2), encoding="utf-8")
     if old and old != p:
@@ -211,18 +219,30 @@ def trade_pnl(journal: list[dict]) -> dict[str, list[float]]:
     return pnl
 
 
+ADX_TRENDING = 25.0  # the usual line: ADX 25 and up reads as a trending stock, under 25 as flat
+
+
+def adx_bucket(read: dict) -> str:
+    """"trending" (ADX 25 and up), "flat" (under 25) or "unknown" (no trend measured on the read)."""
+    adx = (read.get("trend") or {}).get("adx14")
+    if isinstance(adx, bool) or not isinstance(adx, (int, float)):
+        return "unknown"
+    return "trending" if adx >= ADX_TRENDING else "flat"
+
+
 def calibration(reads: list[dict], journal: list[dict], verdict=None) -> dict:
     """Do the reads' scores predict anything? Each read, the gate's verdict on it, and the P/L of trades that cite
     it, grouped by materiality, by gap_fits_news, by catalyst, by the challenge verdict (do "weakened" reads do
-    worse than "holds"?), by where the gap formed (by 4 AM ET or in the pre-market) and by overnight volume against
-    a normal pre-market ("unknown" for reads without overnight data). verdict(read) -> bool (the gate)."""
+    worse than "holds"?), by where the gap formed (by 4 AM ET or in the pre-market), by overnight volume against
+    a normal pre-market ("unknown" for reads without overnight data) and by ADX (trending or flat; "unknown" without
+    a measured trend). verdict(read) -> bool (the gate)."""
     pnl = trade_pnl(journal)
     rows = [{"id": r["id"], "materiality": r["materiality"], "gap_fits_news": r["gap_fits_news"],
              "catalyst_type": r["catalyst_type"], "challenge": r["challenge"]["verdict"],
              "passed": bool(verdict(r)) if verdict else None,
              "gap_formed": (r.get("overnight") or {}).get("gap_formed") or "unknown",
              "overnight_volume": overnight.volume_bucket((r.get("overnight") or {}).get("overnight_volume_rel")),
-             "pnl": pnl.get(r["id"])} for r in reads]
+             "adx": adx_bucket(r), "pnl": pnl.get(r["id"])} for r in reads]
 
     def group(key):
         out = {}
@@ -241,4 +261,4 @@ def calibration(reads: list[dict], journal: list[dict], verdict=None) -> dict:
             "by_materiality": group("materiality"), "by_gap_fits_news": group("gap_fits_news"),
             "by_catalyst": group("catalyst_type"), "by_challenge": group("challenge"),
             "by_gap_formed": group("gap_formed"),
-            "by_overnight_volume": group("overnight_volume")}
+            "by_overnight_volume": group("overnight_volume"), "by_adx": group("adx")}

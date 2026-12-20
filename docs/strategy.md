@@ -99,7 +99,12 @@ The weekly review asks one question above all: **do the reads predict anything?*
 read up with the P/L of the trade that cited it: do materiality 5s beat 4s, does a gap that understates the news
 beat one that fits, which catalysts work, whether reads the challenge weakened do worse than ones it left
 standing, and whether a gap that formed overnight (by 4 AM ET, in the after-hours or the 23/5 overnight session)
-behaves differently from one that formed in the morning pre-market. After about 30 trades:
+behaves differently from one that formed in the morning pre-market. Every read also logs the stock's trend from
+its daily bars before the read's day (`trend`: ATR(14), ATR as % of the close, and ADX(14) with +DI/-DI), measured
+by code when `fp read add` saves it, so `fp calibrate` (`by_adx`) and `fp quant --by-trend` can show whether
+trending stocks (ADX 25 and up) did better than flat ones, and how results vary with the stock's daily range, the
+input a volatility-based size would use. It's logging only: no gate, size or exit reads it, and a failed lookup is
+saved as `missing`, never a refused read. After about 30 trades:
 
 - **If the scores separate winners from losers,** the reads add an edge: tighten the gate toward the best scores.
 - **If they don't,** the reads aren't adding anything and the strategy is just the breakout rule. Then the
@@ -167,8 +172,9 @@ cross the spread on market and stop exits, but a limit entry can fill at the mid
 The rules were built on replays, and replays leak (a model reading an old day may remember how it ended), so the
 forward paper trades are the sealed data; `--since` seals from a later date, such as the last rule change. A setup
 under 100 closed trades shows its numbers but no pass ("too few"), and the report ends with one table per setup:
-check, result, why. Simulations use fixed seeds, so the same data gives the same report. It writes nothing and
-changes no trade, size or limit.
+check, result, why. Simulations use fixed seeds, so the same data gives the same report. `--by-trend` adds a
+breakdown of every closed trade by the ADX and ATR % logged on the read it cited (a table, not a check). It writes
+nothing and changes no trade, size or limit.
 
 **The option choice** is logged for every pick (`fp opt summary`): the expected and implied moves, the choice
 and why, and the trade's result from the journal. After about 30 closed trades it answers the question options

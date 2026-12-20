@@ -24,6 +24,11 @@ long call or a debit spread can lose. A setup is a thesis tag ("[inplay] ..."); 
 
 A setup with fewer than MIN_TRADES closed trades shows its numbers but no pass: "too few". Fixed seeds, so the same
 data gives the same report.
+
+--by-trend adds a breakdown, not a check: every closed trade grouped by the trend measured on the read it cited
+(reads.py's `trend`): ADX 25 and up ("trending") against under 25 ("flat"), and ATR as % of the price (how much the
+stock normally moves a day, the input a volatility-based size would use). Trades whose read has no trend are
+"unknown". Counts until the groups are big enough; it proposes nothing.
 """
 
 import math
@@ -32,7 +37,7 @@ import statistics
 from itertools import accumulate
 from statistics import NormalDist
 
-from . import graveyard, record, sizing
+from . import graveyard, reads, record, sizing
 
 RUNS = 10_000
 TRADES = 1_000
@@ -72,8 +77,48 @@ def closed_trades(journal: list[dict], since: str = "") -> list[dict]:
     for e in journal:
         if e.get("action") != "exit" or e.get("pnl") is None or not e.get("paper") or e["time"] < since:
             continue
-        out.append({**e, "setups": [graveyard.name(t) for t in record.tags(record._entry_trade(e, journal))]})
+        entry = record._entry_trade(e, journal)
+        out.append({**e, "setups": [graveyard.name(t) for t in record.tags(entry)],
+                    "read": reads.cited((entry or {}).get("source", ""))})
     return out
+
+
+ATR_PCT_BUCKETS = ((3.0, "atr under 3%"), (6.0, "atr 3-6%"), (float("inf"), "atr 6%+"))
+
+
+def atr_bucket(trend: dict | None) -> str:
+    """Which ATR % bucket a read's trend falls in, or "unknown"."""
+    pct = (trend or {}).get("atr_pct")
+    if isinstance(pct, bool) or not isinstance(pct, (int, float)):
+        return "unknown"
+    return next(name for top, name in ATR_PCT_BUCKETS if pct < top)
+
+
+def by_trend(trades: list[dict], risk_usd: float, cost_pct: float = COST_PCT, load_read=None) -> dict:
+    """Closed trades grouped by the trend on the read each one cited: by ADX (trending, flat, unknown) and by ATR %
+    of the price. Each group: trades, wins, win rate, total and mean R after costs. Reads only."""
+    load_read = load_read or reads.load
+
+    def trend_of(t):
+        try:
+            return load_read(t["read"]).get("trend") if t.get("read") else None
+        except (ValueError, OSError):
+            return None
+
+    def group(key):
+        out = {}
+        for t in trades:
+            r = trade_r(t, risk_usd) - cost_pct / 100
+            g = out.setdefault(key(t), {"trades": 0, "wins": 0, "total_r": 0.0})
+            g["trades"] += 1
+            g["wins"] += r > 0
+            g["total_r"] += r
+        return {k: {**g, "win_rate": round(g["wins"] / g["trades"], 3), "total_r": round(g["total_r"], 3),
+                    "mean_r": round(g["total_r"] / g["trades"], 4)} for k, g in sorted(out.items())}
+
+    trends = {id(t): trend_of(t) for t in trades}
+    return {"by_adx": group(lambda t: reads.adx_bucket({"trend": trends[id(t)]})),
+            "by_atr_pct": group(lambda t: atr_bucket(trends[id(t)]))}
 
 
 def _stats(rs: list[float]) -> dict:
@@ -196,9 +241,10 @@ def check_setup(name: str, trades: list[dict], n_ideas: int, risk_usd: float, ma
 
 def report(journal: list[dict], rows: list[dict], shadow: dict[str, int], starting_cash: float, max_dd_pct: float,
            since: str = "", cost_pct: float = COST_PCT, before: dict[str, float] | None = None, extra_tries: int = 0,
-           runs: int = RUNS, seed: int = SEED, winprob: dict | None = None) -> dict:
+           runs: int = RUNS, seed: int = SEED, winprob: dict | None = None, trend: bool = False,
+           load_read=None) -> dict:
     """The five checks for every setup with closed paper trades, and for all of them together (`all`, left out when
-    one setup holds every trade)."""
+    one setup holds every trade). trend=True adds by_trend's breakdown of every closed trade."""
     before = {graveyard.name(k): v for k, v in (before or {}).items()}
     trades = closed_trades(journal, since)
     tried = ideas(journal, rows, shadow, extra_tries)
@@ -214,6 +260,8 @@ def report(journal: list[dict], rows: list[dict], shadow: dict[str, int], starti
            "min_trades": MIN_TRADES, "setups": setups}
     if winprob is not None:
         out["winprob"] = {k: winprob.get(k) for k in ("closed", "brier", "baseline")}
+    if trend:
+        out["by_trend"] = by_trend(trades, risk_usd, cost_pct, load_read)
     return out
 
 
@@ -239,4 +287,11 @@ def render(rep: dict) -> str:
                       f"{s['mean_r_after_cost']:+.3f}R a trade after costs. Overall: {s['overall']}.", "",
                   "| Check | Result | Why |", "|---|---|---|"]
         lines += [f"| {c} | {s[c]['verdict']} | {s[c]['why']} |" for c in CHECKS]
+    bt = rep.get("by_trend")
+    if bt is not None:
+        lines += ["", "By trend on the cited read (a breakdown, not a check; R after costs):"]
+        for title, groups in (("ADX (trending is 25 and up)", bt["by_adx"]), ("ATR % of the price", bt["by_atr_pct"])):
+            lines += ["", f"| {title} | Trades | Win rate | Total R | Mean R |", "|---|---|---|---|---|"]
+            lines += [f"| {k} | {g['trades']} | {g['win_rate']:.0%} | {g['total_r']:+.2f} | {g['mean_r']:+.3f} |"
+                      for k, g in groups.items()] or ["| none | 0 | - | - | - |"]
     return "\n".join(lines)
