@@ -136,6 +136,19 @@ far, a 2R target, out by 15:50 ET. Reads whose 9:30 entry triggered are counted 
 no orders and changes nothing about the 9:30 entry; `fp vwap --summary` shows the running count and R, raw and
 with 0.25% of slippage on each fill. Judge it after about 20 entries.
 
+**Shadow trades** (measurement only) keep the record growing on days the breakout never fires: a read can pass
+every check and still not trade because the stock never crosses its trigger. Every trading day `fp shadow` takes
+the day's reads, ranks them like the shortlist (reads that pass the gate first, then materiality, `under` before
+`fits` before `over`, then confidence) and buys the top five at the 9:30 open, whatever the gate said; a day with
+fewer reads takes every one it has and says how many it was short. The risk is the opening range's width (the
+same risk a real breakout trade takes), so the stop is the entry minus that width, the target is 2R, and it's out
+by 15:50 ET. Each pick is tagged with whether its read passed the gate, which checks rejected it (the challenge
+among them, and "option" when the real cycle picked no option, liquidity skips included) and whether the real
+breakout fired, so the record can be split. Results are in stock R, raw and with 0.5% of slippage on the entry and
+0.25% on the exit: past option chains aren't in the bot's data, so the option a real trade would have bought can't
+be priced afterwards. It places no orders and changes nothing about the real entries; `fp shadow --summary` and
+`fp quant` show the record, kept apart from the paper trades.
+
 **The win-chance log** (paper only) asks whether Claude's own sense of a trade is worth anything. Before the
 open, each shortlisted pick gets a written chance that it wins if it fills, with a one-line reason
 (`fp winprob add`), saved once and never revised. When the trade closes, the journal's P/L settles it, and

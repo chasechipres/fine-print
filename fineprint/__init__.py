@@ -11,6 +11,7 @@ Claude reads the news and filings behind each stock in play and fills a fixed fo
   fades     do gaps bigger than their news fade? a simulated same-day short per read (no orders)
   ah        the after-hours entry test (paper only, no orders): log an evening candidate, simulate, compare
   vwap      a second entry for passing reads with no 9:30 breakout: back above VWAP, simulated (no orders)
+  shadow    five simulated buys at the open a day, the day's top reads whatever the gate said (no orders)
   scan      merge a scan's pages (200 rows each), say when it's short, and why each dropped name was skipped
   rank      rank the pre-market gappers by this morning's volume against a normal day (the 15 to read)
   opt       the option for a pick (options only): implied vs expected move, a call, a debit spread or none
@@ -226,6 +227,18 @@ def cmd_fades(args) -> None:
     out(fades.run(args.date or args.since or today, args.date or today))
 
 
+def cmd_shadow(args) -> None:
+    """`fp shadow`: log the day's five shadow trades (simulated buys at the open), or summarize them."""
+    from . import shadow
+
+    if args.summary:
+        lo, hi = args.date or args.since or "", args.date or "9999-12-31"
+        out(shadow.summary([r for r in shadow.load() if lo <= r["date"] <= hi]))
+        return
+    today = date.today().isoformat()
+    out(shadow.run(args.date or args.since or today, args.date or today))
+
+
 def cmd_vwap(args) -> None:
     """`fp vwap`: log simulated VWAP second entries for a day's reads, or summarize them."""
     from . import vwapentry
@@ -318,7 +331,7 @@ def cmd_winprob(args) -> None:
 
 def cmd_quant(args) -> None:
     """`fp quant`: the five quant checks on each setup's closed paper trades. Reads only; writes nothing."""
-    from . import dailyloss, graveyard, guardrails, paper, quant, record, winprob
+    from . import dailyloss, graveyard, guardrails, paper, quant, record, shadow, winprob
 
     try:
         st = paper.load()
@@ -336,15 +349,17 @@ def cmd_quant(args) -> None:
             before[graveyard.name(setup)] = float(value)
         except ValueError:
             sys.exit(f"refused: --before takes SETUP=VALUE (the earlier test's result, any unit), not {item!r}")
-    shadow = {}
+    shadow_counts = {}
     for idea, fname in quant.SHADOW_LOGS.items():
         f = LOG_DIR / fname
-        shadow[idea] = sum(1 for line in f.read_text(encoding="utf-8").splitlines() if line.strip()) if f.exists() else 0
+        shadow_counts[idea] = sum(1 for line in f.read_text(encoding="utf-8").splitlines() if line.strip()) if f.exists() else 0
     journal = record.load()
-    rep = quant.report(journal, graveyard.load(), shadow, st["starting_cash"], max_dd,
-                       since=args.since or st["started"][:10], cost_pct=args.cost_pct, before=before,
+    since = args.since or st["started"][:10]
+    shadow_rows = [r for r in shadow.load() if r["date"] >= since]
+    rep = quant.report(journal, graveyard.load(), shadow_counts, st["starting_cash"], max_dd,
+                       since=since, cost_pct=args.cost_pct, before=before,
                        extra_tries=args.extra_tries, runs=args.runs, winprob=winprob.summary(winprob.load(), journal),
-                       trend=args.by_trend)
+                       trend=args.by_trend, shadow_trades=shadow.summary(shadow_rows))
     if args.json:
         out(rep)
     else:
@@ -738,6 +753,13 @@ def main() -> None:
     when.add_argument("--since", help="every read from YYYY-MM-DD through today")
     vw.add_argument("--summary", action="store_true", help="the running count and R from private/logs/vwap.jsonl")
 
+    sh = sub.add_parser("shadow", help="five simulated buys at the open a day: the day's top reads, whatever the gate "
+                                       "said (measurement only), or --summary")
+    when = sh.add_mutually_exclusive_group()
+    when.add_argument("--date", help="one day's reads, YYYY-MM-DD (default: today)")
+    when.add_argument("--since", help="every read from YYYY-MM-DD through today")
+    sh.add_argument("--summary", action="store_true", help="the running record from private/logs/shadow.jsonl")
+
     sc = sub.add_parser("scan", help="merge a scan's pages, say when it's short (200 rows a page) and where the next "
                                      "page starts, and screen the names: kept, needing a market cap, skipped by reason")
     sc.add_argument("--file", action="append", required=True,
@@ -971,7 +993,7 @@ def main() -> None:
     if args.cmd == "wash" and args.action == "add" and (not args.symbol or args.loss is None):
         p.error("wash add needs a symbol and --loss")
     {"research": cmd_research, "news": cmd_news, "read": cmd_read, "gate": cmd_gate, "orb": cmd_orb,
-     "calibrate": cmd_calibrate, "overnight": cmd_overnight, "fades": cmd_fades, "vwap": cmd_vwap, "ah": cmd_ah,
+     "calibrate": cmd_calibrate, "overnight": cmd_overnight, "fades": cmd_fades, "vwap": cmd_vwap, "shadow": cmd_shadow, "ah": cmd_ah,
      "winprob": cmd_winprob, "graveyard": cmd_graveyard, "quant": cmd_quant, "opt": cmd_opt, "rank": cmd_rank, "scan": cmd_scan, "check": cmd_check, "blocks": cmd_blocks, "plan": cmd_plan, "exits": cmd_exits, "wash": cmd_wash,
      "journal": cmd_journal, "monitor": cmd_monitor, "record": cmd_record,
      "size": cmd_size, "lock": cmd_lock, "peak": cmd_peak, "preflight": cmd_preflight, "init": cmd_init,
