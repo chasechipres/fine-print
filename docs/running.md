@@ -38,6 +38,8 @@ uv run fp quant --by-trend                      # the quant checks, plus closed 
 uv run fp fades --summary                       # do gaps bigger than their news fade? (no orders)
 uv run fp ah summary                            # after-hours test entries vs the 9:30 entries (no orders)
 uv run fp vwap --summary                        # a second entry back above VWAP for reads with no breakout (no orders)
+uv run fp shadow --since 2026-12-02             # the day's top five reads bought at the open, simulated (no orders)
+uv run fp shadow --summary                      # the shadow record: passed vs rejected picks, breakout or not
 uv run fp winprob summary                       # the win-chance log (paper): Brier score and calibration by bucket
 uv run fp graveyard check vwap                  # was this idea rejected before, and why? (check before retesting it)
 uv run fp graveyard setups                      # each paper setup's drawdown against its stop
@@ -135,6 +137,7 @@ uv run fp lock release && uv run fp sync -m "handoff"
 | `private/logs/fades.jsonl` | fade tracking: a simulated same-day short on each read's day, for the weekly review |
 | `private/logs/afterhours.jsonl` | the after-hours entry test: evening candidates and their simulated entries |
 | `private/logs/vwap.jsonl` | the VWAP second entry: each passing read with no 9:30 breakout and its simulated entry back above VWAP |
+| `private/logs/shadow.jsonl` | shadow trades: each day's top five reads, bought at the open in simulation, tagged passed or rejected and why |
 | `private/logs/options.jsonl` | each pick's option choice: the implied and expected moves, a call, a spread or none, and why |
 | `private/logs/liquidity.jsonl` | each liquidity skip, one row per failed check, and each warning (a quote with no time): the contract, the leg, the check (spread, open interest, quote age), the value, the limit and a readable line |
 | `private/logs/graveyard.jsonl` | rejected and retired setups and ideas, each with the rule or test that did it and why, plus revives |

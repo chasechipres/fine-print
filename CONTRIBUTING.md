@@ -53,6 +53,7 @@ fine-print/                 shared (this repo)
 │   ├── fades.py            fade tracking: a simulated same-day short per read (measurement only)
 │   ├── afterhours.py       the after-hours entry test: evening reads, entries simulated from bars (paper only)
 │   ├── vwapentry.py        the VWAP second entry: passing reads with no 9:30 breakout, simulated (measurement only)
+│   ├── shadow.py           shadow trades: the day's top five reads bought at the open, simulated (measurement only)
 │   ├── scan.py             merges a scan's pages (200 rows each), says when it's short and why names were skipped
 │   ├── scanrank.py         ranks the pre-market gappers by this morning's volume against a normal day
 │   ├── options.py          the option for a pick: implied vs expected move, a call, a debit spread or none

@@ -29,6 +29,12 @@ data gives the same report.
 (reads.py's `trend`): ADX 25 and up ("trending") against under 25 ("flat"), and ATR as % of the price (how much the
 stock normally moves a day, the input a volatility-based size would use). Trades whose read has no trend are
 "unknown". Counts until the groups are big enough; it proposes nothing.
+
+Shadow trades (`fp shadow`: five simulated buys at the open a day, logged to private/logs/shadow.jsonl) get their
+own section, kept apart from the paper trades above: they're in stock R (the opening range's width), not R on an
+option's premium, and no order was placed. It shows every shadow trade and the split between picks whose read
+passed the gate and picks it rejected, each with trades, win rate, mean R after slippage and the t-stat, and no
+pass before MIN_TRADES. It's in no check above.
 """
 
 import math
@@ -45,7 +51,7 @@ RISKS = (1.0, 2.0, 5.0)
 COST_PCT = 3.0       # assumed round trip, % of the premium: fees plus the half-spread a mid fill may not get live
 MIN_TRADES = 100
 SEED = 7
-SHADOW_LOGS = {"fades": "fades.jsonl", "ah": "afterhours.jsonl", "vwap": "vwap.jsonl"}
+SHADOW_LOGS = {"fades": "fades.jsonl", "ah": "afterhours.jsonl", "vwap": "vwap.jsonl", "shadow": "shadow.jsonl"}
 CHECKS = ("luck", "tries", "edge", "size", "sealed")
 
 
@@ -242,9 +248,10 @@ def check_setup(name: str, trades: list[dict], n_ideas: int, risk_usd: float, ma
 def report(journal: list[dict], rows: list[dict], shadow: dict[str, int], starting_cash: float, max_dd_pct: float,
            since: str = "", cost_pct: float = COST_PCT, before: dict[str, float] | None = None, extra_tries: int = 0,
            runs: int = RUNS, seed: int = SEED, winprob: dict | None = None, trend: bool = False,
-           load_read=None) -> dict:
+           load_read=None, shadow_trades: dict | None = None) -> dict:
     """The five checks for every setup with closed paper trades, and for all of them together (`all`, left out when
-    one setup holds every trade). trend=True adds by_trend's breakdown of every closed trade."""
+    one setup holds every trade). trend=True adds by_trend's breakdown of every closed trade; shadow_trades (a
+shadow.summary) adds the shadow-trade section, apart from the setups."""
     before = {graveyard.name(k): v for k, v in (before or {}).items()}
     trades = closed_trades(journal, since)
     tried = ideas(journal, rows, shadow, extra_tries)
@@ -262,7 +269,24 @@ def report(journal: list[dict], rows: list[dict], shadow: dict[str, int], starti
         out["winprob"] = {k: winprob.get(k) for k in ("closed", "brier", "baseline")}
     if trend:
         out["by_trend"] = by_trend(trades, risk_usd, cost_pct, load_read)
+    if shadow_trades is not None:
+        out["shadow_trades"] = shadow_section(shadow_trades)
     return out
+
+
+def shadow_section(summ: dict) -> dict:
+    """The shadow trades' record for the report: all of them, the gate's passed and rejected picks, and how close
+    each is to MIN_TRADES. Kept apart from the paper setups: stock R, no orders."""
+    groups = {"all": summ["all"], **{k: summ["by_gate"].get(k) for k in ("passed", "rejected")}}
+    rows = []
+    for name, g in groups.items():
+        g = g or {"trades": 0, "wins": 0, "win_rate": None, "total_r": 0.0, "mean_r": None, "t_stat": None}
+        n = g["trades"]
+        verdict = ("no data" if n < 2 or g["mean_r"] is None else
+                   f"too few ({n} of {MIN_TRADES})" if n < MIN_TRADES else
+                   "positive" if g["mean_r"] > 0 else "not positive")
+        rows.append({"group": name, **g, "verdict": verdict})
+    return {"days": summ["days"], "groups": rows, "by_rejection": summ.get("by_rejection", {})}
 
 
 def render(rep: dict) -> str:
@@ -287,6 +311,17 @@ def render(rep: dict) -> str:
                       f"{s['mean_r_after_cost']:+.3f}R a trade after costs. Overall: {s['overall']}.", "",
                   "| Check | Result | Why |", "|---|---|---|"]
         lines += [f"| {c} | {s[c]['verdict']} | {s[c]['why']} |" for c in CHECKS]
+    sh = rep.get("shadow_trades")
+    if sh is not None:
+        lines += ["", f"Shadow trades (fp shadow; simulated buys at the open, no orders; stock R after slippage, "
+                      f"kept apart from the paper trades above): {sh['days']} days.", "",
+                  "| Picks | Trades | Win rate | Total R | Mean R | t-stat | Status |", "|---|---|---|---|---|---|---|"]
+        for g in sh["groups"]:
+            wr = f"{g['win_rate']:.0%}" if g["win_rate"] is not None else "-"
+            mr = f"{g['mean_r']:+.3f}" if g["mean_r"] is not None else "-"
+            ts = f"{g['t_stat']:.2f}" if g["t_stat"] is not None else "-"
+            lines.append(f"| {g['group']} | {g['trades']} | {wr} | {g['total_r']:+.2f} | {mr} | {ts} "
+                         f"| {g['verdict']} |")
     bt = rep.get("by_trend")
     if bt is not None:
         lines += ["", "By trend on the cited read (a breakdown, not a check; R after costs):"]
