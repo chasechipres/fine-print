@@ -325,7 +325,10 @@ rejects or warns about one, tell the user. Protection comes first.
    gets filled in by a later run (`--since <date>`). Then `uv run fp ah run`: it logs the after-hours entries whose
    read day is over to `private/logs/afterhours.jsonl` (the rest wait for a later run). Then
    `uv run fp vwap --date <today>`: for today's reads that pass the gate but had no 9:30 breakout, it logs a
-   simulated entry back above VWAP to `private/logs/vwap.jsonl` (measurement only, no orders).
+   simulated entry back above VWAP to `private/logs/vwap.jsonl` (measurement only, no orders). Then
+   `uv run fp shadow --date <today>`: the day's top five reads bought at the 9:30 open, whatever the gate said, to
+   `private/logs/shadow.jsonl` (measurement only, no orders); a day it leaves `incomplete` or `no_data` gets filled
+   in by a later run (`--since <date>`).
 4. `fp sync -m "day: <entries, exits, P/L>"`.
 5. A short summary: reads, what passed the gate, trades and their P/L, the account value, what's scheduled.
 
@@ -393,6 +396,9 @@ Write `private/notes/reviews/YYYY-MM-DD.md` from the journal, `fp record`, `fp c
   and what's different now. When the user turns a proposal down, or a measured test (fades, VWAP, after-hours,
   options) is judged after its sample and dropped, `fp graveyard add <name> --kind rejected --rule "weekly review
   <date>" --reason "..." --evidence "<counts, win rate, R>"`
+- **shadow trades:** `fp shadow --summary --since <date>` (or `fp quant`): five simulated buys at the open a
+  day, in stock R after slippage, split by whether the read passed the gate and what rejected it. Report the counts
+  until there are about 100 trades; propose nothing from them before then
 - rule changes worth proposing. Propose them to the user; don't change the rules on your own.
 
 ## Schedule
