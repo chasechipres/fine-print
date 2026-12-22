@@ -20,6 +20,19 @@ account** that fills against live Robinhood quotes.
 > **Experimental software that can trade real money.** Start on paper, and fund a live account only with money
 > you can lose. That balance is the real upper bound on what can go wrong.
 
+## Start or restart it
+
+Already set up? Exit Claude (Ctrl+C twice) and paste this one line. It updates Claude Code, pulls the code, updates
+the dependencies, pulls your private folder, then opens a session that checks for open positions and puts the
+schedule back:
+
+```sh
+cd ~/fine-print && { claude update; git pull --ff-only; uv sync; uv run fp sync --pull; claude --permission-mode auto "Run an exit check per CLAUDE.md, then check CronList and schedule any missing cycles per CLAUDE.md's Schedule section. No duplicates."; }
+```
+
+The schedule lives inside the session, so leave it open: on a server, run it in tmux and detach with `Ctrl+b`, then
+`d`. First time here? Start with [Run it](#run-it).
+
 [Architecture](#architecture) · [A trading day](#a-trading-day) · [From read to options trade](#from-read-to-options-trade)
 · [Design decisions](#design-decisions) · [Tech stack](#tech-stack) · [Project layout](#project-layout)
 · [Run it](#run-it) · [Tests](#tests) · [Docs](#docs)
