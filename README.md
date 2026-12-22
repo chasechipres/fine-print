@@ -203,7 +203,7 @@ keep the earlier test's sign. The details are in [Strategy](docs/strategy.md).
 | Brokerage | Robinhood's MCP server (`robinhood-trading`) for scans, quotes, option chains and orders; a built-in paper account for simulated fills |
 | Code | Python 3.12, the standard library plus `yfinance`; managed with [uv](https://docs.astral.sh/uv/) |
 | Data | SEC EDGAR (filings), Alpaca's news and historical-bars APIs, Yahoo Finance |
-| Testing and CI | `unittest` (pytest also runs it), GitHub Actions on Linux, Windows and macOS, a pre-commit hook that scans for secrets (gitleaks) and runs the tests |
+| Testing and CI | `unittest` (pytest also runs it), GitHub Actions on Linux and Windows, a pre-commit hook that scans for secrets (gitleaks) and runs the tests |
 | Publishing | optional: closed paper trades to a website's ingest API on each `fp sync` ([setup](docs/setup.md#publish-paper-trades-to-a-website-optional)) |
 | Hosting | an always-free Oracle Cloud VM with `tmux`, optionally Tailscale ([guide](docs/cloud.md)) |
 
@@ -249,7 +249,7 @@ uv run python -m unittest discover -s tests -t .     # or: uv run pytest
 
 The tests need no brokerage account or API keys. They cover the guardrails and the hook, the gate, sizing,
 option picks, exits, the paper account and the measurement tools, and they check the docs against the code. CI
-runs them on Linux, Windows and macOS for every pull request.
+runs them on Linux and Windows for every pull request.
 
 ## Docs
 
