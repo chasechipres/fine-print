@@ -69,7 +69,7 @@ uv run fp graveyard add SETUP --kind rejected|retired --rule "..." --reason "...
 uv run fp graveyard check SETUP | graveyard list | graveyard setups   # buried before? | all | paper setups' drawdown stop
 uv run fp research SYMBOL                   # technicals + fundamentals (Yahoo): trend, ATR, sector, earnings
 uv run fp size --account PX --entry PX --stop PX
-uv run fp check place_equity_order '<args JSON>'   # dry-run the exact hook
+uv run fp check place_option_order '<args JSON>'   # dry-run the exact hook (or place_equity_order)
 uv run fp blocks                             # blocked symbols, wash-sale windows, limits, today's orders
 uv run fp wash add SYMBOL --loss 12.34 [--date YYYY-MM-DD] | wash list
 uv run fp lock acquire|refresh|release|status   # one machine at a time
@@ -219,12 +219,12 @@ one line and stop (after steps 5 and 6, if they apply).
    `volumeAvg(candleCount=30, candlePeriod="1d", session="regular")` above `500000`; a `fundamental.marketCap`
    column (a column, not a filter: the scanner sometimes leaves the cap blank, and a blank cap fails a filter
    silently, so the scan comes back short or empty). No `dayVolume` column or sort: at 9:00 ET
-   `dayVolume(session="all")` still shows yesterday's volume, so ranking by it put a +19% earnings gapper (JBL,
-   2026-12-16) 17th and unread; the Rank step below uses this morning's volume. Today's reporters that gap already show up here; don't add the ones that don't (the
-   gate's 4% floor fails them).
+   `dayVolume(session="all")` still shows yesterday's volume, so ranking by it buries this morning's
+   real movers; the Rank step below uses this morning's volume. Today's reporters that gap already show up here;
+   don't add the ones that don't (the gate's 4% floor fails them).
    - **Every page:** `preview_scan` returns at most 200 rows, highest last price first, and `total_items` says
-     how many matched (on 2026-12-17 the large-cap scan matched 369 and returned 200, so the 169 cheapest went
-     unread). Save each answer to a file as it comes (the raw answer) and run `fp scan --file <page 1>`. While it
+     how many matched, so past 200 the cheapest names are only on later pages. Save each answer to a file as it
+     comes (the raw answer) and run `fp scan --file <page 1>`. While it
      says `"complete": false`, run the same scan again with one more filter, `next_page`'s: `price`
      `PREDICATE_LESS_THAN` its `value` (look the predicate up with `get_scanner_datapoints` if it's refused), save
      it, and run `fp scan` again with every page so far (`--file` each, in order). Never rank or read a scan that
@@ -343,8 +343,8 @@ one.
    up 4% or more after hours whose news came out after 16:00 ET today (the 8-K's EDGAR acceptance time, or the
    headline's), at most the 15 most active. Drop anything `fp blocks` blocks.
    - **The after-hours scan** screens on the move since today's close, not the pre-market gap filter: after the
-     close, `changeFromCloseAllDayRatio` measures the whole day from yesterday's close (on 2026-12-17 it matched 396
-     names on a rally, none of them after-hours movers). `preview_scan` with the filter
+     close, `changeFromCloseAllDayRatio` measures the whole day from yesterday's close, so on a rally it
+     matches hundreds of names that didn't move after hours. `preview_scan` with the filter
      `tradeAllDay.price > price * 1.04` (predicate `=`, value `True`) in place of the gap filter, the pre-market
      scan's `price` and average-volume filters, and two columns: `fundamental.marketCap` and `AH chg`
      (`tradeAllDay.price / price - 1`). Page it and screen it like the pre-market scan, with
