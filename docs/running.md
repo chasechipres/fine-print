@@ -64,7 +64,7 @@ flowchart TD
     P -->|no| K
     P -->|yes| E["plan add → buy stop-limit<br/>→ GTC stop once filled"]
     E --> X["exit loop<br/>cancel unfilled at 10:30 · 2R target · flat by 15:50"]
-    X --> C["16:10 after-close<br/>record · calibrate · fades · vwap · ah run · fp sync"]
+    X --> C["16:10 after-close<br/>record · calibrate · fades · vwap · shadow · ah run · fp sync"]
     K --> C
     C --> V["16:20 evening (paper)<br/>read after-close news · fp ah add"]
 ```

@@ -128,7 +128,7 @@ sequenceDiagram
     end
     Note over C,A: anything still open is sold by 15:50 ET
     S->>C: 16:10 ET after the close
-    C->>F: fp record, fp calibrate, fp fades, fp vwap, fp ah
+    C->>F: fp record, fp calibrate, fp fades, fp vwap, fp shadow, fp ah
     S->>C: 16:20 ET evening cycle, paper test
     C->>F: read after-close news, simulate an after-hours entry
 ```
@@ -169,7 +169,8 @@ Whether the reads add an edge is **measured, not assumed**. `fp calibrate` check
 ones, `fp winprob` scores Claude's pre-trade win chances with a Brier score, and four shadow strategies log
 simulated trades without placing orders: fading gaps that overstate their news (`fp fades`), a second entry back
 above VWAP (`fp vwap`), an after-hours entry (`fp ah`), and shadow trades (`fp shadow`): the day's top five reads
-bought at the open, whatever the gate said, so the record grows by five trades a day even when no breakout fires. Each read also logs the stock's ATR and ADX, so the
+bought at the open, whatever the gate said, so the record grows by five trades a day even when no breakout fires
+(the after-close cycle runs it daily). Each read also logs the stock's ATR and ADX, so the
 record can later show whether trending stocks did better. Every idea that's turned down or stopped goes to a
 graveyard with the reason (`fp graveyard`), so it isn't quietly retested, and two paper kill switches cap the
 cost of being wrong: no new entries for the rest of the week after an 8% weekly loss, and a setup stops once its
