@@ -86,8 +86,8 @@ questions per call):
 2. **Account size:** about how much is in the agentic account? (Fills the `$X,XXX` line; the limits are
    percentages, so this is context only.)
 3. **Time zone:** detect it with `uv run python -c "import time; print(time.strftime('%Z'))"` and offer it
-   first. The cron times are 9:00 / 9:36 / 16:10 ET converted to that zone (Central 8:00 / 8:36 / 15:10,
-   Mountain 7:00 / 7:36 / 14:10, Pacific 6:00 / 6:36 / 13:10).
+   first. The cron times are 9:00 / 9:36 / 16:10 / 16:20 ET converted to that zone (Central 8:00 / 8:36 /
+   15:10 / 15:20, Mountain 7:00 / 7:36 / 14:10 / 14:20, Pacific 6:00 / 6:36 / 13:10 / 13:20).
 4. **S&P 500 funds elsewhere:** do they buy SPY/VOO/IVV/SPLG/SPYM (or similar) in a 401k, IRA or automatic
    plan? If yes, block them (wash-sale risk).
 5. **Stocks held elsewhere** that this account must never touch (free text via "Other", or none).
