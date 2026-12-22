@@ -81,7 +81,7 @@ never a guess.
    implies (the at-the-money call's IV over one trading day). When the read expects more and the call's expected
    gain beats its bid/ask spread and a day of decay, it buys the call; otherwise a call debit spread (long that
    call, short the strike near the expected move), when that clears both legs' spreads; otherwise nothing. The
-   expiry is the nearest at least 3 days out (no 0DTE). Size: about **5% of the account** lost if the stock
+   expiry is the nearest at least 3 days out (no 0DTE). Size: about **2% of the account** lost if the stock
    hits the stop, and never more debit than the hook's option limit; the most a position can lose is its debit.
    The limit is the mid; one that doesn't fill is re-priced once, then dropped.
 
@@ -179,7 +179,7 @@ cross the spread on market and stop exits, but a limit entry can fill at the mid
 | Luck | where the setup's total ranks among 10,000 simulated traders with no edge and the same volatility | above 95% of them |
 | Tries | the t-stat the best of N no-edge ideas reaches 95% of the time, Φ⁻¹(0.95^(1/N)), with N every idea tried: graveyard setups, tagged setups, shadow tests, plus `--extra-tries` | its t-stat beats that bar |
 | Edge | win rate, average win and loss, and what one trade earns after costs | above zero |
-| Size | 10,000 runs of 1,000 trades drawn from its own results, at 1%, 2% and 5% risk: the median result and the 95% worst drawdown | at the bot's 5% risk, that drawdown stays inside the drawdown pause |
+| Size | 10,000 runs of 1,000 trades drawn from its own results, at 1%, 2% and 5% risk: the median result and the 95% worst drawdown | at the bot's 2% risk, that drawdown stays inside the drawdown pause |
 | Sealed test | the forward paper total, never a replay of past days | above zero, and the same sign as the earlier test (`--before inplay=57`) |
 
 The rules were built on replays, and replays leak (a model reading an old day may remember how it ended), so the

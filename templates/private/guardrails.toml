@@ -1,6 +1,6 @@
 # Your hard trading limits, enforced by the PreToolUse hook on every Robinhood MCP call.
 # Only you change this file; Claude has to ask before editing it. The values below are a starting point for a
-# small, high-growth account where each trade risks 5% (fp size) and these caps sit just
+# small, high-growth account where each option trade risks 2% (fp size) and these caps sit
 # above that. EDIT each value to taste; the comments say what each one does.
 
 [limits]
@@ -13,7 +13,7 @@ max_daily_deployed_pct = 100     # total opening cost per calendar day. Cautious
 max_daily_loss_pct = 20          # no new entries once the account is this far below its first value today. Cautious: 10
 max_drawdown_pct = 30            # no new entries once the account is this far below its peak; you resume with `fp peak reset`
 max_weekly_loss_pct = 8          # paper only: no new entries until Monday once the account is this far below its first
-                                 # value of the week. At 5% risk a trade, two full losses trip it. 0 turns it off
+                                 # value of the week. At 2% risk a trade, four full losses trip it. 0 turns it off
 max_setup_drawdown_pct = 15      # paper only: a setup ([inplay], ...) stops taking entries, and goes to the graveyard,
                                  # once its paper P/L is this far below its best (% of the paper start), unless
                                  # [setup_test_drawdown] below gives its test's deepest drawdown. 0 turns it off

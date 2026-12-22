@@ -43,7 +43,7 @@ class Pick(unittest.TestCase):
         self.assertEqual((r["choice"], r["key"], r["limit"]), ("call", "ORCL 2026-12-24 100C", 4.5))
         # gain 0.52 x 100.2 x 8% = $416.83 a contract; costs $20 spread + $22 theta
         self.assertEqual(r["candidates"]["call"]["edge"], 374.83)
-        # a loss at the stop: 0.52 x 3.2 x 100 + $20 = $186.40; 5% of $10,000 / that = 2; the 8% cap / $450 = 1
+        # a loss at the stop: 0.52 x 3.2 x 100 + $20 = $186.40; 2% of $10,000 / that = 1; the 8% cap / $450 = 1
         self.assertEqual((r["loss_at_stop_per_contract"], r["contracts"], r["max_loss"]), (186.4, 1, 450.0))
 
     def test_a_move_inside_implied_takes_the_spread(self):
