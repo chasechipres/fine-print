@@ -21,7 +21,8 @@ Follow [Setup](docs/setup.md#install), then type `/setup` in `claude`. You need 
 Nothing personal goes in this repo: no account values, positions, journal entries, private-repo links or
 credentials. The pre-commit hook scans for secrets; don't skip it with `--no-verify`. No Claude or AI attribution either: no
 Co-Authored-By trailers, session links or "Generated with/by" footers in commits, PR titles or PR descriptions.
-The commit-msg hook refuses them locally, and the `pr-text` check refuses them on every PR, its commits included.
+The commit-msg hook refuses them locally, and the `pr-text` check refuses them on every PR, its commits included. The
+footer that Claude's cloud sessions add to a PR description by themselves is removed by that check, so leave it alone.
 
 ## Repo layout
 
