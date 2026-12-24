@@ -6,7 +6,7 @@ Risk is what's lost if the trade fails: the premium for a long option or debit s
 
 import math
 
-OPTION_RISK_PCT = 5.0  # premium (or spread max loss) per trade, % of account
+OPTION_RISK_PCT = 2.0  # loss at the stock's stop per option trade, % of account (5.0 until 2026-12-22)
 SHARE_RISK_PCT = 5.0   # (entry - stop) x shares per trade, % of account (a gap through the stop can exceed it)
 
 

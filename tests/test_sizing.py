@@ -5,8 +5,8 @@ from fineprint import sizing
 
 class Sizing(unittest.TestCase):
     def test_option_contracts_fit_the_budget(self):
-        s = sizing.option_contracts(1000, 25.0)  # 5% = $50 budget, $0.25 premium
-        self.assertEqual((s["contracts"], s["risk"], s["fits"]), (2, 50.0, True))
+        s = sizing.option_contracts(1000, 10.0)  # 2% = $20 budget, $0.10 premium
+        self.assertEqual((s["contracts"], s["risk"], s["fits"]), (2, 20.0, True))
 
     def test_option_too_expensive_does_not_fit(self):
         s = sizing.option_contracts(1000, 250.0)

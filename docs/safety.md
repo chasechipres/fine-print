@@ -67,7 +67,7 @@ buys options (a call or a call debit spread), so the most a position can lose is
 hook's option limit; the watcher and the exit check sell at the plan's levels on the stock, the target and the
 same-day exit. Options have no resting stop at Robinhood, so the exit loop runs while one is held.
 
-- **Sizing:** options only, sized so a stop-out on the stock costs about **5% of the account** (`fp opt` counts
+- **Sizing:** options only, sized so a stop-out on the stock costs about **2% of the account** (`fp opt` counts
   the option's delta times the stock's distance to the stop, plus the bid/ask spread to get out), and never more
   debit than the hook's option limit. A gap through the stop can cost more, up to the whole debit.
 - **Entries:** a saved read that passes `fp gate`, reward:risk ≥ 1.5, no earnings within 3 trading days, at most

@@ -117,7 +117,7 @@ class ExitAndSizingFacts(unittest.TestCase):
         self.assertIn(f"closes options {words[exits.EXPIRY_EXIT_DAYS]} days before expiry", DOCS)
 
     def test_risk_per_trade(self):
-        self.assertIn(f"**{sizing.SHARE_RISK_PCT:g}% of the account**", DOCS)
+        self.assertIn(f"**{sizing.OPTION_RISK_PCT:g}% of the account**", DOCS)  # the docs size options, not shares
 
     def test_time_stops(self):
         self.assertIn(f"{exits.SHARE_TIME_STOP_DAYS}-trading-day time stop ({leveraged.TIME_STOP_DAYS} for", DOCS)
