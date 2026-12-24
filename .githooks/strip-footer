@@ -1,0 +1,26 @@
+#!/bin/sh
+# Print a PR description without the attribution footer that tools add by themselves. Usage: strip-footer FILE.
+# Claude's cloud sessions add one to every PR they open or edit, and no setting turns that off, so the pr-text workflow
+# takes it out. Only whole lines that are nothing but attribution go, with the --- rule above them. A mention inside a
+# sentence stays, for no-attribution to refuse. Text with no such line is printed exactly as it was.
+LC_ALL=C exec awk '
+function attribution(s) {
+  sub(/\r$/, "", s)
+  s = tolower(s)
+  return s ~ /^[^a-z0-9]*generated (with|by) \[?claude code(\]\([^)]*\))?[^a-z0-9]*$/ \
+      || s ~ /^[ \t]*(claude-session:)?[ \t]*<?https:\/\/claude\.ai\/code[^ \t]*[ \t]*$/ \
+      || s ~ /^[ \t]*co-authored-by:.*(claude|anthropic)/
+}
+function drop_blanks() { while (n > 0 && line[n] ~ /^[ \t\r]*$/) n-- }
+attribution($0) {
+  removed = 1
+  drop_blanks()
+  # The rule above a footer has a blank line before it. Without one, --- makes the text above it a heading.
+  if (line[n] ~ /^---+[ \t\r]*$/ && (n == 1 || line[n - 1] ~ /^[ \t\r]*$/)) n--
+  next
+}
+{ line[++n] = $0 }
+END {
+  if (removed) drop_blanks()
+  for (i = 1; i <= n; i++) print line[i]
+}' "$1"

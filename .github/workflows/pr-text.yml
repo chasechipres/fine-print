@@ -1,27 +1,48 @@
 name: pr-text
 
-# A squash merge uses the PR's title and description as the commit on main, so they get the same check as commit
-# messages (.githooks/commit-msg): no Claude or AI attribution lines, session links or footers. Every commit on the
-# PR is checked too (message, author and committer), since a merge or rebase would keep them.
+# Keeps Claude and AI attribution out of main. A squash merge uses the PR's title and description as the commit on main,
+# so they get the same check as commit messages (.githooks/commit-msg), and so does every commit on the PR (message,
+# author and committer). Claude's cloud sessions add a footer to every PR description by themselves, so that footer is
+# removed here first instead of failing the check. Attribution anywhere else still fails it.
 on:
   pull_request:
     types: [opened, edited, reopened, synchronize]
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   no-attribution:
     runs-on: ubuntu-latest
+    env:
+      HOOKS: .githooks
+    permissions:
+      contents: read
+      pull-requests: write # to edit the description; a fork's PR never gets this, so there the footer fails the check
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Check the title and description
+          persist-credentials: false
+      # Reads the PR as it is now, not as it was when this run started. An edit made with this token starts no new run.
+      - name: Remove the footer tools add, then check the title and description
         env:
-          TITLE: ${{ github.event.pull_request.title }}
-          BODY: ${{ github.event.pull_request.body }}
-        run: printf '%s\n%s\n' "$TITLE" "$BODY" > "$RUNNER_TEMP/pr.txt" && sh .githooks/no-attribution "$RUNNER_TEMP/pr.txt" --pr
+          GH_TOKEN: ${{ github.token }}
+          PR: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}
+        run: |
+          cd "$RUNNER_TEMP"
+          gh api "$PR" > pr.json
+          jq -r '.body // ""' pr.json > body.md
+          sh "$GITHUB_WORKSPACE/$HOOKS/strip-footer" body.md > clean.md
+          if ! cmp -s body.md clean.md; then
+            if jq -n --rawfile body clean.md '{body: $body}' | gh api -X PATCH "$PR" --input - > edited.json; then
+              mv edited.json pr.json
+              echo "Removed the attribution footer from the description."
+            else
+              echo "::warning::This run can't edit the description. Remove the footer by hand."
+            fi
+          fi
+          jq -r '.title, (.body // "")' pr.json > pr.txt
+          sh "$GITHUB_WORKSPACE/$HOOKS/no-attribution" pr.txt --pr
       - name: Check every commit on the PR
         env:
           BASE: ${{ github.event.pull_request.base.sha }}

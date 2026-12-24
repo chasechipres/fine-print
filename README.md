@@ -274,7 +274,8 @@ uv run fp init                            # adds new template files; never overw
 
 The repo's git hooks are versioned in `.githooks/` (`/setup` turns them on). On a clone that skipped `/setup`, run
 `git config core.hooksPath .githooks` once: the pre-commit hook scans for secrets and runs the tests, and the
-commit-msg hook refuses Claude or AI attribution lines.
+commit-msg hook refuses Claude or AI attribution lines. On a pull request, the `pr-text` check does the same, and removes
+the footer Claude's cloud sessions add to its description.
 
 Cycles also pull and `uv sync` on their own, but a running session keeps the `CLAUDE.md` it started with: when a
 pull changes `CLAUDE.md` or `.claude/`, Claude finishes the exit check, skips new entries and asks you to restart.
