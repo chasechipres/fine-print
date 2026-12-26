@@ -278,7 +278,8 @@ them, the rough check adds nothing; Claude's may.
 
 - **Dead companies.** Most free price sources leave them out, and a strategy that buys what fell looks best without them.
   About [half of the common stocks](https://github.com/mgh3326/auto_trader/pull/2245) listed at some time since 2016 are gone.
-  The replay asks Alpaca for its inactive tickers too, but nothing says that list is complete. So it prints the share of drops
+  The replay asks Alpaca for its inactive tickers too, but nothing says that list is complete, and a dead
+  company whose ticker another one uses today is missed. So it prints the share of drops
   in stocks now gone and gives no verdict below 25%, shows the result without them (the gap is the size of the problem), and
   repeats the average with 55% more lost by every stock that stopped trading mid-hold, the correction
   [Shumway and Warther](https://ideas.repec.org/a/bla/jfinan/v54y1999i6p2361-2379.html) found for failed Nasdaq stocks.
