@@ -44,6 +44,9 @@ uv run fp outcomes                              # log what each read's stock did
 uv run fp outcomes --summary                    # did the reads predict it? every group against the other gappers
 uv run fp books summary                         # four strategies side by side on simulated money, against SPY (no orders)
 uv run fp books run                             # log every finished session the books don't have yet
+uv run fp replay steady                         # the steady book on SPY since 1993 (seconds; no orders)
+uv run fp replay fetch                          # past drops and their news, once, by hand: a few hours (below)
+uv run fp replay bounce                         # the bounce book on those drops (about a minute)
 uv run fp winprob summary                       # the win-chance log (paper): Brier score and calibration by bucket
 uv run fp graveyard check vwap                  # was this idea rejected before, and why? (check before retesting it)
 uv run fp graveyard setups                      # each paper setup's drawdown against its stop
@@ -90,6 +93,30 @@ To start the paper run over with a different amount, run `fp paper start --cash 
 doesn't). It refuses while the account holds a position or an open order. The old run's start, final value and
 number of closed trades stay in the file under `previous`, and the daily loss baseline and the drawdown peak start
 again from the new cash.
+
+## Replaying the past
+
+`fp replay` is run by hand, never by a cycle. Use a second copy of the repo, so the folder the bot trades from stays as it
+is, and copy your `.env` (the news keys) into it:
+
+```sh
+git clone https://github.com/chasechipres/fine-print fine-print-replay && cp fine-print/.env fine-print-replay/
+cd fine-print-replay && uv sync
+uv run fp replay steady                         # needs no download
+nohup uv run fp replay fetch > fetch.log 2>&1 & # follow it with: tail -f fetch.log
+uv run fp replay bounce                         # once fetch.log ends with the counts
+```
+
+- **Time:** an estimate, not yet measured: 2 to 4 hours for `fetch`, up to 6,000 requests and 0.5 to 1 GB downloaded, of
+  which about 100 MB is kept in `replay-data/`. Every step is saved, so running it again goes on where it stopped.
+- **Limits:** it asks for 100 answers a minute at most, half of what Alpaca's free plan allows and far below the SEC's 10 a
+  second. It uses the same keys as the bot, so it stops by itself on weekdays from 8:30 to 17:30 ET.
+- **Results** go to the screen and to `replay-data/results.jsonl`. `--final` opens the years kept aside, once.
+- **More failed companies:** if the verdict says the failures are missing, a list of delisted tickers can be added with
+  `fp replay fetch --listing delisted.csv --data replay-data-2`. Alpha Vantage offers one (`LISTING_STATUS`,
+  `state=delisted`) with an API key you'd sign up for yourself.
+
+What the verdicts mean is in [Strategy](strategy.md#replaying-the-past).
 
 ## Using more than one machine
 

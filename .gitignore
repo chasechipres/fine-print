@@ -11,6 +11,9 @@
 # --- your private repo (rhgex init), cloned here and ignored ---
 /private/
 
+# --- `fp replay`'s downloads and results ---
+/replay-data/
+
 # --- runtime: lives in private/ now; old copies from before the split are never committed here ---
 /guardrails.toml
 /state/

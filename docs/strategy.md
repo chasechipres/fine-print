@@ -5,6 +5,7 @@ are in [CLAUDE.md](../CLAUDE.md); the entry rules themselves are code, in `finep
 
 - [The idea](#the-idea) · [What Claude reads](#what-claude-reads) · [From read to order](#from-read-to-order)
   · [Exits](#exits) · [How it's measured](#how-its-measured) · [The strategy books](#the-strategy-books)
+  · [Replaying the past](#replaying-the-past)
   · [What can still go wrong](#what-can-still-go-wrong)
 
 ## The idea
@@ -248,6 +249,45 @@ half of them lost money over the next year), selling puts (Cboe's
 since 2007 against the S&P 500's 10.6%), prediction-market arbitrage (a speed race where the
 [average player loses the fees](https://www.bitquery.io/investigations/polymarket-five-minute-casino)), and showing a
 model price charts (no forward record found).
+
+## Replaying the past
+
+The live books need months for a verdict. `fp replay` asks a smaller question sooner: would steady or bounce have failed on
+past prices? It runs the live books' own functions, so rules, sizes and costs are the same (`fineprint/replay.py`; no orders,
+and nothing the live books read). The rules below were written before any result.
+
+| | steady | bounce |
+|---|---|---|
+| Prices | SPY, Yahoo | US stocks with their failures, Alpaca's free history from 2016 |
+| Judged on | 1993 to 2018 | drops from March 2016 to November 2022 |
+| Kept aside | 2019 on | 2023 on |
+| **Fail** | no alpha against SPY | the book has no alpha, or its drops don't beat SPY after costs, or they don't beat the drops news explains |
+| **Pass** | alpha with a t-stat above 2.23, the live books' bar, and a smaller worst fall than SPY held at the same average weight | alpha with a t-stat above 2.23, a gap to the explained drops whose 95% interval is above 0, and still ahead of SPY if every stock that stopped trading had lost 55% more |
+
+Anything in between is "not shown". The years kept aside are opened once (`--final`), and not after a fail. A fail drops the
+idea; a pass only earns it its live test.
+
+**The news check is a stand-in.** Live, Claude reads the filings, headlines and a web search. A model asked about 2019 today
+may know how it ended, so the replay goes by rule: a drop is explained when a headline is tagged with 3 tickers or fewer and
+isn't only about the price, when the company filed an 8-K, a quarterly report, an offering or the like since the session
+before (earnings come as an 8-K), or when SPY fell 3% that day. It misses sector news and anything only a web search finds,
+so some "unexplained" drops did have a reason, which pulls the two groups together. If bounce fails only on the gap between
+them, the rough check adds nothing; Claude's may.
+
+**What flatters it, and what's done about it:**
+
+- **Dead companies.** Most free price sources leave them out, and a strategy that buys what fell looks best without them.
+  About [half of the common stocks](https://github.com/mgh3326/auto_trader/pull/2245) listed at some time since 2016 are gone.
+  The replay asks Alpaca for its inactive tickers too, but nothing says that list is complete. So it prints the share of drops
+  in stocks now gone and gives no verdict below 25%, shows the result without them (the gap is the size of the problem), and
+  repeats the average with 55% more lost by every stock that stopped trading mid-hold, the correction
+  [Shumway and Warther](https://ideas.repec.org/a/bla/jfinan/v54y1999i6p2361-2379.html) found for failed Nasdaq stocks.
+- **Size.** Free data has no past market values, so $5 million traded a day stands in for the live scan's $300 million floor.
+- **Fills.** Every trade gets the closing price for 0.25% a side, which may be too kind to a stock in free fall.
+- **What we already knew.** Steady's idea had been tried on 1999 to 2018 before it was picked. Its first six years and the
+  years kept aside are the only new ones. The edge it could have is small, so expect a fail or "not shown", not a pass.
+
+**Not replayed:** drift, because its choices are Claude's reading, and gamma, because past option chains cost money.
 
 ## What can still go wrong
 

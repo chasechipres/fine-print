@@ -13,6 +13,7 @@ Claude reads the news and filings behind each stock in play and fills a fixed fo
   vwap      a second entry for passing reads with no 9:30 breakout: back above VWAP, simulated (no orders)
   shadow    five simulated buys at the open a day, the day's top reads whatever the gate said (no orders)
   books     four strategies side by side on simulated money, each against SPY and its own control (no orders)
+  replay    steady and bounce on past prices, to rule out what never worked (run by hand, no orders): fetch, steady, bounce
   scan      merge a scan's pages (200 rows each), say when it's short, and why each dropped name was skipped
   rank      rank the pre-market gappers by this morning's volume against a normal day (the 15 to read)
   opt       the option for a pick (options only): implied vs expected move, a call, a debit spread or none
@@ -274,6 +275,22 @@ def cmd_books(args) -> None:
             out(books.summary(books.load()))
     except (ValueError, FileNotFoundError) as e:
         sys.exit(f"refused: {e}")
+
+
+def cmd_replay(args) -> None:
+    """`fp replay`: download past drops and their news (fetch), or replay a strategy book on past prices."""
+    from . import replay, replaydata
+
+    data = Path(args.data) if args.data else replaydata.DATA
+    try:
+        if args.action == "fetch":
+            out(replaydata.download(data, Path(args.listing) if args.listing else None))
+        else:
+            out(replay.run(args.action, args.final, data))
+    except replaydata.Quiet as e:
+        sys.exit(f"paused: {e}")
+    except (ValueError, OSError) as e:
+        sys.exit(f"stopped: {type(e).__name__}: {e}")
 
 
 def cmd_vwap(args) -> None:
@@ -817,6 +834,13 @@ def main() -> None:
     bk.add_argument("--source", action="append", help="drop: a link or filing id behind the news (repeat)")
     bk.add_argument("--date", help="run: log through this day, YYYY-MM-DD (default: today)")
 
+    rp = sub.add_parser("replay", help="steady and bounce on past prices (no orders, run by hand): fetch (a few hours, once; "
+                                       "starts again where it stopped), steady, bounce")
+    rp.add_argument("action", choices=["fetch", "steady", "bounce"])
+    rp.add_argument("--final", action="store_true", help="open the years kept aside: once, after a judged result")
+    rp.add_argument("--listing", help="fetch: a CSV with a `symbol` column of delisted tickers Alpaca may be missing")
+    rp.add_argument("--data", help="where the download and the results are kept (default: replay-data/)")
+
     sc = sub.add_parser("scan", help="merge a scan's pages, say when it's short (200 rows a page) and where the next "
                                      "page starts, and screen the names: kept, needing a market cap, skipped by reason")
     sc.add_argument("--file", action="append", required=True,
@@ -1054,7 +1078,7 @@ def main() -> None:
     if args.cmd == "wash" and args.action == "add" and (not args.symbol or args.loss is None):
         p.error("wash add needs a symbol and --loss")
     {"research": cmd_research, "news": cmd_news, "read": cmd_read, "gate": cmd_gate, "orb": cmd_orb,
-     "calibrate": cmd_calibrate, "overnight": cmd_overnight, "fades": cmd_fades, "vwap": cmd_vwap, "shadow": cmd_shadow, "books": cmd_books, "outcomes": cmd_outcomes, "ah": cmd_ah,
+     "calibrate": cmd_calibrate, "overnight": cmd_overnight, "fades": cmd_fades, "vwap": cmd_vwap, "shadow": cmd_shadow, "books": cmd_books, "replay": cmd_replay, "outcomes": cmd_outcomes, "ah": cmd_ah,
      "winprob": cmd_winprob, "graveyard": cmd_graveyard, "quant": cmd_quant, "opt": cmd_opt, "rank": cmd_rank, "scan": cmd_scan, "check": cmd_check, "blocks": cmd_blocks, "plan": cmd_plan, "exits": cmd_exits, "wash": cmd_wash,
      "journal": cmd_journal, "monitor": cmd_monitor, "record": cmd_record,
      "size": cmd_size, "lock": cmd_lock, "peak": cmd_peak, "preflight": cmd_preflight, "init": cmd_init,

@@ -198,6 +198,11 @@ down the same way, so the record shows whether the reading adds anything. `fp bo
 sessions, and the bar is raised because four ideas are being tried at once. The rules, the evidence for each and what
 was left out are in [Strategy](docs/strategy.md#the-strategy-books).
 
+Two of the four can also be tried on past prices, which can throw a bad idea out in an afternoon instead of months:
+`fp replay` runs steady (SPY since 1993) and bounce (US stocks since 2016, failed ones included) through the live books'
+own code, with pass and fail marks written down first. A fail rules an idea out; a pass still has to be earned live.
+[How it works](docs/strategy.md#replaying-the-past).
+
 ## Design decisions
 
 - **The model fills a form; it doesn't trade.** A free-form "should I buy this?" can't be tested or calibrated.

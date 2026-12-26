@@ -58,6 +58,8 @@ fine-print/                 shared (this repo)
 │   ├── outcomes.py         what every read's stock did next, and whether the reads predicted it (measurement only)
 │   ├── books.py            four strategies side by side on simulated money, against SPY and their controls (no orders)
 │   ├── dealergamma.py      SPY's net dealer gamma from Yahoo's option chain, for the gamma book
+│   ├── replay.py           steady and bounce on past prices, by the live books' own code: verdicts fixed in advance (no orders)
+│   ├── replaydata.py       the past drops and their news for that replay (Alpaca, EDGAR), kept in replay-data/
 │   ├── scan.py             merges a scan's pages (200 rows each), says when it's short and why names were skipped
 │   ├── scanrank.py         ranks the pre-market gappers by this morning's volume against a normal day
 │   ├── options.py          the option for a pick: implied vs expected move, a call, a debit spread or none
