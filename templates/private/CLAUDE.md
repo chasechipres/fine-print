@@ -17,7 +17,7 @@ accounts, to blocked symbols, or to editing `private/guardrails.toml` or the hoo
 
 - **EDIT** Size and goal: a small ($X,XXX) account funded with money I can afford to lose, aiming for
   growth. Describe your risk appetite here; the limits themselves live in `private/guardrails.toml`.
-- **EDIT** Paper or live: paper trading until I say otherwise (`fp paper start --cash 5000`).
+- Paper trading only (`fp paper start --cash 5000`): the strategy, Drift, buys shares on paper.
 - **EDIT** Deposits or withdrawals: I'll say when I make one, so the daily loss baseline and the drawdown
   peak can be read correctly.
 
@@ -25,10 +25,9 @@ accounts, to blocked symbols, or to editing `private/guardrails.toml` or the hoo
 
 - **EDIT** My computers run on **Eastern time**. Cron and the read file names use it. (Machines in
   different time zones? Name each one and its zone.)
-- **EDIT** The pre-market cycle at 9:00 ET is cron time **9:00** here (Central 8:00, Mountain 7:00,
-  Pacific 6:00), the open cycle at 9:36 ET is **9:36** (8:36, 7:36, 6:36), the after-close cycle at 16:10 ET is
-  **16:10** (15:10, 14:10, 13:10), and the evening cycle at 16:20 ET (paper only) is **16:20** (15:20, 14:20,
-  13:20).
+- **EDIT** The morning run at 9:00 ET is cron time **9:00** here (Central 8:00, Mountain 7:00, Pacific 6:00), the
+  afternoon run at 14:30 ET is **14:30** (13:30, 12:30, 11:30), and the record run at 16:10 ET is **16:10** (15:10,
+  14:10, 13:10).
 
 ## Blocked symbols and why
 

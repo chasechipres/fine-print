@@ -1,0 +1,577 @@
+"""Drift: buy shares on good news and hold them HOLD sessions, because investors are slow to act on what the news says.
+The paper account's only strategy. Nothing here can place a live order.
+
+Four agents (.claude/agents/) do the judging, each with its own job, and each one's answer is logged with its reason:
+
+    finder    which stocks have news worth reading (`fp drift feed`, `find`)          -> logs/finds.jsonl
+    reader    what the news says, as a fixed form with quotes (`fp read add`)         -> private/reads/
+    decider   is it a good buy for the whole hold? It starts fresh, gets the read's facts without the reader's
+              opinions plus what code measured (`facts`), and argues against the buy first (`decide`)
+                                                                                      -> logs/decisions.jsonl
+    reviewer  a different agent from the one that bought: has anything broken the reason for holding (`review`)?
+              A lower price alone hasn't. After HOLD sessions it decides whether to hold EXTEND more, again and again
+              if it's still a buy today. It may raise a stop, and with every slot in use swap the weakest holding for
+              a new pick that's clearly better after costs; the default is no swap     -> logs/reviews.jsonl
+
+Code keeps what protects the account. `buy` places the order only when:
+    paper trading is on, and the decision to buy was made today or the session before
+    the stock isn't held already, isn't a leveraged fund, wasn't halted or facing delisting in its read
+    fewer than SLOTS positions are open, and fewer than MAX_PER_SECTOR in its sector
+    price MIN_PRICE or more, MIN_DOLLAR_VOLUME or more traded a day, a bid/ask spread of MAX_SPREAD_PCT or less
+    the quote agrees with a second source's price from the last FRESH_MIN minutes
+    no report before the next close, unless the decider chose to hold through it
+    and the paper account's own checks pass: blocked symbols, the daily count, the order limits, the entry window, the
+    loss stops and the cash (paper.py, guardrails.py)
+
+Each buy is 1/SLOTS of the account. It's sold HOLD sessions later unless the reviewer extends it, the session before an
+earnings report (unless the decider chose to hold through it), when the reviewer says to, or at its safety stop: STOP_PCT
+below the highest close since the buy, and TIGHT_STOP_PCT below it once that close is TIGHT_AFTER_PCT above the entry.
+The stop rests as an order and only moves up. It's meant to be hit rarely: drift is slow, and a tight stop would sell on
+noise. `exits` does the selling, and `day` raises the stops and logs the account after the close (logs/stops.jsonl).
+"""
+
+import json
+import math
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+from . import exits, guardrails, leveraged, paper, paths, reads, record, sessions
+
+# The settings, all in one place.
+HOLD = 20                  # sessions, then the reviewer decides
+EXTEND = 10                # sessions more each time it extends
+SLOTS = 20                 # positions at once, each 1/SLOTS of the account
+STOP_PCT = 25.0            # the stop, below the highest close since the buy
+TIGHT_AFTER_PCT = 20.0     # once that close is this far above the entry,
+TIGHT_STOP_PCT = 15.0      # the stop is this far below it
+MAX_FINDS = 30             # stocks read in a day, both runs together
+MAX_PER_SECTOR = 5
+MIN_PRICE = 5.0
+MIN_DOLLAR_VOLUME = 5e6    # average traded a day, $
+MAX_SPREAD_PCT = 1.0
+FRESH_MIN = 10
+MAX_QUOTE_GAP_PCT = 3.0    # between the quote and the second source
+OFFERING_DAYS = 180
+SOURCES = ("sec", "headlines", "wires", "scan", "earnings", "search")
+ASPECTS = ("news_lasts", "not_priced_in", "earnings", "dilution", "trading_cost", "market_and_holdings")
+LEANS = ("for", "neutral", "against")
+UNTRADABLE = {"halt", "delisting"}
+TAG = "[drift]"
+
+
+@dataclass
+class Places:
+    """The files Drift reads and writes (tests point them at a temporary folder)."""
+    logs: Path = paths.LOGS
+    reads: Path = paths.READS
+    plans: Path = exits.PLANS
+    journal: Path = record.JOURNAL
+    paper: Path = field(default_factory=lambda: paper.PAPER)
+
+
+class Look:
+    """Where the facts come from; tests swap it. Every lookup can fail, and the caller says so instead of guessing."""
+
+    def daily(self, symbol: str, first: date) -> dict:
+        from . import market
+        return market.daily(symbol, first)
+
+    def last(self, symbol: str) -> tuple[float, datetime] | None:
+        from . import market
+        return market.last(symbol)
+
+    def fundamentals(self, symbol: str) -> dict:
+        from . import market
+        return market.fundamentals(symbol)
+
+    def earnings(self, symbol: str) -> date | None:
+        from . import market
+        return market.next_earnings(symbol)
+
+    def news(self, symbol: str, hours: float) -> dict:
+        from . import news
+        news.load_env()
+        return news.gather(symbol, hours)
+
+
+def load(name: str, at: Places | None = None) -> list[dict]:
+    """Every row of one of Drift's logs ("finds", "facts", "decisions", "reviews", "stops", "refused", "account"), oldest first."""
+    f = (at or Places()).logs / f"{name}.jsonl"
+    if not f.exists():
+        return []
+    return [json.loads(line) for line in f.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def _append(name: str, rows: list[dict], at: Places) -> None:
+    paths.ensure(at.logs)
+    with (at.logs / f"{name}.jsonl").open("a", encoding="utf-8") as f:
+        f.writelines(json.dumps(r) + "\n" for r in rows)
+
+
+def _text(row: dict, *names: str) -> None:
+    for n in names:
+        if not str(row.get(n) or "").strip():
+            raise ValueError(f"{row.get('symbol', 'a row')}: say {n}")
+
+
+# ---- the agents' answers
+
+def find(form: dict, now: datetime, at: Places | None = None) -> dict:
+    """Log what the finder chose to have read (`candidates`) and what it looked at and left out (`left_out`), each with
+    the source that turned it up and why. Leaving out is logged so the choice itself can be tested."""
+    at, today = at or Places(), now.date().isoformat()
+    seen = {r["symbol"]: r["picked"] for r in load("finds", at) if r["date"] == today}
+    rows = []
+    for picked, part in ((True, "candidates"), (False, "left_out")):
+        for r in form.get(part) or []:
+            sym = str(r.get("symbol", "")).upper()
+            if not reads.TICKER_RE.fullmatch(sym):
+                raise ValueError(f"bad symbol {r.get('symbol')!r}")
+            if r.get("source") not in SOURCES:
+                raise ValueError(f"{sym}: source is one of {', '.join(SOURCES)}")
+            _text({**r, "symbol": sym}, "why")
+            if picked and leveraged.is_fund(sym):
+                raise ValueError(f"{sym} is a leveraged or inverse fund")
+            if seen.get(sym) or (sym in seen and not picked):
+                continue
+            seen[sym] = picked
+            rows.append({"date": today, "at": now.isoformat(timespec="seconds"), "symbol": sym, "picked": picked,
+                         "source": r["source"], "why": r["why"].strip()})
+    if sum(seen.values()) > MAX_FINDS:
+        raise ValueError(f"{sum(seen.values())} stocks to read today; the most is {MAX_FINDS}")
+    _append("finds", rows, at)
+    return {"to_read": [r["symbol"] for r in rows if r["picked"]], "left_out": sum(not r["picked"] for r in rows)}
+
+
+def decidable(now: datetime, at: Places | None = None) -> list[str]:
+    """The reads waiting for a decision: found news that isn't noise (materiality 2 or more), saved today or the session
+    before (so a missed run is made up the next day), and not decided yet at their latest revision."""
+    at = at or Places()
+    done = {(d["read"], d["revision"]) for d in load("decisions", at) }
+    first = sessions.before(now.date()).isoformat()
+    return [r["id"] for r in reads.all_reads(at.reads, since=first)
+            if r["catalyst_type"] != "none_found" and r["materiality"] >= 2
+            and r["id"][:10] <= now.date().isoformat() and (r["id"], r["revision"]) not in done]
+
+
+def facts(rid: str, now: datetime, at: Places | None = None, look: Look | None = None) -> dict:
+    """What the decider gets for one read: the news as facts (the reader's opinions left out), and what code can measure
+    about the next HOLD sessions. A lookup that fails is named in `missing`, never guessed."""
+    at, look = at or Places(), look or Look()
+    read = reads.load(rid, at.reads)
+    sym, day, today = read["ticker"], date.fromisoformat(rid[:10]), now.date()
+    out: dict = {"read": rid, "revision": read["revision"], "symbol": sym, "at": now.isoformat(timespec="seconds"),
+                 "news": {k: read.get(k) for k in reads.REQUIRED if k not in reads.OPINIONS and k != "ticker"}}
+    missing = []
+
+    def part(name, fn):
+        try:
+            out[name] = fn()
+        except Exception as e:
+            missing.append(f"{name}: {type(e).__name__}: {e}"[:200])
+
+    def price():
+        bars = look.daily(sym, day - timedelta(days=100))
+        before = [d for d in sorted(bars) if d < day.isoformat()][-21:]
+        last = bars[max(bars)]["close"]
+        base = bars[before[-1]]["close"]
+        moves = [abs(bars[b]["close"] / bars[a]["close"] - 1) for a, b in zip(before, before[1:])]
+        return {"now": round(last, 2), "since_the_news_pct": _pct(last, base),
+                "20_sessions_before_the_news_pct": _pct(base, bars[before[0]]["close"]),
+                "usual_daily_move_pct": round(sum(moves) / len(moves) * 100, 2),
+                "dollar_volume_a_day": round(sum(bars[d]["close"] * bars[d]["volume"] for d in before) / len(before))}
+
+    def company():
+        f = look.fundamentals(sym)
+        return {k: f.get(k) for k in ("sector", "industry", "marketCap", "totalCash", "totalDebt", "freeCashflow",
+                                      "revenueGrowth", "priceToSalesTrailing12Months", "shortPercentOfFloat")}
+
+    def offerings():
+        got = look.news(sym, OFFERING_DAYS * 24)
+        if "filings" not in got:
+            raise ValueError(got.get("filings_error", "no filings"))
+        return [f"{f['form']} {f['accepted'][:10]}" for f in got["filings"] if f["form"].startswith(("S-", "424B"))]
+
+    def report():
+        er = look.earnings(sym)
+        return {"next": er.isoformat() if er else None,
+                "inside_the_hold": er <= sessions.after(today, HOLD) if er else None}
+
+    def market():
+        spy = look.daily("SPY", today - timedelta(days=100))
+        closes = [spy[d]["close"] for d in sorted(spy)]
+        vix = look.daily("VIX", today - timedelta(days=10))
+        return {"spy_20_sessions_pct": _pct(closes[-1], closes[-21]),
+                "spy_against_its_50_day_average_pct": _pct(closes[-1], sum(closes[-50:]) / len(closes[-50:])),
+                "vix": round(vix[max(vix)]["close"], 1)}
+
+    def account():
+        held = holdings(at)
+        return {"open": held, "free_slots": SLOTS - len(held)}
+
+    for name, fn in (("price", price), ("company", company), ("share_sales_registered_lately", offerings),
+                     ("earnings_report", report), ("market", market), ("account", account)):
+        part(name, fn)
+    if missing:
+        out["missing"] = missing
+    _append("facts", [out], at)
+    return out
+
+
+def review_facts(now: datetime, at: Places | None = None, look: Look | None = None) -> dict:
+    """What the reviewer gets: each holding's reason for buying, the facts from that day, its news since the last session,
+    its stop and its next report; the facts as they are today for one whose hold is up (`decide_now`); and, when every
+    slot is in use, today's picks that found no room."""
+    at, look = at or Places(), look or Look()
+    held, bought = holdings(at), {d["symbol"]: d for d in load("decisions", at) if d["verdict"] == "buy"}
+    then = {f["read"]: f for f in reversed(load("facts", at))}  # the first look at each
+    hours = (now.date() - sessions.before(now.date())).days * 24 + 2
+    out = []
+    for h in held:
+        d = bought.get(h["symbol"], {})
+        got, er = look.news(h["symbol"], hours), look.earnings(h["symbol"])
+        due = h["sessions_left"] is not None and h["sessions_left"] <= 0
+        out.append({**h, "bought_because": d.get("why"),
+                    "case_against_then": d.get("case_against"), "facts_then": {
+                        k: v for k, v in then.get(d.get("read"), {}).items() if k in ("news", "price", "earnings_report")},
+                    "next_report": er.isoformat() if er else None, "earnings_plan": d.get("earnings_plan"),
+                    "news_since": [f"{f['form']}, {f['accepted'][:16]}, {f['url']}" for f in got.get("filings", [])]
+                    + [f"{n['headline']}, {n['time']}, {n['url']}" for n in got.get("news", [])][:8],
+                    **{k: v for k, v in got.items() if k.endswith("_error")},
+                    **({"decide_now": facts(d["read"], now, at, look)} if due and d else {})})
+    return {"holdings": out, "no_room_for": _no_room(now, at) if len(held) >= SLOTS else []}
+
+
+def _no_room(now: datetime, at: Places) -> list[dict]:
+    held = {h["symbol"] for h in holdings(at)}
+    return [{k: d[k] for k in ("symbol", "p_beats_spy", "why", "case_against", "sector")} for d in load("decisions", at)
+            if d["verdict"] == "buy" and d["date"] == now.date().isoformat() and d["symbol"] not in held]
+
+
+def review(form: dict, now: datetime, at: Places | None = None) -> dict:
+    """Save the day's review, once: {"holdings": [{"symbol", "verdict", "why", "source", "raise_stop"}], "swap": null or
+    {"out", "in", "why"}}. The verdict is keep or sell, and a sale needs a source: what was published that broke the
+    reason. When the hold is up it's extend (would we buy it today? then EXTEND more sessions, selling before a report
+    unless `earnings_plan` says hold_through) or sell. `raise_stop` is a price: above the stop, below the last price."""
+    at, today = at or Places(), now.date().isoformat()
+    if any(r["date"] == today for r in load("reviews", at)):
+        raise ValueError("today's review is already saved")
+    held = {h["symbol"]: h for h in holdings(at)}
+    rows, seen = [], set()
+    for r in form.get("holdings") or []:
+        h = held.get(r.get("symbol"))
+        if not h:
+            raise ValueError(f"not held: {r.get('symbol')!r}")
+        due = h["sessions_left"] is not None and h["sessions_left"] <= 0
+        choices = ("extend", "sell") if due else ("keep", "sell")
+        if r.get("verdict") not in choices:
+            raise ValueError(f"{r['symbol']}: the verdict is {' or '.join(choices)}")
+        _text(r, "why", *(["source"] if r["verdict"] == "sell" and not due else []))
+        if (up := r.get("raise_stop")) is not None and not (h["stop"] or math.inf) < up < h["price"]:
+            raise ValueError(f"{r['symbol']}: a raised stop goes above {h['stop']} and below the price, {h['price']}")
+        if r.get("earnings_plan", "sell_before") not in ("sell_before", "hold_through"):
+            raise ValueError(f"{r['symbol']}: earnings_plan is sell_before or hold_through")
+        seen.add(r["symbol"])
+        rows.append({k: r[k] for k in ("symbol", "verdict", "why", "source", "raise_stop", "earnings_plan")
+                     if r.get(k) is not None})
+    if left := sorted(set(held) - seen):
+        raise ValueError(f"no verdict on {', '.join(left)}")
+    if s := form.get("swap"):
+        if len(held) < SLOTS or s.get("in") not in {p["symbol"] for p in _no_room(now, at)} or s.get("out") not in held:
+            raise ValueError("a swap needs every slot in use, a holding to sell, and one of today's picks with no room")
+        _text({"symbol": s["out"], **s}, "why")
+        rows = [r for r in rows if r["symbol"] != s["out"]]
+        rows.append({"symbol": s["out"], "verdict": "swap", "for": s["in"], "why": s["why"]})
+    rows = [{"date": today, "at": now.isoformat(timespec="seconds"), "sessions_left": held[r["symbol"]]["sessions_left"],
+             **r} for r in rows]
+    _append("reviews", rows, at)
+    for r in rows:
+        if r["verdict"] == "extend":
+            exits.extend(r["symbol"], EXTEND, r.get("earnings_plan", "sell_before"), at.plans)
+        if r.get("raise_stop") and r["verdict"] in ("keep", "extend"):
+            _raise(r["symbol"], r["raise_stop"], "reviewer: " + r["why"], now, at)
+    return {"sell": [r["symbol"] for r in rows if r["verdict"] in ("sell", "swap")],
+            "kept": sum(r["verdict"] in ("keep", "extend") for r in rows)}
+
+
+def _raise(sym: str, stop: float, why: str, now: datetime, at: Places) -> None:
+    """Move a stop up, in the plan and in the resting order. It counts from the next session: a daily bar can't say
+    whether today's low came before or after the change."""
+    old = next(p["stop"] for p in _plans(at) if p["symbol"] == sym)
+    exits.raise_stop(sym, stop, at.plans, since=sessions.after(now.date(), 1).isoformat())
+    paper.move_stop(sym, stop, at.paper)
+    _append("stops", [{"date": now.date().isoformat(), "symbol": sym, "from": old, "to": stop, "why": why}], at)
+
+
+def decide(form: dict, now: datetime, at: Places | None = None) -> dict:
+    """Save one decision, once: {"read", "case_against", "aspects": {name: {"lean", "why"}}, "p_beats_spy",
+    "earnings_plan", "verdict", "why"}. It needs the facts to have been looked up for that read first."""
+    at = at or Places()
+    rid = form.get("read") or ""
+    read = reads.load(rid, at.reads)
+    sym = read["ticker"]
+    if rid not in decidable(now, at):
+        raise ValueError(f"{rid} isn't waiting for a decision (`fp drift facts` lists the ones that are)")
+    known = [f for f in load("facts", at) if f["read"] == rid and f["revision"] == read["revision"]]
+    if not known:
+        raise ValueError(f"look at the facts first: fp drift facts {rid}")
+    if form.get("verdict") not in ("buy", "pass"):
+        raise ValueError(f"{sym}: verdict is buy or pass")
+    p = form.get("p_beats_spy")
+    if isinstance(p, bool) or not isinstance(p, (int, float)) or not 0 <= p <= 1:
+        raise ValueError(f"{sym}: p_beats_spy is a chance from 0 to 1")
+    if form.get("earnings_plan") not in ("sell_before", "hold_through"):
+        raise ValueError(f"{sym}: earnings_plan is sell_before or hold_through")
+    aspects = form.get("aspects") or {}
+    for a in ASPECTS:
+        x = aspects.get(a) or {}
+        if x.get("lean") not in LEANS or not str(x.get("why") or "").strip():
+            raise ValueError(f"{sym}: aspects.{a} needs a lean ({', '.join(LEANS)}) and a why")
+    row = {"date": now.date().isoformat(), "at": now.isoformat(timespec="seconds"), "symbol": sym, "read": rid,
+           "revision": read["revision"], "verdict": form["verdict"], "p_beats_spy": p,
+           "case_against": form.get("case_against"), "aspects": {a: aspects[a] for a in ASPECTS},
+           "earnings_plan": form["earnings_plan"], "why": form.get("why"),
+           "sector": (known[-1].get("company") or {}).get("sector")}
+    _text(row, "case_against", "why")
+    _append("decisions", [row], at)
+    return row
+
+
+# ---- orders (paper only)
+
+def _pct(a: float, b: float) -> float:
+    return round((a / b - 1) * 100, 2)
+
+
+def _stock(symbol: str, side: str) -> dict:
+    return {"symbol": symbol, "asset": "stock", "side": side, "legs": []}
+
+
+def _paper_on(at: Places) -> None:
+    if not paper.active(at.paper):
+        raise ValueError("paper trading isn't on, and Drift never places live orders")
+
+
+def _plans(at: Places) -> list[dict]:
+    return [p for p in exits.open_plans(exits.load(at.plans)) if p.get("hold")]
+
+
+def holdings(at: Places | None = None) -> list[dict]:
+    """The open positions: sector, sessions held and left, the last price seen, the stop and P/L so far."""
+    at = at or Places()
+    if not at.paper.exists():
+        return []
+    sectors = {d["symbol"]: d.get("sector") for d in load("decisions", at) if d["verdict"] == "buy"}
+    plans, today, out = {p["symbol"]: p for p in _plans(at)}, guardrails.now_et().date(), []
+    for k, p in paper.load(at.paper)["positions"].items():
+        plan = plans.get(k)
+        n = sessions.between(date.fromisoformat(plan["opened"][:10]), today) if plan else None
+        out.append({"symbol": k, "sector": sectors.get(k), "sessions": n, "sessions_left": plan["hold"] - n if plan else None,
+                    "price": p["mark"], "stop": plan and plan["stop"], "pct": _pct(p["mark"], p["avg_cost"])})
+    return out
+
+
+def _check_quote(symbol: str, quote: tuple[float, float], now: datetime, look: Look) -> str | None:
+    """Why the quote can't be trusted: the second source disagrees. "" when that source has nothing fresh."""
+    got = look.last(symbol)
+    if not got or now - got[1] > timedelta(minutes=FRESH_MIN):
+        return ""
+    gap = abs(_pct(sum(quote) / 2, got[0]))
+    return f"the quote is {gap:g}% away from the last trade ({got[0]}); get a new one" if gap > MAX_QUOTE_GAP_PCT else None
+
+
+def _refusals(sym: str, d: dict | None, quote: tuple[float, float], now: datetime, at: Places, look: Look) -> list[str]:
+    today = now.date()
+    if not d or d["date"] < sessions.before(today).isoformat():
+        return ["no decision to buy it from today or the session before"]
+    bid, ask = quote
+    held = holdings(at)
+    out = []
+    if any(h["symbol"] == sym for h in held) or any(p["symbol"] == sym for p in _plans(at)):
+        out.append("already held")
+    if len(held) >= SLOTS:
+        out.append(f"all {SLOTS} positions are in use")
+    if d["sector"] and sum(h["sector"] == d["sector"] for h in held) >= MAX_PER_SECTOR:
+        out.append(f"{MAX_PER_SECTOR} positions in {d['sector']} already")
+    if flags := UNTRADABLE & set(reads.load(d["read"], at.reads)["red_flags"]):
+        out.append(", ".join(sorted(flags)))
+    if leveraged.is_fund(sym):
+        out.append("a leveraged or inverse fund")
+    if ask < MIN_PRICE:
+        out.append(f"${ask:g} is under ${MIN_PRICE:g}")
+    if not bid > 0 or (ask - bid) / ask * 100 > MAX_SPREAD_PCT:
+        out.append(f"the bid and ask ({bid:g}, ${ask:g}) are more than {MAX_SPREAD_PCT:g}% apart")
+    why = _check_quote(sym, quote, now, look)
+    if why is not None:
+        out.append(why or f"no price from the last {FRESH_MIN} minutes to check the quote against")
+    volume = next((f.get("price", {}).get("dollar_volume_a_day") for f in reversed(load("facts", at))
+                   if f["read"] == d["read"]), None)
+    if volume is None or volume < MIN_DOLLAR_VOLUME:
+        out.append("unknown trading volume" if volume is None else
+                   f"${volume:,.0f} traded a day is under ${MIN_DOLLAR_VOLUME:,.0f}")
+    er = look.earnings(sym)
+    if er and today <= er <= sessions.after(today, 1) and d["earnings_plan"] == "sell_before":
+        out.append(f"it reports on {er}, before the next close")
+    return out
+
+
+def buy(symbol: str, quote: tuple[float, float], now: datetime, at: Places | None = None, look: Look | None = None,
+        cfg: dict | None = None) -> dict:
+    """Buy one of the decider's picks at the ask, with its exit plan and its resting safety stop."""
+    at, look, sym = at or Places(), look or Look(), symbol.upper()
+    _paper_on(at)
+    last = [d for d in load("decisions", at) if d["symbol"] == sym]
+    d = last[-1] if last and last[-1]["verdict"] == "buy" else None
+    ok, why = guardrails.window(_stock(sym, "buy"), now)
+    refused = [] if ok else [why]
+    refused = refused or _refusals(sym, d, quote, now, at, look)
+    if not refused:
+        ask = quote[1]
+        state = paper.load(at.paper)
+        qty = math.floor(min(paper.value(state) / SLOTS, state["cash"]) / ask * 1e4) / 1e4
+        stop = round(ask * (1 - STOP_PCT / 100), 2)
+        if qty <= 0:
+            refused = ["no cash left"]
+        else:
+            exits.add_hold(sym, ask, stop, HOLD, d["earnings_plan"], f"{TAG} {d['why']}", at.plans)
+            res = paper.order(sym, "buy", qty, "limit", ask, quotes={sym: quote}, path=at.paper, cfg=cfg,
+                              today=now.date(), has_plan=lambda s: exits.has_entry_plan(s, at.plans))
+            if "fill" not in res:
+                refused = [res.get("refused", "the order didn't fill")]
+                exits.close(sym, "never bought: " + refused[0], at.plans)
+    if refused:
+        _append("refused", [{"at": now.isoformat(timespec="seconds"), "symbol": sym, "read": d and d["read"],
+                             "why": refused}], at)
+        return {"refused": refused}
+    _rest_stop(sym, stop, at, cfg)
+    _journal({"symbol": sym, "action": "trade", "type": "shares", "confidence": d["p_beats_spy"],
+              "thesis": f"{TAG} {d['why']}", "source": f"read:{d['read']}"}, at)
+    return {"bought": sym, "shares": qty, "price": res["fill"]["price"], "cost": round(qty * ask, 2), "stop": stop,
+            "sells_on": sessions.after(now.date(), HOLD).isoformat()}
+
+
+def _rest_stop(sym: str, stop: float, at: Places, cfg: dict | None = None) -> dict:
+    qty = paper.load(at.paper)["positions"][sym]["qty"]
+    return paper.order(sym, "sell", qty, "stop_market", stop=stop, path=at.paper, cfg=cfg)
+
+
+def _journal(entry: dict, at: Places) -> None:
+    paths.ensure(at.journal.parent)
+    with at.journal.open("a", encoding="utf-8") as f:
+        f.write(json.dumps({"time": datetime.now().isoformat(timespec="seconds"), **entry, "paper": True}) + "\n")
+
+
+def _sold(sym: str, fill: dict, why: str, at: Places) -> dict:
+    done = fill["position_closed"]
+    _journal({"symbol": sym, "action": "exit", "confidence": 1, "thesis": why, "source": "", **done}, at)
+    exits.close(sym, why, at.plans)
+    return {"sold": sym, "price": fill["price"], "why": why, **done}
+
+
+def sell(symbol: str, quote: tuple[float, float], now: datetime, at: Places | None = None, look: Look | None = None,
+         cfg: dict | None = None, why: str | None = None) -> dict:
+    """Sell a whole position at the bid and close its plan. why: run_exits passes its reason; without one, today's
+    review has to have said to sell it."""
+    at, look, sym = at or Places(), look or Look(), symbol.upper()
+    _paper_on(at)
+    pos = paper.load(at.paper)["positions"].get(sym)
+    if not pos:
+        raise ValueError(f"{sym} isn't held")
+    if not why:
+        r = next((r for r in load("reviews", at) if r["symbol"] == sym and r["date"] == now.date().isoformat()
+                  and r["verdict"] in ("sell", "swap")), None)
+        if not r:
+            return {"refused": ["today's review didn't say to sell it"]}
+        why = (f"swapped for {r['for']}: " if r["verdict"] == "swap" else "not extended: " if r["sessions_left"] <= 0
+               else "reason broken: ") + r["why"]
+    ok, reason = guardrails.window(_stock(sym, "sell"), now)
+    if not ok or (reason := _check_quote(sym, quote, now, look)):  # with no second source, an exit still goes
+        return {"refused": [reason]}
+    if any(o["key"] == sym and o["state"] == "open" for o in paper.load(at.paper)["orders"]):
+        paper.cancel(sym, at.paper)
+    res = paper.order(sym, "sell", pos["qty"], "market", quotes={sym: quote}, path=at.paper, cfg=cfg)
+    if "fill" not in res:  # still held: the next `exits` puts the stop back
+        return {"refused": [res["refused"]]}
+    return _sold(sym, res["fill"], why, at)
+
+
+def run_exits(quotes: dict[str, tuple[float, float]], now: datetime, at: Places | None = None,
+              look: Look | None = None, cfg: dict | None = None) -> dict:
+    """Every open position, safe to run at any time and to run again: apply splits, fill the safety stops the days'
+    bars touched, put back a missing stop, raise the stops once a session is over, sell what's due (it needs a quote for
+    each; without one it's listed in `sell_now`, so the reviewer can answer first). Before the open it sells nothing."""
+    at, look = at or Places(), look or Look()
+    _paper_on(at)
+    today, did, sell_now, held, marks = now.date(), [], {}, [], {}
+    opened_today = not sessions.is_session(today) or now.strftime("%H:%M") >= guardrails.SESSION_OPEN
+    can_sell = guardrails.window(_stock("X", "sell"), now)[0]
+    for plan in _plans(at):
+        sym, since = plan["symbol"], date.fromisoformat(plan["opened"][:10])
+        if sym not in paper.load(at.paper)["positions"]:
+            exits.close(sym, "no position behind it", at.plans)
+            did.append(f"{sym}: closed a plan with no position")
+            continue
+        row: dict = {"symbol": sym, "sessions": sessions.between(since, today)}
+        held.append(row)
+        bars = {}
+        if opened_today:
+            try:
+                bars = {d: b for d, b in look.daily(sym, since).items() if d >= since.isoformat()}
+            except Exception as e:
+                row["no_prices"] = f"{type(e).__name__}: {e}"[:200]
+        highest = max((b["close"] for b in bars.values()), default=0)
+        if bars:
+            marks[sym] = (bars[max(bars)]["close"],) * 2
+        bars.pop(since.isoformat(), None)  # that day's low and open came before the buy
+        for d in sorted(bars):
+            if bars[d]["split"] and d not in plan.get("splits", []):
+                paper.split(sym, bars[d]["split"], at.paper)
+                plan = exits.split(sym, bars[d]["split"], d, at.plans)
+                did.append(f"{sym}: split {bars[d]['split']:g} for 1")
+        hit = next((d for d in sorted(bars) if d >= plan.get("stop_since", "") and bars[d]["low"] <= plan["stop"]), None)
+        resting = any(o["key"] == sym and o["state"] == "open" and o["type"] == "stop_market"
+                      for o in paper.load(at.paper)["orders"])
+        if not resting and can_sell:
+            _rest_stop(sym, plan["stop"], at, cfg)
+            resting = True
+            did.append(f"{sym}: put its safety stop back")
+        if hit and resting:
+            fill = paper.fill_stop(sym, min(plan["stop"], bars[hit]["open"]), at.paper)
+            did.append(_sold(sym, fill, f"safety stop on {hit}", at))
+            held.remove(row)
+            marks.pop(sym, None)
+            continue
+        if not sessions.is_session(today) or sessions.minutes_to_close(now) < 0:  # every close seen is final
+            tight = highest >= plan["price"] * (1 + TIGHT_AFTER_PCT / 100)
+            stop = round(highest * (1 - (TIGHT_STOP_PCT if tight else STOP_PCT) / 100), 2)
+            if stop > plan["stop"]:
+                _raise(sym, stop, f"{TIGHT_STOP_PCT if tight else STOP_PCT:g}% below the highest close, {highest:g}", now, at)
+                did.append(f"{sym}: raised its stop to {stop:g}")
+        why = exits.due(plan, today, look.earnings(sym))
+        if why and can_sell and sym in quotes:
+            res = sell(sym, quotes[sym], now, at, look, cfg,
+                       f"held {row['sessions']} sessions" if "HOLD_DONE" in why else "reports before the next close")
+            did.append({"symbol": sym, **res})
+            if "sold" in res:
+                held.remove(row)
+                marks.pop(sym, None)
+                continue
+        elif why:
+            sell_now[sym] = why
+    account = paper.status(marks, at.paper)
+    orphans = sorted(set(account["positions"]) - {p["symbol"] for p in exits.open_plans(exits.load(at.plans))})
+    return {"did": did, "sell_now": sell_now, "held": held, "value": account["value"], "cash": account["cash"],
+            **({"no_plan": orphans} if orphans else {})}
+
+
+def log_day(now: datetime, at: Places | None = None, look: Look | None = None) -> dict:
+    """After the close: the exits, then one row for the account's day, once."""
+    at, today = at or Places(), now.date()
+    got = run_exits({}, now, at, look)
+    if not sessions.is_session(today) or sessions.minutes_to_close(now) > 0:
+        return {**got, "logged": None, "note": "no session closed today yet"}
+    if not any(r["date"] == today.isoformat() for r in load("account", at)):
+        _append("account", [{"date": today.isoformat(), "value": got["value"], "cash": got["cash"],
+                             "open": len(got["held"])}], at)
+    return {**got, "logged": today.isoformat()}

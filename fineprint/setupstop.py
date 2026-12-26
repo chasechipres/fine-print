@@ -1,13 +1,13 @@
 """The setup drawdown stop (paper only): a setup stops taking entries once its paper drawdown goes deeper than
 anything seen in its test or replay data.
 
-    setup      a thesis tag ("[inplay] ..." is the inplay setup). An entry's setups come from its open plan's thesis;
+    setup      a thesis tag ("[drift] ..." is the drift setup). An entry's setups come from its open plan's thesis;
                an untagged plan has none, and this stop doesn't apply to it
     drawdown   the setup's realized paper P/L (journal exits, paper only, matched to their trade entries the way the
                track record does), as a running total from the paper account's start, or from the setup's last
                revive: how far the total is below its best so far, in % of the paper account's starting cash
     limit      the deepest drawdown the setup's test or replay showed, from [setup_test_drawdown] in
-               guardrails.toml (inplay = 8.0); with none recorded, max_setup_drawdown_pct (0 turns the stop off)
+               guardrails.toml (drift = 12.0); with none recorded, max_setup_drawdown_pct (0 turns the stop off)
 
 The stop trips when the drawdown is deeper than the limit (a test's worst is allowed, anything past it isn't). It
 writes a "retired" row to the graveyard, so the setup stays stopped, and everything after says why, until the owner
@@ -16,7 +16,7 @@ runs `fp graveyard revive`. Exits are never blocked.
 
 from . import exits, graveyard, record
 
-DEFAULT_PCT = 15.0  # three full-risk losses in a row at sizing's 5% a trade, when no test drawdown is recorded
+DEFAULT_PCT = 15.0  # of the starting cash, when no test drawdown is recorded
 
 
 def entry_setups(symbol: str, plans: list[dict] | None = None) -> list[str]:

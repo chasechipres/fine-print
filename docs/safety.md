@@ -15,7 +15,7 @@ flowchart TD
     Q -->|place_crypto_order, unknown tools| NO[Deny]
     Q -->|place_equity_order<br/>place_option_order| B{Blocked symbol?}
     B -->|yes| NO
-    B -->|no| W{"Regular session?<br/>entries 9:30-10:30 ET<br/>exits 9:30-16:00 ET"}
+    B -->|no| W{"Regular session?<br/>entries in the last hour<br/>exits until the close"}
     W -->|no| NO
     W -->|yes| E{Exit?}
     E -->|yes| OK
@@ -27,12 +27,14 @@ flowchart TD
 **Why it works:** it fails closed. An order it can't parse, a symbol it can't resolve, or a missing account
 value is a denial, and exits pass every limit so a limit can never trap you in a position.
 
-**Trading window:** orders go in only during the regular session on weekdays: entries 9:30-10:30 ET (the entry
-cutoff), exits until 16:00 ET. Anything else is refused, including `market_hours` `extended_hours` or
-`all_day_hours`: no orders in the pre-market, after-hours or the 23/5 overnight session (21:00-04:00 ET on NYSE
-Arca and Nasdaq from 2026-12-06). Cancels always pass, and a resting GTC stop placed in the window stays in force.
-`fp paper order` applies the same window. Holidays and early closes aren't known to the hook: an order then queues
-for the next regular session. Defaults from
+**Trading window:** orders go in only during the regular session: entries from 60 to 5 minutes before the close (15:00-15:55 ET),
+exits until the close. NYSE holidays and 13:00 closes are known (`fineprint/sessions.py`). Anything else is refused, including
+`market_hours` `extended_hours` or `all_day_hours`. Cancels always pass. The paper account applies the same window.
+
+**Drift's own limits** (size, positions, price, volume, spread, a second price source) come on top, in
+[Strategy](strategy.md#buying).
+
+Defaults from
 `templates/private/guardrails.toml`, as a share of the account's value (yours are in `private/guardrails.toml`;
 every limit there is commented). The hook records the value whenever Claude calls `get_portfolio` and refuses
 entries until it has today's:
@@ -45,7 +47,7 @@ entries until it has today's:
 | Daily loss stop | no new entries once the account is 20% below its first `get_portfolio` value of the day (`max_daily_loss_pct`); exits always pass |
 | Drawdown pause | no new entries once the account is 30% below its highest recorded value (`max_drawdown_pct`); you resume it with `fp peak reset` |
 | Weekly loss stop | paper only: no new entries until Monday once the paper account is 8% below its first value of the week (`max_weekly_loss_pct`); it lifts by itself |
-| Setup drawdown stop | paper only: a setup (a thesis tag like `[inplay]`) stops taking entries once its paper drawdown is deeper than its test's worst (`[setup_test_drawdown]`), or 15% of the paper start with no test recorded (`max_setup_drawdown_pct`); it goes to the graveyard, and you bring it back with `fp graveyard revive` |
+| Setup drawdown stop | paper only: a setup (a thesis tag like `[drift]`) stops taking entries once its paper drawdown is deeper than its test's worst (`[setup_test_drawdown]`), or 15% of the paper start with no test recorded (`max_setup_drawdown_pct`); it goes to the graveyard, and you bring it back with `fp graveyard revive` |
 | Blocked both ways | nothing by default; the template has commented-out examples (index funds you also buy elsewhere, stocks you hold elsewhere) |
 
 Claude can't edit `private/state/`: it's on its deny list, and only `fp` commands change it. Editing the hook
@@ -58,30 +60,17 @@ force-push to `main`.
 
 ```mermaid
 flowchart LR
-    A["Before entry<br/><b>fp plan add</b><br/>stop + target on the stock"] --> B["After the fill<br/><b>a debit</b><br/>the most it can lose"]
-    B --> C["Every check<br/><b>fp exits</b> + the watcher<br/>STOP_HIT · TARGET_HIT · AT_1R<br/>EARNINGS_SOON · TIME_STOP · EXPIRING"]
+    A["Before the buy<br/><b>a plan on file</b><br/>stop, 20 days, earnings"] --> B["With the buy<br/><b>a resting stop</b><br/>25% below"]
+    B --> C["After each close<br/><b>the stop moves up</b><br/>never down"]
+    C --> D["Each afternoon<br/><b>fp drift exits + the reviewer</b><br/>STOP_HIT · HOLD_DONE · EARNINGS_SOON"]
 ```
 
-**Why it works:** three independent layers. The hook won't open a position without a plan; the strategy only
-buys options (a call or a call debit spread), so the most a position can lose is what it cost, capped by the
-hook's option limit; the watcher and the exit check sell at the plan's levels on the stock, the target and the
-same-day exit. Options have no resting stop at Robinhood, so the exit loop runs while one is held.
+Nothing opens without an exit plan, and the stop order goes in with the buy. The rules are in
+[Strategy](strategy.md#stops-and-selling). If no session is running, a stop that's hit is filled by the next run at the price it
+would have had, and a sale that was due happens a day late.
 
-- **Sizing:** options only, sized so a stop-out on the stock costs about **5% of the account** (`fp opt` counts
-  the option's delta times the stock's distance to the stop, plus the bid/ask spread to get out), and never more
-  debit than the hook's option limit. A gap through the stop can cost more, up to the whole debit.
-- **Entries:** a saved read that passes `fp gate`, reward:risk ≥ 1.5, no earnings within 3 trading days, at most
-  2 positions per sector and 5 still at risk, no re-entry within 2 trading days of a loss without a new catalyst.
-  `fp preflight` checks these. A breakout that hasn't come by 10:30 ET is off.
-- **Winners:** at 1R the stop moves to breakeven; the 2R target sells it all.
-- **Same day:** every stocks-in-play position is sold by 15:50 ET, whatever the P/L. The exit engine also has a
-  10-trading-day time stop (5 for leveraged funds) and closes options two days before expiry, for strategies
-  that hold longer.
-- **Configurable:** override any of these for yourself in `private/CLAUDE.md`, e.g. "risk 2% per trade"
-  (Claude passes it to `fp orb --pct`). The hook's limits still cap every order.
-
-If no session is running, nothing sells an option position at its stop: its worst case is the debit. Keep the
-exit loop running while one is held.
+The plan engine (`fp plan`, `fp exits`) can also hold plans with a target, for shares or options you'd manage by hand. Those signal
+TARGET_HIT, AT_1R (time to move the stop to breakeven), TIME_STOP and EXPIRING. Drift doesn't use them.
 
 ## Wash sales and taxes
 

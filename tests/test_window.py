@@ -24,16 +24,20 @@ class Window(unittest.TestCase):
     def ok(self, order, now, market_hours=None):
         return guardrails.window(order, now, market_hours)[0]
 
-    def test_entries_from_the_open_to_the_entry_cutoff(self):
-        self.assertTrue(self.ok(BUY, at(7, 9, 30)))
-        self.assertTrue(self.ok(BUY, at(7, 9, 36)))
-        self.assertTrue(self.ok(BUY, at(7, 10, 29)))
-        self.assertFalse(self.ok(BUY, at(7, 10, 30)))
-        self.assertFalse(self.ok(BUY, at(7, 14, 0)))
+    def test_entries_only_in_the_last_hour(self):
+        for hh, mm, ok in ((9, 40, False), (14, 59, False), (15, 0, True), (15, 55, True), (15, 56, False), (16, 0, False)):
+            self.assertEqual(self.ok(BUY, at(7, hh, mm)), ok, (hh, mm))
+
+    def test_a_half_day_moves_the_window(self):
+        self.assertTrue(self.ok(BUY, at(24, 12, 30)))   # December 24 closes at 13:00
+        self.assertFalse(self.ok(BUY, at(24, 15, 30)))
+        self.assertFalse(self.ok(SELL, at(24, 13, 0)))
+
+    def test_no_orders_on_a_holiday(self):
+        self.assertFalse(self.ok(SELL, at(25, 12, 0)))
 
     def test_exits_until_the_close(self):
         self.assertTrue(self.ok(SELL, at(7, 9, 30)))
-        self.assertTrue(self.ok(SELL, at(7, 15, 50)))
         self.assertTrue(self.ok(SELL, at(7, 15, 59)))
         self.assertFalse(self.ok(SELL, at(7, 16, 0)))
 
@@ -48,14 +52,14 @@ class Window(unittest.TestCase):
         self.assertFalse(self.ok(SELL, at(6, 10, 0)))   # Sunday
 
     def test_only_regular_hours_orders(self):
-        self.assertTrue(self.ok(BUY, at(7, 9, 40), "regular_hours"))
+        self.assertTrue(self.ok(BUY, at(7, 15, 20), "regular_hours"))
         for session in ("extended_hours", "all_day_hours", "overnight"):
-            self.assertFalse(self.ok(BUY, at(7, 9, 40), session), session)
+            self.assertFalse(self.ok(BUY, at(7, 15, 20), session), session)
             self.assertFalse(self.ok(SELL, at(7, 12, 0), session), session)
 
     def test_any_time_zone(self):
         from zoneinfo import ZoneInfo
-        pacific = at(7, 9, 40).astimezone(ZoneInfo("America/Los_Angeles"))  # 6:40 PT
+        pacific = at(7, 15, 20).astimezone(ZoneInfo("America/Los_Angeles"))  # 12:20 PT
         self.assertTrue(self.ok(BUY, pacific))
 
 
@@ -82,12 +86,12 @@ class HookWindow(unittest.TestCase):
         self.assertIn("outside the trading window", d["permissionDecisionReason"])
 
     def test_hook_refuses_all_day_hours_even_in_the_window(self):
-        d = self.decide(at(7, 9, 40), market_hours="all_day_hours")
+        d = self.decide(at(7, 15, 20), market_hours="all_day_hours")
         self.assertEqual(d["permissionDecision"], "deny")
         self.assertIn("all_day_hours", d["permissionDecisionReason"])
 
     def test_hook_allows_an_entry_in_the_window(self):
-        self.assertEqual(self.decide(at(7, 9, 40))["permissionDecision"], "allow")
+        self.assertEqual(self.decide(at(7, 15, 20))["permissionDecision"], "allow")
 
 
 class PaperWindow(unittest.TestCase):

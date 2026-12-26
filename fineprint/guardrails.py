@@ -13,16 +13,17 @@ from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from . import leveraged, paths
+from . import leveraged, paths, sessions
 
 CONFIG = paths.GUARDRAILS
 CONTRACT = 100
 
-# The trading window, in ET. Orders are placed only during the regular session, and entries only until the
-# strategy's entry cutoff (gate.ENTRY_CUTOFF); exits until the close. Nothing in the pre-market, after-hours or
-# overnight (23/5) sessions: those prices don't set the official close, and the strategy isn't tested on them.
+# The trading window, in ET. Orders are placed only during the regular session, and entries only in its last hour,
+# once the day's news is priced and spreads are at their tightest; exits any time in it. Nothing in the pre-market,
+# after-hours or overnight (23/5) sessions, or on a day the exchange is closed.
 ET = ZoneInfo("America/New_York")
-SESSION_OPEN, SESSION_CLOSE = "09:30", "16:00"
+SESSION_OPEN = "09:30"
+ENTRY_FROM_MIN, ENTRY_UNTIL_MIN = 60, 5  # minutes before the close
 REGULAR_HOURS = (None, "", "regular_hours")  # Robinhood's market_hours; omitted means regular_hours
 
 
@@ -87,22 +88,20 @@ def cost(order: dict) -> float:
 
 
 def window(order: dict, now: datetime, market_hours: str | None = None) -> tuple[bool, str]:
-    """Is this order inside the trading window? Regular-session orders only, on weekdays from SESSION_OPEN:
-    entries until gate.ENTRY_CUTOFF, exits until SESSION_CLOSE. (Holidays and early closes aren't known here; an
-    order on one queues for the next regular session, it never trades outside it.)"""
-    from .gate import ENTRY_CUTOFF
-
+    """Is this order inside the trading window? Regular-session orders only: entries from ENTRY_FROM_MIN to
+    ENTRY_UNTIL_MIN minutes before the close (13:00 ET on half days), exits from SESSION_OPEN to the close."""
     if market_hours not in REGULAR_HOURS:
         return False, (f"market_hours {market_hours!r}: only regular_hours orders; the pre-market, after-hours and "
                        "overnight sessions are outside the strategy's window")
     t = now.astimezone(ET)
-    hhmm = t.strftime("%H:%M")
-    if t.weekday() >= 5 or not SESSION_OPEN <= hhmm < SESSION_CLOSE:
-        return False, (f"{t:%a %H:%M} ET is outside the trading window ({SESSION_OPEN}-{SESSION_CLOSE} ET on "
-                       "weekdays); no orders in the pre-market, after-hours or overnight sessions")
-    if is_opening(order) and hhmm >= ENTRY_CUTOFF:
-        return False, f"{hhmm} ET is past the entry cutoff ({ENTRY_CUTOFF} ET); only exits until {SESSION_CLOSE}"
-    return True, f"inside the trading window ({hhmm} ET)"
+    left = sessions.minutes_to_close(t)
+    if not sessions.is_session(t.date()) or t.strftime("%H:%M") < SESSION_OPEN or left <= 0:
+        return False, (f"{t:%a %H:%M} ET is outside the trading window ({SESSION_OPEN}-{sessions.close_time(t.date())} "
+                       "ET on days the exchange trades); no pre-market, after-hours or overnight orders")
+    if is_opening(order) and not ENTRY_UNTIL_MIN <= left <= ENTRY_FROM_MIN:
+        return False, (f"{t:%H:%M} ET is outside the entry window: buys go in {ENTRY_FROM_MIN} to {ENTRY_UNTIL_MIN} "
+                       "minutes before the close")
+    return True, f"inside the trading window ({t:%H:%M} ET)"
 
 
 def limit(lim: dict, name: str, account_value: float | None) -> float:

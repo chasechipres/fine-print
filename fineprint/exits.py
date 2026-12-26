@@ -1,16 +1,19 @@
-"""Structured exit plans (private/state/plans.json) and the exit check run at the start of every cycle.
+"""Structured exit plans (private/state/plans.json) and the exit check behind every exit.
 
 A plan is written before entry with `fp plan add` and closed after the exit with `fp plan close`.
 Stops and targets are levels on the UNDERLYING, with a direction: bullish positions (shares, long calls,
 call debit spreads) stop out below and take profit above; bearish ones (long puts, put debit spreads) the
 reverse. The hook refuses opening orders for symbols without an open plan.
+
+A hold plan (`add_hold`, what Drift uses) has no target: it sells after a set number of sessions (`extend` adds more),
+before an earnings report unless the plan says to hold through it, or at a wide safety stop that only moves up.
 """
 
 import json
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from . import leveraged, paths
+from . import leveraged, paths, sessions
 
 PLANS = paths.STATE / "plans.json"
 EXPIRY_EXIT_DAYS = 2  # close options this many days or fewer before expiry unless the thesis is playing out
@@ -92,6 +95,44 @@ def add(symbol: str, asset: str, direction: str, stop: float, target: float, the
     return plan
 
 
+def add_hold(symbol: str, price: float, stop: float, hold: int, earnings: str, thesis: str,
+             path: Path = PLANS) -> dict:
+    """A plan to hold shares for `hold` sessions. earnings: "sell_before" the next report, or "hold_through" it."""
+    symbol = symbol.upper()
+    if not 0 < stop < price:
+        raise ValueError(f"the stop {stop} must be below the price {price}")
+    if hold < 1 or earnings not in ("sell_before", "hold_through"):
+        raise ValueError("a hold plan needs 1 or more sessions, and earnings sell_before or hold_through")
+    plans = load(path)
+    if any(p["symbol"] == symbol for p in open_plans(plans)):
+        raise ValueError(f"{symbol} already has an open plan; close it first")
+    plan = {"symbol": symbol, "asset": "stock", "direction": "bullish", "stop": round(stop, 4), "target": None,
+            "hold": hold, "earnings": earnings, "expiration": None, "price": price, "existing": False,
+            "thesis": thesis, "status": "open", "opened": datetime.now().isoformat(timespec="seconds")}
+    plans.append(plan)
+    save(plans, path)
+    return plan
+
+
+def split(symbol: str, ratio: float, day: str, path: Path = PLANS) -> dict:
+    """Carry an open hold plan through a stock split on `day` (2.0 for a 2-for-1), once."""
+    plans = load(path)
+    plan = next(p for p in open_plans(plans) if p["symbol"] == symbol.upper())
+    plan.update(stop=round(plan["stop"] / ratio, 4), price=round(plan["price"] / ratio, 4),
+                splits=[*plan.get("splits", []), day])
+    save(plans, path)
+    return plan
+
+
+def extend(symbol: str, sessions_more: int, earnings: str, path: Path = PLANS) -> dict:
+    """Hold an open hold plan's shares for more sessions, with what to do about the next report decided again."""
+    plans = load(path)
+    plan = next(p for p in open_plans(plans) if p["symbol"] == symbol.upper())
+    plan.update(hold=plan["hold"] + sessions_more, earnings=earnings, extended=plan.get("extended", 0) + 1)
+    save(plans, path)
+    return plan
+
+
 def close(symbol: str, reason: str, path: Path = PLANS) -> dict:
     """Mark `symbol`'s open plan closed with `reason` and return it; raises ValueError when it has none."""
     plans = load(path)
@@ -103,8 +144,9 @@ def close(symbol: str, reason: str, path: Path = PLANS) -> dict:
     raise ValueError(f"no open plan for {symbol.upper()}")
 
 
-def raise_stop(symbol: str, stop: float, path: Path = PLANS) -> dict:
-    """Tighten an open plan's underlying stop (up for bullish, down for bearish). Never loosens it."""
+def raise_stop(symbol: str, stop: float, path: Path = PLANS, since: str | None = None) -> dict:
+    """Tighten an open plan's underlying stop (up for bullish, down for bearish). Never loosens it. since: the first
+    day (YYYY-MM-DD) whose prices count against the new level."""
     plans = load(path)
     for p in open_plans(plans):
         if p["symbol"] == symbol.upper():
@@ -114,6 +156,8 @@ def raise_stop(symbol: str, stop: float, path: Path = PLANS) -> dict:
                                  f"{'up' if bull else 'down'}")
             p.setdefault("initial_stop", p["stop"])
             p["stop"] = stop
+            if since:
+                p["stop_since"] = since
             save(plans, path)
             return p
     raise ValueError(f"no open plan for {symbol.upper()}")
@@ -137,9 +181,15 @@ def trading_days_until(day: date, today: date) -> int:
 
 
 def evaluate(plan: dict, price: float | None, today: date, earnings: date | None = None) -> list[str]:
-    """Signals for one plan: STOP_HIT, TARGET_HIT, AT_1R, EXPIRING, EARNINGS_SOON, TIME_STOP, NO_PRICE.
+    """Signals for one plan: STOP_HIT, TARGET_HIT, AT_1R, EXPIRING, EARNINGS_SOON, TIME_STOP, HOLD_DONE, NO_PRICE.
     Empty means hold."""
     out = []
+    if plan.get("hold"):
+        if price is None:
+            out.append("NO_PRICE")
+        elif price <= plan["stop"]:
+            out.append("STOP_HIT")
+        return out + due(plan, today, earnings)
     if price is None:
         out.append("NO_PRICE")
     else:
@@ -156,6 +206,16 @@ def evaluate(plan: dict, price: float | None, today: date, earnings: date | None
         out.append("EARNINGS_SOON")
     if time_stop(plan, today):
         out.append("TIME_STOP")
+    return out
+
+
+def due(plan: dict, today: date, earnings: date | None) -> list[str]:
+    """Why a hold plan sells today, whatever the price: its sessions are up, or it reports before the next close."""
+    out = []
+    if sessions.between(date.fromisoformat(plan["opened"][:10]), today) >= plan["hold"]:
+        out.append("HOLD_DONE")
+    if plan["earnings"] == "sell_before" and earnings and today <= earnings <= sessions.after(today, 1):
+        out.append("EARNINGS_SOON")
     return out
 
 

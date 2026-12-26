@@ -1,12 +1,10 @@
-"""Catalyst reads: the fixed form Claude fills for each candidate, saved before any decision.
+"""Catalyst reads: the fixed form the reader agent fills for each stock, saved before any decision.
 
-The LLM reports; code decides. A read records what the news and filings say about one ticker on one day, in
-fixed fields with the quotes behind them, and `fp gate` turns it into a pass or a fail. Reads live in
-private/reads/YYYY-MM-DD/SYMBOL.json (synced), and a read's id is "YYYY-MM-DD/SYMBOL": `fp journal` cites it as
-`--source read:YYYY-MM-DD/SYMBOL`, so every decision points at the read behind it, and `fp calibrate` can later
-check whether the reads' scores predicted anything. A ticker that is a Windows device name (CON, NUL, COM1, ...) is
-saved as CON_.json so the folder checks out on Windows; its id stays YYYY-MM-DD/CON, and lookups also find a
-CON.json saved before the rename.
+A read records what the news and filings say about one stock on one day, in fixed fields with the quotes behind them.
+Reads live in private/reads/YYYY-MM-DD/SYMBOL.json (synced), and a read's id is "YYYY-MM-DD/SYMBOL": decisions and
+journal entries point at it, so `fp drift summary` can later check whether its scores predicted anything. A ticker that
+is a Windows device name (CON, NUL, COM1, ...) is saved as CON_.json so the folder checks out on Windows; its id stays
+YYYY-MM-DD/CON, and lookups also find a CON.json saved before the rename.
 
 Form fields (all required; null where the source doesn't say):
     ticker              the symbol
@@ -16,25 +14,16 @@ Form fields (all required; null where the source doesn't say):
     dollar_size_stated  a contract or deal gives a dollar figure (null when not a contract or deal)
     guidance_change_pct guidance raised (+) or cut (-) in %, or null when guidance isn't changed or stated
     quality             "operational", "one_time" or "mixed": where a beat came from (null when not earnings)
-    gap_fits_news       "under", "fits" or "over": is the gap smaller, about right or bigger than the news?
+    gap_fits_news       "under", "fits" or "over": is the move so far smaller, about right or bigger than the news?
     red_flags           any of RED_FLAGS
     quotes              exact sentences from the sources behind the fields (none needed for "none_found")
     sources             links or filing ids the quotes come from
     confidence          0-1: how sure the read is
-    challenge           the second pass: {"verdict": "holds" | "weakened" | "broken", "notes": "..."}; it
-                        never raises a read: "broken" means no trade, and "weakened" is kept for calibration
-Optional: gap_pct (the pre-market gap, %; the inplay-long gate fails a read without it), summary (one line),
-overnight (where the gap formed and the overnight volume: the object `fp overnight` prints; see overnight.py),
-expected_move_pct (how far, in %, the news justifies the stock moving from the 9:30 open by the 15:50 exit, after
-the challenge pass, which can only lower it; `fp opt` compares it with the move the option price implies and
-trades no option without it), market_cap_b (the company's market value in $ billions, from the scan or
-get_equity_fundamentals; the gate's large-cap path reads it).
+Optional: gap_pct (the move since the last close before the news, %), market_cap_b ($ billions), summary (one line), and
+challenge ({"verdict": "holds" | "weakened" | "broken", "notes": "..."}, on reads from before the decider agent).
 
-Measured by code, not part of the form: `trend`, which `fp read add` stores on every read: ATR(14), ATR as % of
-the close and ADX(14) with +DI/-DI, from the daily bars before the read's day (market.trend), or {"missing": why}
-when there were none. Logging only: no gate, size or exit reads it; `fp calibrate` and `fp quant --by-trend` group
-by it. A form's own `trend` is dropped. `rules` is the version of the gate in force when the read was saved
-(gate.RULES), so a result can be split by it.
+The decider agent never sees the reader's opinions (OPINIONS), only its facts. Code stamps each read with `rules`, the
+version of the bot that saved it, so a result can be split by it.
 """
 
 import json
@@ -42,7 +31,7 @@ import re
 from datetime import date, datetime
 from pathlib import Path
 
-from . import gate, overnight, paths
+from . import paths
 
 READS = paths.READS
 TICKER_RE = re.compile(r"[A-Z0-9][A-Z0-9-]*(\.[A-Z0-9-]+)?")  # BRK.B, BF-B; no path separators or '..'
@@ -57,7 +46,9 @@ VERDICTS = ("holds", "weakened", "broken")
 RED_FLAGS = ("dilution", "pending_offering", "going_concern", "reverse_split", "delisting", "halt", "short_report",
              "earnings_in_window", "stale_news", "promotion")
 REQUIRED = ("ticker", "catalyst_type", "is_new", "materiality", "dollar_size_stated", "guidance_change_pct",
-            "quality", "gap_fits_news", "red_flags", "quotes", "sources", "confidence", "challenge")
+            "quality", "gap_fits_news", "red_flags", "quotes", "sources", "confidence")
+OPINIONS = ("materiality", "gap_fits_news", "confidence", "challenge", "summary", "expected_move_pct")
+RULES = "drift-1"
 
 
 def validate(form: dict) -> list[str]:
@@ -102,20 +93,15 @@ def validate(form: dict) -> list[str]:
     c = form["confidence"]
     if isinstance(c, bool) or not isinstance(c, (int, float)) or not 0 <= c <= 1:
         bad("confidence", "a number 0-1")
-    ch = form["challenge"]
-    if not isinstance(ch, dict) or ch.get("verdict") not in VERDICTS or not str(ch.get("notes", "")).strip():
+    ch = form.get("challenge")
+    if ch is not None and (not isinstance(ch, dict) or ch.get("verdict") not in VERDICTS or not str(ch.get("notes", "")).strip()):
         bad("challenge", f'{{"verdict": one of {", ".join(VERDICTS)}, "notes": "the strongest case against"}}')
     gap = form.get("gap_pct")
     if gap is not None and (isinstance(gap, bool) or not isinstance(gap, (int, float))):
         bad("gap_pct", "a number or null")
-    em = form.get("expected_move_pct")
-    if em is not None and (isinstance(em, bool) or not isinstance(em, (int, float)) or em < 0):
-        bad("expected_move_pct", "a number 0 or more, or null")
     mc = form.get("market_cap_b")
     if mc is not None and (isinstance(mc, bool) or not isinstance(mc, (int, float)) or mc <= 0):
         bad("market_cap_b", "a positive number ($ billions) or null")
-    if form.get("overnight") is not None:
-        errs += overnight.validate(form["overnight"])
     return errs
 
 
@@ -147,10 +133,9 @@ def _existing(rid: str, root: Path | None = None) -> Path | None:
 
 
 def save(form: dict, day: date | None = None, root: Path | None = None, replace: bool = False,
-         now: str | None = None, trend: dict | None = None) -> dict:
+         now: str | None = None) -> dict:
     """Validate and store a read. One read per ticker per day; replace=True overwrites it (new news came out),
-    keeping a count of revisions. `trend` is the code-measured ATR/ADX (market.trend), stored as the read's `trend`;
-    a form's own `trend` is never kept."""
+    keeping a count of revisions."""
     errs = validate(form)
     if errs:
         raise ValueError("read refused: " + "; ".join(errs))
@@ -163,11 +148,9 @@ def save(form: dict, day: date | None = None, root: Path | None = None, replace:
         if not replace:
             raise ValueError(f"{rid} already has a read; pass --replace if new information changed it")
         revision = json.loads(old.read_text(encoding="utf-8")).get("revision", 0) + 1
-    rec = {**{k: v for k, v in form.items() if k != "trend"}, "ticker": form["ticker"].upper(), "id": rid,
+    rec = {**form, "ticker": form["ticker"].upper(), "id": rid,
            "saved": now or datetime.now().isoformat(timespec="seconds"), "revision": revision,
-           "rules": gate.RULES}
-    if trend is not None:
-        rec["trend"] = trend
+           "rules": RULES}
     paths.ensure(p.parent)
     p.write_text(json.dumps(rec, indent=2), encoding="utf-8")
     if old and old != p:
@@ -201,66 +184,3 @@ def cited(source: str) -> str | None:
     """The read id a journal --source cites ("read:YYYY-MM-DD/SYM"), or None."""
     source = (source or "").strip()
     return source[len(SOURCE_PREFIX):] if source.startswith(SOURCE_PREFIX) else None
-
-
-def trade_pnl(journal: list[dict]) -> dict[str, list[float]]:
-    """The P/L of each exit, by the read its trade cited: {read id: [pnl, ...]}. An exit belongs to the latest
-    trade in the same symbol at or before it."""
-    trades = {}
-    for e in journal:
-        rid = cited(e.get("source", ""))
-        if e.get("action") == "trade" and rid:
-            trades[(e["symbol"], e["time"])] = rid
-    pnl: dict[str, list[float]] = {}
-    for e in journal:
-        if e.get("action") != "exit" or e.get("pnl") is None:
-            continue
-        opened = [(t, rid) for (sym, t), rid in trades.items() if sym == e["symbol"] and t <= e["time"]]
-        if opened:
-            pnl.setdefault(max(opened)[1], []).append(e["pnl"])
-    return pnl
-
-
-ADX_TRENDING = 25.0  # the usual line: ADX 25 and up reads as a trending stock, under 25 as flat
-
-
-def adx_bucket(read: dict) -> str:
-    """"trending" (ADX 25 and up), "flat" (under 25) or "unknown" (no trend measured on the read)."""
-    adx = (read.get("trend") or {}).get("adx14")
-    if isinstance(adx, bool) or not isinstance(adx, (int, float)):
-        return "unknown"
-    return "trending" if adx >= ADX_TRENDING else "flat"
-
-
-def calibration(reads: list[dict], journal: list[dict], verdict=None) -> dict:
-    """Do the reads' scores predict anything? Each read, the gate's verdict on it, and the P/L of trades that cite
-    it, grouped by materiality, by gap_fits_news, by catalyst, by the challenge verdict (do "weakened" reads do
-    worse than "holds"?), by where the gap formed (by 4 AM ET or in the pre-market), by overnight volume against
-    a normal pre-market ("unknown" for reads without overnight data) and by ADX (trending or flat; "unknown" without
-    a measured trend). verdict(read) -> bool (the gate)."""
-    pnl = trade_pnl(journal)
-    rows = [{"id": r["id"], "materiality": r["materiality"], "gap_fits_news": r["gap_fits_news"],
-             "catalyst_type": r["catalyst_type"], "challenge": r["challenge"]["verdict"],
-             "passed": bool(verdict(r)) if verdict else None,
-             "gap_formed": (r.get("overnight") or {}).get("gap_formed") or "unknown",
-             "overnight_volume": overnight.volume_bucket((r.get("overnight") or {}).get("overnight_volume_rel")),
-             "adx": adx_bucket(r), "pnl": pnl.get(r["id"])} for r in reads]
-
-    def group(key):
-        out = {}
-        for r in rows:
-            g = out.setdefault(str(r[key]), {"reads": 0, "passed": 0, "traded": 0, "wins": 0, "pnl": 0.0})
-            g["reads"] += 1
-            g["passed"] += bool(r["passed"])
-            if r["pnl"]:
-                g["traded"] += 1
-                g["wins"] += sum(r["pnl"]) > 0
-                g["pnl"] = round(g["pnl"] + sum(r["pnl"]), 2)
-        return dict(sorted(out.items()))
-
-    return {"reads": len(rows), "passed": sum(bool(r["passed"]) for r in rows),
-            "traded": sum(1 for r in rows if r["pnl"]),
-            "by_materiality": group("materiality"), "by_gap_fits_news": group("gap_fits_news"),
-            "by_catalyst": group("catalyst_type"), "by_challenge": group("challenge"),
-            "by_gap_formed": group("gap_formed"),
-            "by_overnight_volume": group("overnight_volume"), "by_adx": group("adx")}

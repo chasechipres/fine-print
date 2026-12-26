@@ -66,16 +66,9 @@ class Paper(unittest.TestCase):
         self.order(key, "buy", 1, limit=1.15, quotes={key: (1.10, 1.20)})
         self.assertEqual(paper.costs(paper.load(self.path))["positions"], 0)  # still held
         self.order(key, "sell", 1, limit=1.40, quotes={key: (1.40, 1.50)}, now="2026-11-03T08:01:30")
-        at = lambda t: datetime.fromisoformat(f"2026-11-03T{t}").astimezone().isoformat()
-        events = [{"event": "TARGET_HIT", "symbol": "NVDA", "at": at("08:00:00")},
-                  {"event": "AT_1R", "symbol": "NVDA", "at": at("08:01:00")},
-                  {"event": "STOP_HIT", "symbol": "AMD", "at": at("08:01:00")},
-                  {"event": "STOP_HIT", "symbol": "NVDA", "at": at("08:05:00")}]
-        c = paper.costs(paper.load(self.path), events)
+        c = paper.costs(paper.load(self.path))
         self.assertEqual((c["pnl"], c["pnl_at_ask_and_bid"]), (25.0, 20.0))
-        self.assertEqual(c["mean_spread_pct_of_debit"], 8.7)  # 5c in and 5c out on $1.15
-        self.assertEqual((c["rows"][0]["exit_delay_s"], c["median_exit_delay_s"]), (90, 90))
-        self.assertIsNone(paper.costs(paper.load(self.path))["median_exit_delay_s"])
+        self.assertEqual(c["mean_spread_pct_of_cost"], 8.7)  # 5c in and 5c out on $1.15
 
     def test_costs_leave_out_fills_from_before_the_quotes_were_kept(self):
         key = "NVDA 2026-11-20 200C"

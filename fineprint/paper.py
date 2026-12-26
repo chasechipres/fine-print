@@ -356,6 +356,47 @@ def cancel(target: str, path: Path | None = None, now: str | None = None) -> dic
     return {"cancelled": [o["id"] for o in hit]}
 
 
+def fill_stop(symbol: str, px: float, path: Path | None = None, now: str | None = None) -> dict:
+    """Fill the resting sell stop on `symbol` at px: the caller saw in the day's bars that the stop was touched, and
+    worked out the price (the stop, or the open when the stock gapped below it)."""
+    path = path or PAPER
+    state, now = load(path), now or _now()
+    o = next((o for o in state["orders"] if o["state"] == "open" and o["key"] == symbol.upper()
+              and o["side"] == "sell" and o["type"] == "stop_market"), None)
+    if not o:
+        raise ValueError(f"no resting stop on {symbol.upper()}")
+    o["triggered"] = now
+    fill = _apply_fill(state, o, px, now, (px, px))
+    _record_value(state, now)
+    save(state, path)
+    return fill
+
+
+def move_stop(symbol: str, stop: float, path: Path | None = None) -> None:
+    """Raise the resting sell stop on `symbol`, if there is one. Never lowers it."""
+    path = path or PAPER
+    state = load(path)
+    for o in state["orders"]:
+        if o["state"] == "open" and o["key"] == symbol.upper() and o["type"] == "stop_market" and o["stop"] < stop:
+            o["stop"] = stop
+    save(state, path)
+
+
+def split(symbol: str, ratio: float, path: Path | None = None) -> dict:
+    """Apply a stock split to the position and its resting orders (2.0 for a 2-for-1): `ratio` times the shares, at
+    1/ratio of the prices. The position's worth doesn't change."""
+    path = path or PAPER
+    state, key = load(path), symbol.upper()
+    pos = state["positions"][key]
+    for x in [pos] + [o for o in state["orders"] if o["key"] == key and o["state"] == "open"]:
+        x["qty"] = round(x["qty"] * ratio, 6)
+        for f in ("avg_cost", "mark", "limit", "stop"):
+            if x.get(f):
+                x[f] = round(x[f] / ratio, 4)
+    save(state, path)
+    return pos
+
+
 def check(quotes: dict, path: Path | None = None, lows=None, highs=None, now: str | None = None) -> dict:
     """Run open orders against the quotes (and, for stops, each stock's 1-minute lows or highs since the last
     check: lows for sell stops, highs for buy stops)."""
@@ -407,12 +448,10 @@ def summary(state: dict) -> dict:
                     "week_start_value": state["value"].get("week_start_value")}}
 
 
-def costs(state: dict, events: list[dict] = ()) -> dict:
+def costs(state: dict) -> dict:
     """What trading cost each closed position, for judging how real the paper fills are: its P/L as filled, the P/L had
-    every buy paid the ask and every sell got the bid, and the spread paid both ways as % of the debit (`fp quant`
-    assumes quant.COST_PCT). events: the watcher's stop and target events ({"event", "symbol", "at"}); exit_delay_s is
-    the time from the day's last one to the sell's fill. The stock can have crossed the level up to one poll earlier.
-    Positions with a fill from before the quotes were kept are left out. Changes nothing."""
+    every buy paid the ask and every sell got the bid, and the spread paid both ways as % of its cost. Positions with a
+    fill from before the quotes were kept are left out. Changes nothing."""
     by: dict[str, list[dict]] = {}
     for o in state["orders"]:
         if o["state"] == "filled":
@@ -424,26 +463,19 @@ def costs(state: dict, events: list[dict] = ()) -> dict:
         if any(o.get("ask") is None for o in orders):
             left_out += 1
             continue
-        k = parse_key(key)
+        mult = parse_key(key)["mult"]
         buys, sells = ([o for o in orders if o["side"] == s] for s in ("buy", "sell"))
-        total = lambda os, px: sum(px(o) * o["qty"] * k["mult"] for o in os)
-        debit = total(buys, lambda o: o["fill_price"])
+        total = lambda os, px: sum(px(o) * o["qty"] * mult for o in os)
+        cost = total(buys, lambda o: o["fill_price"])
         half = total(orders, lambda o: (o["ask"] - o["bid"]) / 2)
-        out = max(sells, key=lambda o: o["filled"])
-        sold = datetime.fromisoformat(out["filled"]).astimezone()
-        hits = [t for e in events if e["symbol"] == k["symbol"] and e["event"] in ("STOP_HIT", "TARGET_HIT")
-                and (t := datetime.fromisoformat(e["at"])) <= sold and t.astimezone().date() == sold.date()]
-        rows.append({"key": key, "closed": out["filled"],
-                     "pnl": round(total(sells, lambda o: o["fill_price"]) - debit, 2),
+        rows.append({"key": key, "closed": max(o["filled"] for o in sells),
+                     "pnl": round(total(sells, lambda o: o["fill_price"]) - cost, 2),
                      "pnl_at_ask_and_bid": round(total(sells, lambda o: o["bid"]) - total(buys, lambda o: o["ask"]), 2),
-                     "spread_pct_of_debit": round(half / debit * 100, 2),
-                     "exit_delay_s": round((sold - max(hits)).total_seconds()) if hits else None})
-    delays = sorted(r["exit_delay_s"] for r in rows if r["exit_delay_s"] is not None)
-    mean = lambda key: round(sum(r[key] for r in rows) / len(rows), 2) if rows else None
+                     "spread_pct_of_cost": round(half / cost * 100, 2)})
     return {"positions": len(rows), "without_quotes": left_out, "pnl": round(sum(r["pnl"] for r in rows), 2),
             "pnl_at_ask_and_bid": round(sum(r["pnl_at_ask_and_bid"] for r in rows), 2),
-            "mean_spread_pct_of_debit": mean("spread_pct_of_debit"),
-            "median_exit_delay_s": delays[len(delays) // 2] if delays else None, "rows": rows}
+            "mean_spread_pct_of_cost": round(sum(r["spread_pct_of_cost"] for r in rows) / len(rows), 2) if rows else None,
+            "rows": rows}
 
 
 def status(quotes: dict | None = None, path: Path | None = None, now: str | None = None) -> dict:

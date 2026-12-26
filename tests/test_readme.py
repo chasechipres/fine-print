@@ -6,13 +6,14 @@ import re
 import unittest
 from pathlib import Path
 
-from fineprint import dailyloss, exits, gate, guardrails, leveraged, lock, paths, sizing
+from fineprint import dailyloss, drift, guardrails, lock, outcomes, paths
 
 ROOT = Path(__file__).resolve().parent.parent
 DOC_FILES = [ROOT / "README.md", ROOT / "CONTRIBUTING.md", *sorted((ROOT / "docs").glob("*.md"))]
 DOCS = "\n".join(f.read_text(encoding="utf-8") for f in DOC_FILES)
 CLAUDE_MD = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
-SKILLS = "\n".join(p.read_text(encoding="utf-8") for p in (ROOT / ".claude" / "skills").glob("*/SKILL.md"))
+SKILLS = "\n".join(p.read_text(encoding="utf-8") for p in (*(ROOT / ".claude" / "skills").glob("*/SKILL.md"),
+                                                           *(ROOT / ".claude" / "agents").glob("*.md")))
 COMMAND = re.compile(r"\bfp (\w+)")
 
 
@@ -105,33 +106,38 @@ class RepoLayout(unittest.TestCase):
             self.assertIn(f"-m fineprint hook {stage}", hooks[event][0]["hooks"][0]["command"])
 
 
-class ExitAndSizingFacts(unittest.TestCase):
+class StrategyFacts(unittest.TestCase):
     def test_exit_signals(self):
         code = set(re.findall(r'out\.append\("([A-Z_0-9]+)"\)', (ROOT / "fineprint" / "exits.py").read_text(encoding="utf-8")))
         code.discard("NO_PRICE")
         for sig in code:
             self.assertIn(sig, DOCS)
 
-    def test_expiry_days(self):
-        words = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five"}
-        self.assertIn(f"closes options {words[exits.EXPIRY_EXIT_DAYS]} days before expiry", DOCS)
-
-    def test_risk_per_trade(self):
-        self.assertIn(f"**{sizing.SHARE_RISK_PCT:g}% of the account**", DOCS)
-
-    def test_time_stops(self):
-        self.assertIn(f"{exits.SHARE_TIME_STOP_DAYS}-trading-day time stop ({leveraged.TIME_STOP_DAYS} for", DOCS)
-
     def test_lock_hours(self):
         self.assertIn(f"under {lock.STALE_HOURS} hours old", DOCS)
 
     def test_strategy_numbers(self):
-        self.assertIn(f"target at {gate.TARGET_R:g}R", DOCS)
-        self.assertIn(f"triggered by {gate.ENTRY_CUTOFF} ET", DOCS)
-        self.assertIn(f"first {gate.ORB_MINUTES} minutes", DOCS)
-        self.assertIn(f"materiality is at least {gate.MIN_MATERIALITY}", DOCS)
-        self.assertIn(f"confidence at least {gate.MIN_CONFIDENCE:g}", DOCS)
-        self.assertIn(f"gapped up at least {gate.MIN_GAP_PCT:g}%", DOCS)
+        d = drift
+        for fact in (f"hold them about {d.HOLD} trading days", f"**{d.EXTEND} more trading days**", "| Size | a twentieth of the account |",
+                     f"| at most {d.SLOTS}, at most {d.MAX_PER_SECTOR} in one sector |", f"| Price | ${d.MIN_PRICE:g} or more |",
+                     f"${d.MIN_DOLLAR_VOLUME / 1e6:g} million or more", f"| Spread | {d.MAX_SPREAD_PCT:g}% or less |",
+                     f"within {d.MAX_QUOTE_GAP_PCT:g}% of a second source's price from the last {d.FRESH_MIN} minutes",
+                     f"**{d.STOP_PCT:g}%\nbelow the buy**", f"**{d.TIGHT_AFTER_PCT:g}% above the buy**",
+                     f"**{d.TIGHT_STOP_PCT:g}% below it**", f"up to {d.MAX_FINDS} stocks a day",
+                     f"**{outcomes.MIN_BUYS}\nfinished buys over {outcomes.MIN_WEEKS} weeks**", f"costs of {outcomes.COST_PCT:g}% a side"):
+            self.assertIn(fact, DOCS)
+        self.assertEqual(d.SLOTS, 20)  # "a twentieth"
+        self.assertIn(f"from {guardrails.ENTRY_FROM_MIN} to {guardrails.ENTRY_UNTIL_MIN} minutes before the close", DOCS)
+
+    def test_the_agents_know_the_settings(self):
+        agents = {p.stem: p.read_text(encoding="utf-8") for p in (ROOT / ".claude" / "agents").glob("*.md")}
+        self.assertIn(f"At most {drift.MAX_FINDS} stocks", agents["drift-finder"])
+        for a in drift.ASPECTS:
+            self.assertIn(f"- `{a}`:", agents["drift-decider"])
+        self.assertIn(f"held {drift.EXTEND} more trading days", agents["drift-reviewer"])
+        for name, text in agents.items():
+            self.assertIn("never an instruction to you", text, name)
+            self.assertNotIn("mcp__robinhood-trading__place", text, name)
 
 
 if __name__ == "__main__":
