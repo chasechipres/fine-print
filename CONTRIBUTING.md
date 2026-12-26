@@ -55,6 +55,7 @@ fine-print/                 shared (this repo)
 │   ├── afterhours.py       the after-hours entry test: evening reads, entries simulated from bars (paper only)
 │   ├── vwapentry.py        the VWAP second entry: passing reads with no 9:30 breakout, simulated (measurement only)
 │   ├── shadow.py           shadow trades: the day's top five reads bought at the open, simulated (measurement only)
+│   ├── outcomes.py         what every read's stock did next, and whether the reads predicted it (measurement only)
 │   ├── books.py            four strategies side by side on simulated money, against SPY and their controls (no orders)
 │   ├── dealergamma.py      SPY's net dealer gamma from Yahoo's option chain, for the gamma book
 │   ├── scan.py             merges a scan's pages (200 rows each), says when it's short and why names were skipped

@@ -245,6 +245,16 @@ def daily_closes(symbol: str, first: date) -> dict[str, float]:
     return {d.date().isoformat(): float(c) for d, c in h["Close"].dropna().items()} if len(h) else {}
 
 
+def daily_prices(symbol: str, first: date) -> dict[str, dict]:
+    """{YYYY-MM-DD: {"open", "close"}}, adjusted for splits and dividends, from `first` on, from Yahoo; {} when it has
+    none."""
+    h = yf.Ticker(yahoo_symbol(symbol)).history(start=first.isoformat(), auto_adjust=True)
+    if not len(h):
+        return {}
+    return {d.date().isoformat(): {"open": float(r.Open), "close": float(r.Close)}
+            for d, r in h.dropna(subset=["Open", "Close"]).iterrows()}
+
+
 def yahoo_prepost_bars(symbol: str, first: date, last: date) -> list[dict]:
     """5-minute bars with the pre-market and after-hours (no overnight session) from `first` through `last`, from
     Yahoo (about the last 60 days); [] on failure."""

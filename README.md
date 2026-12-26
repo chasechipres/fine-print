@@ -165,7 +165,8 @@ sequenceDiagram
 7. **Exits:** the stop is watched on the stock (options have no resting stop), moves to breakeven at 1R, the 2R
    target sells it all, and every position is flat by 15:50 ET. The worst case on any position is its debit.
 
-Whether the reads add an edge is **measured, not assumed**. `fp calibrate` checks whether high scores beat low
+Whether the reads add an edge is **measured, not assumed**. `fp outcomes` follows every read's stock for five
+sessions, traded or not, and asks whether the ones the reads favor beat the gappers they turned down. `fp calibrate` checks whether high scores beat low
 ones, `fp winprob` scores Claude's pre-trade win chances with a Brier score, and four shadow strategies log
 simulated trades without placing orders: fading gaps that overstate their news (`fp fades`), a second entry back
 above VWAP (`fp vwap`), an after-hours entry (`fp ah`), and shadow trades (`fp shadow`): the day's top five reads
