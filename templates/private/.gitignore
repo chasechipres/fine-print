@@ -1,4 +1,4 @@
-# Synced: guardrails.toml, CLAUDE.md, README.md, notes/, reads/, logs/journal.jsonl, logs/wash_sales.jsonl,
+# Synced: guardrails.toml, CLAUDE.md, README.md, notes/, reads/, logs/outcomes.jsonl, logs/journal.jsonl, logs/wash_sales.jsonl,
 # logs/fades.jsonl, logs/afterhours.jsonl, logs/vwap.jsonl, logs/winprob.jsonl, logs/options.jsonl,
 # logs/shadow.jsonl, logs/books.jsonl, logs/drops.jsonl, logs/gamma.jsonl, logs/liquidity.jsonl, logs/graveyard.jsonl,
 # state/plans.json, state/ledger.jsonl, state/session.lock, state/paper_account.json. Everything else in logs/
@@ -9,6 +9,7 @@ state/*
 !state/session.lock
 !state/paper_account.json
 logs/*
+!logs/outcomes.jsonl
 !logs/journal.jsonl
 !logs/wash_sales.jsonl
 !logs/fades.jsonl
