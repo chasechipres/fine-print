@@ -230,6 +230,21 @@ def yahoo_day_bars(symbol: str, day: date) -> list[dict]:
     return _bar_rows(h)
 
 
+def full_day_bars(symbol: str, day: date) -> list[dict]:
+    """day_bars, but through the close: Alpaca's free feed runs 16 minutes behind, so right after the close its day is
+    cut short and Yahoo's is used instead when it goes further."""
+    rows = day_bars(symbol, day)
+    if rows and max(b["start"].strftime("%H:%M") for b in rows) >= "15:59":
+        return rows
+    return max(rows, yahoo_day_bars(symbol, day), key=len)
+
+
+def daily_closes(symbol: str, first: date) -> dict[str, float]:
+    """{YYYY-MM-DD: close adjusted for splits and dividends} from `first` on, from Yahoo; {} when it has none."""
+    h = yf.Ticker(yahoo_symbol(symbol)).history(start=first.isoformat(), auto_adjust=True)
+    return {d.date().isoformat(): float(c) for d, c in h["Close"].dropna().items()} if len(h) else {}
+
+
 def yahoo_prepost_bars(symbol: str, first: date, last: date) -> list[dict]:
     """5-minute bars with the pre-market and after-hours (no overnight session) from `first` through `last`, from
     Yahoo (about the last 60 days); [] on failure."""

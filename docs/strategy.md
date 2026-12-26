@@ -4,7 +4,8 @@ How a trade is found, why an LLM belongs in it, and how you'll know whether it w
 are in [CLAUDE.md](../CLAUDE.md); the entry rules themselves are code, in `fineprint/gate.py`.
 
 - [The idea](#the-idea) · [What Claude reads](#what-claude-reads) · [From read to order](#from-read-to-order)
-  · [Exits](#exits) · [How it's measured](#how-its-measured) · [What can still go wrong](#what-can-still-go-wrong)
+  · [Exits](#exits) · [How it's measured](#how-its-measured) · [The strategy books](#the-strategy-books)
+  · [What can still go wrong](#what-can-still-go-wrong)
 
 ## The idea
 
@@ -149,6 +150,8 @@ breakout fired, so the record can be split. Results are in stock R, raw and with
 be priced afterwards. It places no orders and changes nothing about the real entries; `fp shadow --summary` and
 `fp quant` show the record, kept apart from the paper trades.
 
+**The strategy books** (simulated) run four other ideas beside the breakout: [below](#the-strategy-books).
+
 **The win-chance log** (paper only) asks whether Claude's own sense of a trade is worth anything. Before the
 open, each shortlisted pick gets a written chance that it wins if it fills, with a one-line reason
 (`fp winprob add`), saved once and never revised. When the trade closes, the journal's P/L settles it, and
@@ -192,6 +195,48 @@ nothing and changes no trade, size or limit.
 **The option choice** is logged for every pick (`fp opt summary`): the expected and implied moves, the choice
 and why, and the trade's result from the journal. After about 30 closed trades it answers the question options
 add: do picks where the read expected more than the price implied pay better than the rest?
+
+## The strategy books
+
+The breakout is out by 15:50 and competes with fast money on the day's most watched stocks, where a net edge is hard to
+find: a [replication](https://www.mql5.com/en/blogs/post/776235) of the opening-range breakout on five indices (2015 to
+2026) made +0.05 to +0.13R a trade before costs and about nothing after them. The books test ideas whose edge should
+last longer than a morning, all at once, on simulated money (`fineprint/books.py`; no orders, and the gate, the breakout
+and the hook don't read them).
+
+| Book | The evidence for it | The evidence against |
+|---|---|---|
+| drift | Stocks keep moving the way the earnings call's text points: a 2.9% gap between the best and worst fifth after a quarter, 8% after a year, 2010 to 2019 ([PEAD.txt](https://www.philadelphiafed.org/-/media/FRBP/Assets/working-papers/2021/wp21-07.pdf)). Drift on news text lasts for months ([The Inefficient Pricing of News](https://fbe.unimelb.edu.au/__data/assets/pdf_file/0005/5620136/The-Inefficient-Pricing-of-News.pdf)) | Before costs, and half of it is on the short side. The one-day version of the trade [has faded fast](https://arxiv.org/abs/2304.07619) as more people use models for it |
+| bounce | After a 10% drop with no analyst report to explain it, stocks made back about 7% more than expected over 20 days, against 0.7% when there was one ([Savor 2012](https://repository.upenn.edu/handle/20.500.14332/34495)) | Costs aren't counted, it's weaker in bigger stocks, and a drop with no news can be news nobody has found yet |
+| gamma | SPX's last half hour follows the rest of the day when dealers are short gamma (t-stat 4.8) and doesn't when they're long (1.0) ([Baltussen and others, 2021](https://academicweb.nd.edu/~zda/intramom.pdf)) | The data ends in May 2020, before same-day options took over. The edge is a few hundredths of a percent a day |
+| steady | Volatility is easier to forecast than returns, and holding less when it's high cut the S&P 500's worst fall from 57% to 36% (our check, 1999 to 2018) | [It often fails to beat plain holding](https://alphaarchitect.com/does-portfolio-timing-based-on-volatility-signals-outperform-buy-and-hold/) once the rule has to be set in advance |
+
+**The rules**, fixed before the first day:
+
+- **Same start, same money.** Every book starts on the first day `fp books run` logs, with $10,000. No backfill.
+- **drift:** every check of the gate except materiality, which needs 3 instead of 4. **bounce:** down 10% or more in a
+  day, with `fp books drop --news none`. Both buy at the first close after the call was saved, a twentieth of the book
+  each, at most 3 a day, and sell at the close 20 sessions later. There's no stop: the size limits the loss.
+- **gamma:** `fp books gamma` measures SPY's net dealer gamma after the close, from Yahoo's option chain. If it's
+  negative, the next session's trade goes in at 15:31 ET in the day's direction, long or short, and out at the close.
+- **steady:** SPY sized to 10% yearly volatility, from the 20 sessions ending the day before, never above 100%.
+- **Costs:** 0.25% a side on stocks and 0.01% on SPY. Prices are adjusted for splits and dividends. Idle cash earns
+  nothing.
+- **Controls:** each idea's rejects trade the same way in a control book. If Claude's picks don't beat its rejects, the
+  reading adds nothing, whatever the book made.
+
+**Reading the result** (`fp books summary`): the alpha is what's left of a book's daily return after the part SPY
+explains, so a book can't look good just by holding stocks in a rally. It gives no verdict before 60 sessions, and then
+the alpha's t-stat has to beat 2.23, the bar for the best of four no-edge ideas. Even a good strategy can take a year or
+more to clear it, so the picks against their controls, trade by trade, are the earlier sign. `fp quant` counts the four
+books among the ideas tried.
+
+**Left out:** buying when the VIX is above 30 (between 1999 and 2018 that's 478 days but only 10 separate spells, and
+half of them lost money over the next year), selling puts (Cboe's
+[PutWrite index](https://cdn.cboe.com/resources/indices/factsheet/CboeGlobalIndices_PUT-Index.pdf) made 7.0% a year
+since 2007 against the S&P 500's 10.6%), prediction-market arbitrage (a speed race where the
+[average player loses the fees](https://www.bitquery.io/investigations/polymarket-five-minute-casino)), and showing a
+model price charts (no forward record found).
 
 ## What can still go wrong
 

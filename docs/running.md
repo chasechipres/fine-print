@@ -40,6 +40,8 @@ uv run fp ah summary                            # after-hours test entries vs th
 uv run fp vwap --summary                        # a second entry back above VWAP for reads with no breakout (no orders)
 uv run fp shadow --since 2026-12-02             # the day's top five reads bought at the open, simulated (no orders)
 uv run fp shadow --summary                      # the shadow record: passed vs rejected picks, breakout or not
+uv run fp books summary                         # four strategies side by side on simulated money, against SPY (no orders)
+uv run fp books run                             # log every finished session the books don't have yet
 uv run fp winprob summary                       # the win-chance log (paper): Brier score and calibration by bucket
 uv run fp graveyard check vwap                  # was this idea rejected before, and why? (check before retesting it)
 uv run fp graveyard setups                      # each paper setup's drawdown against its stop
@@ -64,7 +66,7 @@ flowchart TD
     P -->|no| K
     P -->|yes| E["plan add → buy stop-limit<br/>→ GTC stop once filled"]
     E --> X["exit loop<br/>cancel unfilled at 10:30 · 2R target · flat by 15:50"]
-    X --> C["16:10 after-close<br/>record · calibrate · fades · vwap · shadow · ah run · fp sync"]
+    X --> C["16:10 after-close<br/>record · calibrate · fades · vwap · shadow · ah run · books · fp sync"]
     K --> C
     C --> V["16:20 evening (paper)<br/>read after-close news · fp ah add"]
 ```
@@ -138,6 +140,9 @@ uv run fp lock release && uv run fp sync -m "handoff"
 | `private/logs/afterhours.jsonl` | the after-hours entry test: evening candidates and their simulated entries |
 | `private/logs/vwap.jsonl` | the VWAP second entry: each passing read with no 9:30 breakout and its simulated entry back above VWAP |
 | `private/logs/shadow.jsonl` | shadow trades: each day's top five reads, bought at the open in simulation, tagged passed or rejected and why |
+| `private/logs/books.jsonl` | the strategy books: one row per book per day with its value, positions, buys and sells (simulated) |
+| `private/logs/drops.jsonl` | each day's big drops and whether any news explains them, the calls the bounce book trades |
+| `private/logs/gamma.jsonl` | SPY's net dealer gamma after each close, the sign the gamma book trades on |
 | `private/logs/options.jsonl` | each pick's option choice: the implied and expected moves, a call, a spread or none, and why |
 | `private/logs/liquidity.jsonl` | each liquidity skip, one row per failed check, and each warning (a quote with no time): the contract, the leg, the check (spread, open interest, quote age), the value, the limit and a readable line |
 | `private/logs/graveyard.jsonl` | rejected and retired setups and ideas, each with the rule or test that did it and why, plus revives |

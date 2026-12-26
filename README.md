@@ -34,7 +34,7 @@ The schedule lives inside the session, so leave it open: on a server, run it in 
 `d`. First time here? Start with [Run it](#run-it).
 
 [Architecture](#architecture) · [A trading day](#a-trading-day) · [From read to options trade](#from-read-to-options-trade)
-· [Design decisions](#design-decisions) · [Tech stack](#tech-stack) · [Project layout](#project-layout)
+· [Strategy books](#strategy-books) · [Design decisions](#design-decisions) · [Tech stack](#tech-stack) · [Project layout](#project-layout)
 · [Run it](#run-it) · [Tests](#tests) · [Docs](#docs)
 
 ## Architecture
@@ -128,7 +128,7 @@ sequenceDiagram
     end
     Note over C,A: anything still open is sold by 15:50 ET
     S->>C: 16:10 ET after the close
-    C->>F: fp record, fp calibrate, fp fades, fp vwap, fp shadow, fp ah
+    C->>F: fp record, fp calibrate, fp fades, fp vwap, fp shadow, fp ah, fp books
     S->>C: 16:20 ET evening cycle, paper test
     C->>F: read after-close news, simulate an after-hours entry
 ```
@@ -178,6 +178,23 @@ paper drawdown is deeper than its test ever showed. `fp quant` puts each setup's
 checks before its result counts as more than luck: could no-edge traders have drawn it, does it clear the bar for
 every idea tried, what is one trade worth after costs, what drawdown its size brings, and does the forward record
 keep the earlier test's sign. The details are in [Strategy](docs/strategy.md).
+
+## Strategy books
+
+The 9:30 breakout is one idea, and it rarely trades. `fp books` runs four others side by side, each on its own simulated
+$10,000 from the same day, with the same costs, against SPY. None of them places an order.
+
+| Book | What it does | Who should be on the other side | Its control |
+|---|---|---|---|
+| **drift** | buys good-news gappers and holds 20 sessions | investors who are slow to act on what the news says | the gappers Claude turned down |
+| **bounce** | buys 10%+ one-day drops with no news behind them, holds 20 sessions | sellers who had to get out, or panicked | the drops that did have news |
+| **gamma** | rides SPY's direction for the last half hour, only when dealers are short gamma | option dealers who must hedge into the close | the days dealers are long gamma |
+| **steady** | holds less SPY when the market is wild, never more than 100% | nobody: it's a better-behaved way to hold the market | SPY |
+
+Claude's part is reading: is the news real, and is there any news at all? The control book trades what Claude turned
+down the same way, so the record shows whether the reading adds anything. `fp books summary` gives no verdict before 60
+sessions, and the bar is raised because four ideas are being tried at once. The rules, the evidence for each and what
+was left out are in [Strategy](docs/strategy.md#the-strategy-books).
 
 ## Design decisions
 
