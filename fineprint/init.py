@@ -27,7 +27,12 @@ from . import paths
 # .gitignore still hides (init never overwrites it), so the paper account or a plan never stays on one machine.
 SYNCED = ("state/plans.json", "state/ledger.jsonl", "state/session.lock", "state/paper_account.json",
           "logs/journal.jsonl", "logs/wash_sales.jsonl", "logs/fades.jsonl", "logs/afterhours.jsonl",
-          "logs/vwap.jsonl", "logs/winprob.jsonl", "logs/options.jsonl")
+          "logs/vwap.jsonl", "logs/winprob.jsonl", "logs/options.jsonl",
+          # The rest of the record. books.jsonl is the strategy books' whole state, and drops and gamma are the calls
+          # they trade on: made on the day, so a lost disk couldn't rebuild them.
+          "logs/shadow.jsonl", "logs/books.jsonl", "logs/drops.jsonl", "logs/gamma.jsonl", "logs/liquidity.jsonl",
+          "logs/graveyard.jsonl")
+LOCAL_LOGS = ("logs/monitor.jsonl",)  # each machine's own: when its watcher ran
 REPO_NAME = "fine-print-private"  # every user's private repo, under their own GitHub account
 AUTO = "auto"  # --clone with no URL: <gh user>/REPO_NAME
 

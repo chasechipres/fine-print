@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -373,6 +374,12 @@ class Sync(Base):
                                  env=init.clean_env()).stdout.split()
         self.assertTrue(set(init.SYNCED) <= set(tracked))
         self.assertNotIn("state/account.json", tracked)
+
+    def test_every_log_is_synced_or_named_local(self):
+        code = "".join(p.read_text(encoding="utf-8") for p in (paths.ROOT / "fineprint").glob("*.py"))
+        logs = {f"logs/{n}" for n in re.findall(r'LOGS / "([\w.]+)"', code)}
+        self.assertIn("logs/books.jsonl", logs)
+        self.assertEqual(logs - set(init.SYNCED) - set(init.LOCAL_LOGS), set())
 
     def test_an_older_gitignore_gets_the_missing_files_unignored(self):
         self.init()
