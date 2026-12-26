@@ -126,7 +126,7 @@ def cmd_drift(args) -> None:
     now, sym = guardrails.now_et(), args.what[0] if args.what else ""
     try:
         quotes = paper.parse_quotes(args.quote)
-        if args.action in ("buy", "sell", "exits", "day"):
+        if args.action in ("buy", "reviewed", "sell", "exits", "day"):
             _writes_paper(init, lock)
         if args.action in ("buy", "sell") and sym.upper() not in quotes:
             raise ValueError(f"{args.action} needs a symbol and its live quote: --quote {sym.upper() or 'SYM'}=BID,ASK")
@@ -235,7 +235,7 @@ def cmd_rank(args) -> None:
 
 def cmd_quant(args) -> None:
     """`fp quant`: the five quant checks on each setup's closed paper trades. Reads only; writes nothing."""
-    from . import books, dailyloss, graveyard, guardrails, paper, quant, record
+    from . import dailyloss, graveyard, guardrails, paper, quant, record
 
     try:
         st = paper.load()

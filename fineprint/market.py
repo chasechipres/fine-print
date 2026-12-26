@@ -63,8 +63,8 @@ def technicals(symbol: str) -> dict:
     }
 
 
-def next_earnings(symbol: str, today: date | None = None):
-    """The next earnings date (a date), or None when Yahoo has none or the lookup fails. Yahoo's calendar keeps a
+def next_earnings(symbol: str, today: date | None = None, strict: bool = False):
+    """The next earnings date (a date), or None when Yahoo has none or the lookup fails (strict: that raises instead). Yahoo's calendar keeps a
     report's date through the day it comes out, so a date of today or earlier whose EPS is already reported (a
     before-the-open report) counts as past."""
     try:
@@ -75,6 +75,8 @@ def next_earnings(symbol: str, today: date | None = None):
             return None
         return nxt
     except Exception:
+        if strict:
+            raise
         return None
 
 

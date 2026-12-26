@@ -1,5 +1,7 @@
 """Drift end to end on a temporary folder: the agents' answers, what code refuses, the orders, and the exits."""
 
+import contextlib
+import io
 import json
 import shutil
 import tempfile
@@ -8,6 +10,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
+import fineprint
 from fineprint import drift, exits, guardrails, outcomes, paper, reads, sessions
 from tests import template_guardrails
 from tests.test_reads import form
@@ -218,6 +221,29 @@ class Buying(Case):
         drift.decide(self.decision(rid), self.now, self.at)
         self.assertEqual(self.buy("MU")["refused"], ["halt"])
 
+    def test_without_an_earnings_date_it_only_buys_to_hold_through(self):
+        self.decide()
+        self.decide("MU", earnings_plan="hold_through")
+        self.look.earnings = mock.Mock(side_effect=ConnectionError)
+        self.assertIn("couldn't be looked up", self.buy()["refused"][0])
+        self.assertIn("bought", self.buy("MU"))
+
+    def test_a_report_the_read_is_about_isnt_ahead(self):
+        self.look.report = DAY  # Yahoo still lists this morning's report
+        rid = self.read(catalyst_type="earnings", quality="operational")
+        drift.facts(rid, self.now, self.at, self.look)
+        drift.decide(self.decision(rid), self.now, self.at)
+        self.assertIn("bought", self.buy())
+        self.assertEqual(self.exits()["sell_now"], {})
+
+    def test_not_bought_back_on_the_decision_it_was_sold_after(self):
+        self.decide()
+        self.buy()
+        self.go(sessions.after(DAY, 1))
+        self.look.bars = {"ORCL": bar(self.now.date(), low=70.0)}
+        self.assertEqual(self.exits()["did"][0]["price"], 75.0)
+        self.assertEqual(self.buy()["refused"], ["sold since it was picked"])
+
     def test_slots_and_sectors(self):
         with mock.patch.object(drift, "MAX_PER_SECTOR", 1):
             self.decide("A")
@@ -302,6 +328,34 @@ class Exits(Case):
         self.go(d[4])
         self.assertEqual(self.exits()["did"][0]["price"], 110.5)
 
+    def test_a_failed_earnings_lookup_uses_the_last_known_date(self):
+        self.look.report = sessions.after(DAY, 4)
+        self.exits()
+        self.look.earnings = mock.Mock(side_effect=ConnectionError)
+        self.go(sessions.after(DAY, 3))
+        self.assertEqual(self.exits()["sell_now"], {"ORCL": ["EARNINGS_SOON"]})
+
+    def test_a_blocked_holding_keeps_its_stop_and_never_stops_the_rest(self):
+        self.decide("MU")
+        self.buy("MU")
+        self.cfg["blocked"] = [{"name": "x", "symbols": ["ORCL"], "until": ""}]
+        self.go(sessions.after(DAY, 20))
+        self.assertIn("its stop still stands", self.exits(ORCL=QUOTE)["did"][0]["refused"][0])
+        paper.cancel("ORCL", self.at.paper)
+        self.look.bars = {s: bar(self.now.date(), low=60.0) for s in ("ORCL", "MU")}
+        did = self.exits()["did"]
+        self.assertIn("no safety stop", did[0])
+        self.assertEqual(did[1]["sold"], "MU")
+
+    def test_a_stock_that_stops_trading_is_named(self):
+        self.look.daily = lambda sym, first: flat(first, DAY)
+        self.go(sessions.after(DAY, 4))
+        self.assertIn("none since 2026-12-08", self.exits()["held"][0]["no_prices"])
+
+    def test_a_position_from_another_strategy_is_reported(self):
+        exits.close("ORCL", "x", self.at.plans)
+        self.assertEqual(self.exits()["no_plan"], ["ORCL"])
+
     def test_a_split_is_carried_once_and_isnt_a_stop(self):
         day = sessions.after(DAY, 1)
         after = {k: 49.0 for k in ("open", "low", "close", "adj")}
@@ -378,6 +432,12 @@ class Reviewer(Case):
         self.assertEqual(self.exits()["did"][0]["price"], 95.0)
         self.assertEqual(drift.load("stops", self.at)[0]["why"], "reviewer: nothing new")
 
+    def test_the_old_stop_holds_for_the_rest_of_the_day_it_was_raised(self):
+        drift.review(self.answer(raise_stop=95.0), self.now, self.at)
+        self.look.bars = {"ORCL": bar(self.now.date(), low=70.0)}
+        self.go(self.now.date(), "16:10")
+        self.assertEqual(self.exits()["did"][0]["price"], 75.0)
+
     def test_when_the_hold_is_up_it_extends_or_sells(self):
         self.go(sessions.after(DAY, 20))
         self.assertEqual(self.exits()["sell_now"], {"ORCL": ["HOLD_DONE"]})
@@ -390,7 +450,7 @@ class Reviewer(Case):
         self.assertEqual(self.exits()["sell_now"], {"ORCL": ["HOLD_DONE"]})
         drift.review(self.answer(verdict="sell"), self.now, self.at)
         self.assertTrue(self.sell()["why"].startswith("not extended"))
-        self.assertEqual({k: v[2] for k, v in outcomes.followed(self.at).items() if "#" in k},
+        self.assertEqual({k: v[2] for k, v in outcomes.followed(self.at).items() if "#" in k and "decided" not in k},
                          {"2027-01-07/ORCL#extended": (10,), "2027-01-22/ORCL#not_extended": (10,)})
         self.assertEqual(outcomes.trades(self.now, self.at, self.look), {"logged": 1})
         self.assertEqual(outcomes.summary(self.at, self.look)["exits"]["held_past_20"],
@@ -402,12 +462,34 @@ class Reviewer(Case):
         with self.assertRaisesRegex(ValueError, "every slot in use"):
             drift.review(swap, self.now, self.at)
         self.cfg["limits"].update(max_order_pct=100, max_daily_deployed_pct=200)
+        with mock.patch.object(drift, "SLOTS", 1), mock.patch.object(drift, "MIN_DOLLAR_VOLUME", 1e9):
+            with self.assertRaisesRegex(ValueError, "no room"):  # code would refuse it, so nothing is sold for it
+                drift.review(swap, self.now, self.at)
         with mock.patch.object(drift, "SLOTS", 1):
             self.assertEqual(drift.review_facts(self.now, self.at, self.look)["no_room_for"][0]["symbol"], "MU")
             self.assertEqual(drift.review(swap, self.now, self.at), {"sell": ["ORCL"], "kept": 0})
             self.assertTrue(self.sell()["why"].startswith("swapped for MU"))
             self.assertIn("bought", self.buy("MU"))
-        self.assertEqual({k for k in outcomes.followed(self.at) if "#" in k}, {"2026-12-15/ORCL#sold", "2026-12-15/MU#in"})
+        self.assertEqual({k for k in outcomes.followed(self.at) if "#" in k and "decided" not in k},
+                         {"2026-12-15/ORCL#sold", "2026-12-15/MU#in"})
+
+
+class CommandLine(unittest.TestCase):
+    def run_fp(self, *args, stdin="", **patches):
+        with mock.patch("sys.argv", ["fp", "drift", *args]), mock.patch("sys.stdin", io.StringIO(stdin)), \
+                mock.patch("fineprint._writes_paper"), mock.patch.object(guardrails, "load", template_guardrails), \
+                mock.patch.multiple(drift, **patches), contextlib.redirect_stdout(io.StringIO()) as printed:
+            fineprint.main()
+        return json.loads(printed.getvalue())
+
+    def test_passes_the_agents_answer_and_the_quotes_on(self):
+        self.assertEqual(self.run_fp("find", stdin='{"candidates": []}', find=lambda form, now: form), {"candidates": []})
+        self.assertEqual(self.run_fp("decide", stdin='[{"symbol": "A"}]',
+                                     decide=lambda f, now: {**f, "verdict": "buy", "p_beats_spy": 0.5})[0]["symbol"], "A")
+        self.assertEqual(self.run_fp("buy", "orcl", "--quote", "ORCL=1,2", buy=lambda s, q, now: [s, q]), ["orcl", [1.0, 2.0]])
+        self.assertEqual(self.run_fp("exits", "--quote", "A=1,2", run_exits=lambda q, now: q), {"A": [1.0, 2.0]})
+        with self.assertRaisesRegex(SystemExit, "needs a symbol and its live quote"):
+            self.run_fp("buy", "ORCL", buy=None)
 
 
 class Outcomes(Case):
@@ -422,6 +504,26 @@ class Outcomes(Case):
         self.assertEqual(outcomes.run(self.now, self.at, self.look)["logged"], 0)
         got = {(r["id"][11:], r["sessions"]): r["vs_spy_pct"] for r in drift.load("followed", self.at)}
         self.assertEqual(got, {("MU", 5): 0.0, ("MU", 20): 8.0, ("ORCL", 5): 0.0, ("ORCL", 20): -2.0})
+
+    def test_a_decision_is_scored_from_the_day_it_was_made(self):
+        rid = self.read()
+        d1, end = sessions.after(DAY, 1), sessions.after(DAY, 21)
+        self.look.bars = {"ORCL": {d: {**b, "adj": 110.0} for d, b in flat(d1, end).items()}}
+        self.go(d1)
+        drift.facts(rid, self.now, self.at, self.look)
+        drift.decide(self.decision(rid), self.now, self.at)
+        self.go(sessions.after(end, 1))
+        outcomes.run(self.now, self.at, self.look)
+        got = {r["id"]: r["vs_spy_pct"] for r in drift.load("followed", self.at) if r["sessions"] == 20}
+        self.assertEqual(got, {rid: 10.0, rid + "#decided": 0.0})
+
+    def test_waits_for_a_missing_price_then_takes_the_last_one(self):
+        self.read()
+        self.look.daily = lambda sym, first: flat(first, self.now.date() if sym == "SPY" else DAY)
+        self.go(sessions.after(DAY, 6))
+        self.assertEqual(outcomes.run(self.now, self.at, self.look), {"logged": 0, "price_lookup_failed": ["ORCL"]})
+        self.go(sessions.after(DAY, 11))
+        self.assertEqual(outcomes.run(self.now, self.at, self.look)["logged"], 1)
 
     def test_a_stopped_out_trade_is_compared_with_a_fixed_stop_and_just_holding(self):
         self.decide()

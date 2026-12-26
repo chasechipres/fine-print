@@ -88,6 +88,8 @@ decider means no buys, and a failed reviewer means every holding is kept, except
 4. **Review:** if anything is held, start `drift-reviewer`: "today's review". It comes after the decider, so it can weigh a swap.
 5. **Sell first:** get live quotes (`get_equity_quotes`), then `fp drift exits --quote ...` for everything it still lists as due
    (a holding the reviewer extended is no longer due), and `fp drift sell` for what the review says to sell or swap out.
+   **A holding with `no_prices`** (halted, bought out, delisted): when the reviewer says to sell it because a buyout closed or
+   trading ended, there's no live quote. Pass the price its source gives, twice: the deal price, or 0.01 if it's worthless.
 6. **Buy**, from 15:00 ET until 5 minutes before the close: the decider's picks, best first, each with a quote from the last
    minute: `fp drift buy`. A refusal is final for today, except for a stale or odd quote: get a new one and try once more. A
    pick with no room today can still be bought tomorrow, not later.

@@ -1,5 +1,9 @@
+import contextlib
+import io
 import unittest
+from unittest import mock
 
+import fineprint
 from fineprint import drift, quant
 
 
@@ -130,6 +134,15 @@ class Report(unittest.TestCase):
         s = report([])["setups"][0]
         self.assertEqual(s["trades"], 0)
         self.assertTrue(all(s[c]["verdict"] == "no data" for c in quant.CHECKS))
+
+
+class Command(unittest.TestCase):
+    def test_runs(self):
+        with mock.patch("fineprint.paper.load", return_value={"starting_cash": 10000, "started": "2026-12-16T00:00:00"}), \
+                mock.patch("fineprint.record.load", return_value=[]), mock.patch("fineprint.graveyard.load", return_value=[]), \
+                mock.patch("sys.argv", ["fp", "quant"]), contextlib.redirect_stdout(io.StringIO()) as printed:
+            fineprint.main()
+        self.assertTrue(printed.getvalue().strip())
 
 
 if __name__ == "__main__":

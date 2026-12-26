@@ -89,6 +89,55 @@ class Alpaca(unittest.TestCase):
         self.assertIn("ALPACA_API_KEY_ID", out["news_error"])
 
 
+def entry(cik, items, at):
+    return (f'<entry><title>8-K - A Co ({cik:010d}) (Filer)</title><link href="https://www.sec.gov/{cik}"/>'
+            f'<summary type="html">{items}</summary><updated>{at}</updated></entry>')
+
+
+class Feed(unittest.TestCase):
+    ATOM = ('<feed xmlns="http://www.w3.org/2005/Atom">'
+            + entry(320193, "Item 2.02: Results of Operations &lt;br&gt;Item 9.01: Exhibits", "2026-12-02T07:05:00-05:00")
+            + entry(320193, "Item 5.02: Departure of Directors", "2026-12-02T06:05:00-05:00")
+            + entry(99, "Item 8.01: Other Events", "2026-12-02T06:00:00-05:00")
+            + entry(320193, "Item 8.01: Other Events", "2026-11-30T06:00:00-05:00") + "</feed>")
+    ALPACA = [{"news": [{"created_at": "2026-12-02T13:00:00Z", "headline": "Big order", "url": "u1", "symbols": ["MU"]},
+                        {"created_at": "2026-12-02T12:00:00Z", "headline": "Movers", "url": "u2", "symbols": list("ABCD")}],
+               "next_page_token": "p2"}, {"news": [], "next_page_token": None}]
+    RSS = ("<rss><channel><item><title>Wins contract</title><link>w1</link><pubDate>Wed, 02 Dec 2026 12:30 GMT</pubDate>"
+           "<description>ACME (NASDAQ: ACME) and again (Nasdaq: ACME)</description></item><item><title>Old</title><link>w2</link>"
+           "<pubDate>Mon, 30 Nov 2026 12:30 GMT</pubDate><description>(NYSE: OLD)</description></item></channel></rss>")
+
+    def get(self, broken=""):
+        pages = iter(self.ALPACA)
+
+        def get(url, headers, timeout=20):
+            if broken and broken in url:
+                raise ConnectionError("down")
+            if url == news.TICKERS_URL:
+                return json.dumps(TICKERS).encode()
+            if "sec.gov" in url:
+                return self.ATOM.encode()
+            return json.dumps(next(pages)).encode() if "alpaca" in url else self.RSS.encode()
+        return get
+
+    def feed(self, broken=""):
+        with mock.patch.dict(os.environ, {"ALPACA_API_KEY_ID": "k", "ALPACA_API_SECRET_KEY": "s",
+                                          "FP_SEC_USER_AGENT": "fine-print a@example.com"}):
+            return news.feed(18, now=NOW, get=self.get(broken))
+
+    def test_groups_every_source_by_stock(self):
+        got = self.feed()
+        self.assertEqual(got["sources"], {"sec": 1, "alpaca": 1, "globenewswire": 1, "prnewswire": 1, "prnewswire_health": 1})
+        self.assertEqual(got["stocks"]["ORCL"], ["sec, 12-02 07:05, 8-K: Results of Operations, https://www.sec.gov/320193"])
+        self.assertEqual(got["stocks"]["MU"], ["alpaca, 12-02 08:00, Big order, u1"])
+        self.assertEqual(set(got["stocks"]), {"ORCL", "MU", "ACME"})  # no roundups, unknown filers or old news
+
+    def test_one_source_down_never_stops_the_others(self):
+        got = self.feed(broken="globenewswire")
+        self.assertIn("failed: ConnectionError", got["sources"]["globenewswire"])
+        self.assertEqual(set(got["stocks"]), {"ORCL", "MU", "ACME"})
+
+
 class Env(unittest.TestCase):
     def test_env_file_never_overrides_the_shell(self):
         p = Path(tempfile.mkdtemp()) / ".env"

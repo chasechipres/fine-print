@@ -2,7 +2,8 @@
 only: nothing here places an order.
 
 Every stock the finder named and every saved read is followed from its day's close for 5 and 20 sessions, less SPY's
-move over the same time (adjusted daily closes, before costs). So a pick is always scored at 20 sessions, however long
+move over the same time (adjusted daily closes, before costs). Each decision is followed too, from the close of the day it
+was made, so a stock bought a day after its read isn't credited with that day. So a pick is always scored at 20 sessions, however long
 it was really held. Early sales and swaps are followed from the sale to the end of their planned hold, and a holding
 whose 20 sessions were up for 10 more, extended or not. Rows go to private/logs/followed.jsonl once each and are never
 rewritten. Each finished trade also gets a row in trades.jsonl: what it made, and what the same buy would have made with
@@ -35,6 +36,7 @@ HORIZONS = (5, drift.HOLD)
 COST_PCT = 0.25
 MIN_BUYS, MIN_WEEKS = 60, 12
 MIN_GROUP = 10            # a smaller group shows its mean without an interval
+WAIT = 5                  # sessions to wait for a missing price before taking the last one there is
 RUNS, SEED = 5_000, 7
 LONG_CATALYSTS = ("earnings", "guidance", "contract", "fda", "product")
 
@@ -57,8 +59,10 @@ def followed(at: drift.Places | None = None) -> dict[str, tuple[str, str, tuple[
     out = {r["id"]: (r["ticker"], r["id"][:10], HORIZONS) for r in reads.all_reads(at.reads)}
     for f in drift.load("finds", at):
         out.setdefault(f"{f['date']}/{f['symbol']}", (f["symbol"], f["date"], HORIZONS))
+    for d in drift.load("decisions", at):
+        out[f"{d['read']}#decided"] = (d["symbol"], d["date"], (drift.HOLD,))
     for r in drift.load("reviews", at):
-        if r["verdict"] == "keep":
+        if r["verdict"] == "keep" or r["sessions_left"] is None:
             continue
         up = r["sessions_left"] <= 0
         left = (drift.EXTEND if up else r["sessions_left"],)
@@ -77,9 +81,10 @@ def run(now: datetime, at: drift.Places | None = None, look: drift.Look | None =
     todo: dict[str, list] = {}
     for rid, (sym, day, horizons) in followed(at).items():
         start = date.fromisoformat(day)
+        start = start if sessions.is_session(start) else sessions.after(start, 1)
         for h in horizons:
-            if (rid, h) not in done and sessions.is_session(start) and sessions.after(start, h) <= today:
-                todo.setdefault(sym, []).append((rid, day, sessions.after(start, h).isoformat(), h))
+            if (rid, h) not in done and sessions.after(start, h) <= today:
+                todo.setdefault(sym, []).append((rid, start.isoformat(), sessions.after(start, h).isoformat(), h))
     if not todo:
         return {"logged": 0}
     first = date.fromisoformat(min(d for rows in todo.values() for _, d, _, _ in rows)) - timedelta(days=1)
@@ -92,17 +97,19 @@ def run(now: datetime, at: drift.Places | None = None, look: drift.Look | None =
         try:
             bars = look.daily(sym, first)
         except Exception:
-            failed.append(sym)
-            continue
+            bars = {}
         for rid, day, end, h in wanted:
             if day not in spy or end not in spy:
                 continue
-            got = max((d for d in bars if day <= d <= end), default=None)  # one that stopped trading keeps its last close
+            got = max((d for d in bars if day <= d <= end), default=None)
+            if (day not in bars or got != end) and sessions.between(date.fromisoformat(end), today) < WAIT:
+                failed.append(sym)
+                continue  # Yahoo is late or down; after WAIT sessions it really has stopped, and keeps its last close
             ret = None if got is None or day not in bars else round(
                 (bars[got]["adj"] / bars[day]["adj"] - spy[end]["adj"] / spy[day]["adj"]) * 100, 3)
             rows.append({"id": rid, "sessions": h, "vs_spy_pct": ret})
     drift._append("followed", rows, at)
-    return {"logged": len(rows), **({"price_lookup_failed": failed} if failed else {})}
+    return {"logged": len(rows), **({"price_lookup_failed": sorted(set(failed))} if failed else {})}
 
 
 def trades(now: datetime, at: drift.Places | None = None, look: drift.Look | None = None) -> dict:
@@ -215,14 +222,16 @@ def summary(at: drift.Places | None = None, look: drift.Look | None = None) -> d
     by = {r["id"]: r for r in reads.all_reads(at.reads)}
     finds = {f"{f['date']}/{f['symbol']}": f for f in drift.load("finds", at)}
     decided = {d["read"]: d for d in drift.load("decisions", at)}
-    rows = {(r["id"], r["sessions"]): r["vs_spy_pct"] for r in drift.load("followed", at) if r["vs_spy_pct"] is not None}
+    log = drift.load("followed", at)
+    rows = {(r["id"], r["sessions"]): r["vs_spy_pct"] for r in log if r["vs_spy_pct"] is not None}
     ret = {i: v for (i, h), v in rows.items() if h == drift.HOLD and "#" not in i}
-    table = lambda ids, test: [(i[:10], test(i), ret[i]) for i in ids]
-    found, read, judged = ([i for i in ret if i in d] for d in (finds, by, decided))
-    buys = _group(table(judged, lambda i: decided[i]["verdict"] == "buy"))
+    table = lambda ids, test, of=ret: [(i[:10], test(i), of[i]) for i in ids]
+    found, read = ([i for i in ret if i in d] for d in (finds, by))
+    judged = {i.removesuffix("#decided"): v for (i, _), v in rows.items() if i.endswith("#decided")}
+    buys = _group(table(judged, lambda i: decided[i]["verdict"] == "buy", judged))
     weeks = len({date.fromisoformat(i[:10]).isocalendar()[:2] for i in judged if decided[i]["verdict"] == "buy"})
-    chances = [(decided[i]["p_beats_spy"], ret[i] > 0) for i in judged]
-    ended = {i: v for (i, _), v in rows.items() if "#" in i}
+    chances = [(decided[i]["p_beats_spy"], v > 0) for i, v in judged.items()]
+    ended = {i: v for (i, _), v in rows.items() if "#" in i and not i.endswith("#decided")}
     ways = drift.load("trades", at)
     picked = [i for i in found if finds[i]["picked"]]
     return {
@@ -240,4 +249,5 @@ def summary(at: drift.Places | None = None, look: drift.Look | None = None) -> d
                      for tag in ("sold", "in", "extended", "not_extended")},
         "exits": {"all": _ways_out(ways), "stopped_out": _ways_out([r for r in ways if r["why"].startswith("safety stop")]),
                   "held_past_20": _ways_out([r for r in ways if r["sessions"] > drift.HOLD])},
-        "still_running": len(followed(at)) - len(ret) - len(ended)}
+        "still_running": len(followed(at)) - len(ret) - len(judged) - len(ended),
+        "never_priced": sum(r["vs_spy_pct"] is None for r in log)}
