@@ -76,7 +76,7 @@ fine-print/                 shared (this repo)
    force pushes, even for the owner.
 3. Commit with a short imperative subject (≤ 72 chars, e.g. "Add stale-rules check to exit step 1") and a body
    only when the why isn't obvious.
-4. Test: `uv run python -m unittest discover -s tests -t .` (or `uv run pytest`). The pre-commit hook runs the
+4. Test: `uv run python -m unittest discover -s tests -t .`. The pre-commit hook runs the
    tests when code, templates, the docs (`README.md`, `docs/`, this file), `CLAUDE.md` or
    `.claude/settings.json` is staged, and `tests/test_readme.py` checks facts in the docs against the code, so a
    change that leaves them stale is refused. Fix the docs in the same commit.

@@ -155,7 +155,7 @@ Ideas that were dropped are in a graveyard with the reason (`fp graveyard`), so 
 | Brokerage | Robinhood's MCP server (`robinhood-trading`) for scans, quotes and the earnings calendar; a built-in paper account for the fills |
 | Code | Python 3.12, the standard library plus `yfinance`; managed with [uv](https://docs.astral.sh/uv/) |
 | Data | SEC EDGAR, Alpaca news, GlobeNewswire and PR Newswire feeds, Yahoo Finance prices; all free |
-| Testing and CI | `unittest` (pytest also runs it), GitHub Actions on Linux and Windows, a pre-commit hook that scans for secrets (gitleaks) and runs the tests |
+| Testing and CI | `unittest`, GitHub Actions on Linux and Windows, a pre-commit hook that scans for secrets (gitleaks) and runs the tests |
 | Publishing | optional: closed paper trades to a website's ingest API on each `fp sync` ([setup](docs/setup.md#publish-paper-trades-to-a-website-optional)) |
 | Hosting | an always-free Oracle Cloud VM with `tmux`, optionally Tailscale ([guide](docs/cloud.md)) |
 
@@ -195,7 +195,7 @@ The repo is shared; your account isn't. Your limits, reads, journal and exit pla
 
 ```sh
 uv sync
-uv run python -m unittest discover -s tests -t .     # or: uv run pytest
+uv run python -m unittest discover -s tests -t .
 ```
 
 The tests need no brokerage account or API keys. They cover Drift from the agents' answers to
