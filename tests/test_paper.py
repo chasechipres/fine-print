@@ -3,7 +3,7 @@ import json
 import tempfile
 import unittest
 from contextlib import redirect_stdout
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from unittest import mock
 
@@ -60,6 +60,31 @@ class Paper(unittest.TestCase):
         r = self.order(key, "sell", 2, limit=0.80, quotes={lo: (1.40, 1.50), hi: (0.60, 0.65)})
         self.assertEqual(r["fill"]["price"], 0.80)
         self.assertEqual(r["fill"]["position_closed"]["pnl"], 50.0)
+
+    def test_costs_compare_the_fills_with_the_ask_and_the_bid(self):
+        key = "NVDA 2026-11-20 200C"
+        self.order(key, "buy", 1, limit=1.15, quotes={key: (1.10, 1.20)})
+        self.assertEqual(paper.costs(paper.load(self.path))["positions"], 0)  # still held
+        self.order(key, "sell", 1, limit=1.40, quotes={key: (1.40, 1.50)}, now="2026-11-03T08:01:30")
+        at = lambda t: datetime.fromisoformat(f"2026-11-03T{t}").astimezone().isoformat()
+        events = [{"event": "TARGET_HIT", "symbol": "NVDA", "at": at("08:00:00")},
+                  {"event": "AT_1R", "symbol": "NVDA", "at": at("08:01:00")},
+                  {"event": "STOP_HIT", "symbol": "AMD", "at": at("08:01:00")},
+                  {"event": "STOP_HIT", "symbol": "NVDA", "at": at("08:05:00")}]
+        c = paper.costs(paper.load(self.path), events)
+        self.assertEqual((c["pnl"], c["pnl_at_ask_and_bid"]), (25.0, 20.0))
+        self.assertEqual(c["mean_spread_pct_of_debit"], 8.7)  # 5c in and 5c out on $1.15
+        self.assertEqual((c["rows"][0]["exit_delay_s"], c["median_exit_delay_s"]), (90, 90))
+        self.assertIsNone(paper.costs(paper.load(self.path))["median_exit_delay_s"])
+
+    def test_costs_leave_out_fills_from_before_the_quotes_were_kept(self):
+        key = "NVDA 2026-11-20 200C"
+        self.order(key, "buy", 1, limit=1.15, quotes={key: (1.10, 1.20)})
+        self.order(key, "sell", 1, limit=1.40, quotes={key: (1.40, 1.50)})
+        state = paper.load(self.path)
+        del state["orders"][0]["ask"]
+        c = paper.costs(state)
+        self.assertEqual((c["positions"], c["without_quotes"], c["pnl"]), (0, 1, 0))
 
     def test_spread_is_capped_by_its_debit_and_needs_long_short_order(self):
         with self.assertRaisesRegex(ValueError, "long the lower strike"):

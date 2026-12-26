@@ -165,7 +165,8 @@ sequenceDiagram
 7. **Exits:** the stop is watched on the stock (options have no resting stop), moves to breakeven at 1R, the 2R
    target sells it all, and every position is flat by 15:50 ET. The worst case on any position is its debit.
 
-Whether the reads add an edge is **measured, not assumed**. `fp calibrate` checks whether high scores beat low
+Whether the reads add an edge is **measured, not assumed**. `fp outcomes` follows every read's stock for five
+sessions, traded or not, and asks whether the ones the reads favor beat the gappers they turned down. `fp calibrate` checks whether high scores beat low
 ones, `fp winprob` scores Claude's pre-trade win chances with a Brier score, and four shadow strategies log
 simulated trades without placing orders: fading gaps that overstate their news (`fp fades`), a second entry back
 above VWAP (`fp vwap`), an after-hours entry (`fp ah`), and shadow trades (`fp shadow`): the day's top five reads
@@ -174,8 +175,9 @@ bought at the open, whatever the gate said, so the record grows by five trades a
 record can later show whether trending stocks did better. Every idea that's turned down or stopped goes to a
 graveyard with the reason (`fp graveyard`), so it isn't quietly retested, and two paper kill switches cap the
 cost of being wrong: no new entries for the rest of the week after an 8% weekly loss, and a setup stops once its
-paper drawdown is deeper than its test ever showed. `fp quant` puts each setup's paper record through five
-checks before its result counts as more than luck: could no-edge traders have drawn it, does it clear the bar for
+paper drawdown is deeper than its test ever showed. `fp paper costs` shows what the paper fills left out: the P/L at the ask and
+the bid, the spread paid, how late the exit was. `fp quant` puts each setup's paper record through five checks before its
+result counts as more than luck: could no-edge traders have drawn it, does it clear the bar for
 every idea tried, what is one trade worth after costs, what drawdown its size brings, and does the forward record
 keep the earlier test's sign. The details are in [Strategy](docs/strategy.md).
 
@@ -204,9 +206,9 @@ was left out are in [Strategy](docs/strategy.md#the-strategy-books).
   verify, and exits pass every limit so a limit can never trap a position.
 - **Options only, debit only.** A long call or a call debit spread can lose at most what it cost, so the worst
   case on a position is a known number even if the session dies mid-trade.
-- **Public code, private state.** The strategy, playbook and tests are public. Limits, reads, the journal, exit
-  plans and the paper account live in `private/`, a separate private git repo cloned inside this one and ignored
-  by it, synced between machines with `fp sync`. A session lock keeps two machines from trading at once.
+- **Public code, private state.** The strategy, playbook and tests are public. Limits, reads, the journal, every
+  test's log, exit plans and the paper account live in `private/`, a separate private git repo cloned inside this
+  one and ignored by it, synced between machines with `fp sync`. A session lock keeps two machines from trading at once.
 - **Docs are tested.** `tests/test_readme.py` checks the numbers and commands in the docs against the code, so a
   change that leaves the docs stale fails the commit.
 - **Measure before changing a rule.** New ideas run as logging-only shadow tests first, and rule changes wait for

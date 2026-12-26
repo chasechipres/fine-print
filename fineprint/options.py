@@ -55,7 +55,7 @@ DAY_FRACTION = 1 / 252  # one trading day of a year's volatility
 MAX_SPREAD_PCT = 10.0   # the at-the-money call's bid/ask spread, % of its mid: wider is too thin to trade
 MAX_SHORT_SPREAD_PCT = 20.0  # a debit spread's short (out-of-the-money) call: cheaper, so a wider % for the same book
 MIN_OPEN_INTEREST = 100  # on every leg; missing open interest counts as under it
-MAX_QUOTE_AGE_S = 120    # a quote's updated_at this many seconds old (or older, or missing) is stale
+MAX_QUOTE_AGE_S = 120    # a quote's updated_at this many seconds old is stale. No updated_at: a warning, not a skip
 
 
 def tick(price: float) -> float:

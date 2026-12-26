@@ -240,6 +240,16 @@ def cmd_shadow(args) -> None:
     out(shadow.run(args.date or args.since or today, args.date or today))
 
 
+def cmd_outcomes(args) -> None:
+    """`fp outcomes`: log what each read's stock did next, or ask whether the reads predicted it."""
+    from . import outcomes, reads
+
+    if args.summary:
+        out(outcomes.summary([r for r in outcomes.load() if r["date"] >= (args.since or "")], reads.all_reads()))
+        return
+    out(outcomes.run(args.since or ""))
+
+
 def cmd_books(args) -> None:
     """`fp books`: log a big drop (drop), SPY's dealer gamma (gamma), a session for every book (run), or compare them."""
     from zoneinfo import ZoneInfo
@@ -648,7 +658,7 @@ def cmd_paper(args) -> None:
         quotes = paper.parse_quotes(args.quote)
         # paper_account.json syncs through git: only the machine running the day writes it, or two copies conflict.
         # Pull first, so the lock and the account checked here are the latest pushed, not this disk's old copy.
-        writes = args.action != "status" or bool(quotes)
+        writes = args.action not in ("status", "costs") or bool(quotes)
         if writes and init.remote(paths.PRIVATE):
             try:
                 init.sync("", pull_only=True)
@@ -668,6 +678,10 @@ def cmd_paper(args) -> None:
             out(paper.order(args.key, args.side, args.qty, args.type, args.limit, args.stop, quotes))
         elif args.action == "cancel":
             out(paper.cancel(args.key))
+        elif args.action == "costs":
+            from . import monitor
+
+            out(paper.costs(paper.load(), monitor.level_events()))
         elif args.action == "check":
             out(paper.check(quotes, lows=None if args.no_bars else paper.yahoo_lows,
                             highs=None if args.no_bars else paper.yahoo_highs))
@@ -787,6 +801,11 @@ def main() -> None:
     when.add_argument("--date", help="one day's reads, YYYY-MM-DD (default: today)")
     when.add_argument("--since", help="every read from YYYY-MM-DD through today")
     sh.add_argument("--summary", action="store_true", help="the running record from private/logs/shadow.jsonl")
+
+    oc = sub.add_parser("outcomes", help="what every read's stock did over the next five sessions, traded or not "
+                                         "(measurement only), or --summary: did the reads predict it?")
+    oc.add_argument("--since", help="reads from YYYY-MM-DD on (default: all)")
+    oc.add_argument("--summary", action="store_true", help="the comparison, from private/logs/outcomes.jsonl")
 
     bk = sub.add_parser("books", help="four strategies side by side on simulated money, against SPY (no orders): drop, "
                                       "gamma, run, summary")
@@ -974,8 +993,9 @@ def main() -> None:
     st = sub.add_parser("site", help="closed paper trades to a website's ingest API: status, push (needs INGEST_TOKEN)")
     st.add_argument("action", choices=["status", "push"])
 
-    pp = sub.add_parser("paper", help="paper trading: start, order, cancel, check (fills resting orders), status")
-    pp.add_argument("action", choices=["start", "order", "cancel", "check", "status"])
+    pp = sub.add_parser("paper", help="paper trading: start, order, cancel, check (fills resting orders), status, "
+                                       "costs (P/L at the ask and bid)")
+    pp.add_argument("action", choices=["start", "order", "cancel", "check", "status", "costs"])
     pp.add_argument("key", nargs="?", help="symbol, contract ('NVDA 2026-11-20 200C') or, for cancel, an order id")
     pp.add_argument("--cash", type=float, help="start: the paper account's starting cash")
     pp.add_argument("--restart", action="store_true",
@@ -1034,7 +1054,7 @@ def main() -> None:
     if args.cmd == "wash" and args.action == "add" and (not args.symbol or args.loss is None):
         p.error("wash add needs a symbol and --loss")
     {"research": cmd_research, "news": cmd_news, "read": cmd_read, "gate": cmd_gate, "orb": cmd_orb,
-     "calibrate": cmd_calibrate, "overnight": cmd_overnight, "fades": cmd_fades, "vwap": cmd_vwap, "shadow": cmd_shadow, "books": cmd_books, "ah": cmd_ah,
+     "calibrate": cmd_calibrate, "overnight": cmd_overnight, "fades": cmd_fades, "vwap": cmd_vwap, "shadow": cmd_shadow, "books": cmd_books, "outcomes": cmd_outcomes, "ah": cmd_ah,
      "winprob": cmd_winprob, "graveyard": cmd_graveyard, "quant": cmd_quant, "opt": cmd_opt, "rank": cmd_rank, "scan": cmd_scan, "check": cmd_check, "blocks": cmd_blocks, "plan": cmd_plan, "exits": cmd_exits, "wash": cmd_wash,
      "journal": cmd_journal, "monitor": cmd_monitor, "record": cmd_record,
      "size": cmd_size, "lock": cmd_lock, "peak": cmd_peak, "preflight": cmd_preflight, "init": cmd_init,

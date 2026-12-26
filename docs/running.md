@@ -40,11 +40,14 @@ uv run fp ah summary                            # after-hours test entries vs th
 uv run fp vwap --summary                        # a second entry back above VWAP for reads with no breakout (no orders)
 uv run fp shadow --since 2026-12-02             # the day's top five reads bought at the open, simulated (no orders)
 uv run fp shadow --summary                      # the shadow record: passed vs rejected picks, breakout or not
+uv run fp outcomes                              # log what each read's stock did over the next five sessions (no orders)
+uv run fp outcomes --summary                    # did the reads predict it? every group against the other gappers
 uv run fp books summary                         # four strategies side by side on simulated money, against SPY (no orders)
 uv run fp books run                             # log every finished session the books don't have yet
 uv run fp winprob summary                       # the win-chance log (paper): Brier score and calibration by bucket
 uv run fp graveyard check vwap                  # was this idea rejected before, and why? (check before retesting it)
 uv run fp graveyard setups                      # each paper setup's drawdown against its stop
+uv run fp paper costs                           # what the paper fills left out: P/L at the ask and bid, spread, exit delay
 uv run fp opt summary                           # option picks by choice: expected vs implied move, wins, P/L
 uv run fp blocks                                # blocked symbols, limits, today's orders
 uv run fp exits                                 # open plans vs current prices
@@ -77,11 +80,11 @@ The full rules are in [CLAUDE.md](../CLAUDE.md).
 
 `fp paper start --cash 1500` starts a paper account in `private/state/paper_account.json`. While it's active the
 hook refuses every real order, and Claude places them with `fp paper order` instead: same plans, same guardrails,
-same daily loss stop, with live Robinhood quotes for fills. Paper fills are conservative: buys at the ask, sells at the
-bid, a breakout that came back fills at its trigger, a stop gapped through fills at the bid. The paper account
-syncs through your private repo, so every machine sees the same one: `fp paper` pulls before changing it, and
-refuses while another machine holds the session lock, so two copies never conflict. Ending paper trading is your call: tell
-Claude, or set `"active": false` in `private/state/paper_account.json` yourself.
+same daily loss stop, with live Robinhood quotes for fills. Paper fills: shares are bought at the ask, options at their
+limit (the mid), sells get the bid, a breakout that came back fills at its trigger, a stop gapped through fills at the
+bid. The paper account syncs through your private repo, so every machine sees the same one: `fp paper` pulls before
+changing it, and refuses while another machine holds the session lock, so two copies never conflict. Ending paper trading
+is your call: tell Claude, or set `"active": false` in `private/state/paper_account.json` yourself.
 
 To start the paper run over with a different amount, run `fp paper start --cash 10000 --restart` yourself (Claude
 doesn't). It refuses while the account holds a position or an open order. The old run's start, final value and
@@ -124,7 +127,7 @@ uv run fp lock release && uv run fp sync -m "handoff"
   symbol, side, cost and order id).
 - **Shared plans, reads and paper account.** Exit plans, today's reads and `state/paper_account.json` sync too.
   A private folder made before the paper account synced gets it added to its `.gitignore` allow-list by its next
-  `fp sync`.
+  `fp sync`. So do the logs in `private/logs/`, all but the watcher's own (`monitor.jsonl`).
 - **Local on purpose:** `private/state/account.json` (account values), so each machine keeps its own drawdown peak,
   and `private/state/site_sent.json` (which fills `fp sync` has published; a resend is stored once anyway).
 - **Time zones:** cron uses each machine's clock. If they differ, say so in `private/CLAUDE.md`.
@@ -140,6 +143,7 @@ uv run fp lock release && uv run fp sync -m "handoff"
 | `private/logs/afterhours.jsonl` | the after-hours entry test: evening candidates and their simulated entries |
 | `private/logs/vwap.jsonl` | the VWAP second entry: each passing read with no 9:30 breakout and its simulated entry back above VWAP |
 | `private/logs/shadow.jsonl` | shadow trades: each day's top five reads, bought at the open in simulation, tagged passed or rejected and why |
+| `private/logs/outcomes.jsonl` | what every read's stock did next: its return to that close, the next one and the fifth, less SPY's, and the 9:30 breakout replayed |
 | `private/logs/books.jsonl` | the strategy books: one row per book per day with its value, positions, buys and sells (simulated) |
 | `private/logs/drops.jsonl` | each day's big drops and whether any news explains them, the calls the bounce book trades |
 | `private/logs/gamma.jsonl` | SPY's net dealer gamma after each close, the sign the gamma book trades on |
