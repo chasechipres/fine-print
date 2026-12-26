@@ -12,7 +12,6 @@ class FundMath(unittest.TestCase):
     def test_lookup(self):
         self.assertEqual(leveraged.underlying("nvdl"), ("NVDA", 2))
         self.assertIsNone(leveraged.underlying("NVDA"))
-        self.assertEqual(leveraged.funds_for("nvda"), ["NVD", "NVDD", "NVDL", "NVDQ"])
 
     def test_is_fund(self):
         self.assertTrue(all(map(leveraged.is_fund, ("SOXS", "koru", "YINN", "GGLL"))))
@@ -27,7 +26,6 @@ class FundMath(unittest.TestCase):
     def test_inverse_fund_moves_against_the_stock(self):
         self.assertEqual(leveraged.underlying("NVD"), ("NVDA", -2))
         self.assertEqual(leveraged.fund_level(10, 100, 105, -2), 9.0)  # stock +5%: inverse fund -10%
-        self.assertEqual(sorted(leveraged.funds_for("TSLA")), ["TSLL", "TSLQ", "TSLS", "TSLZ"])
 
 
 class HookBlocksTheFund(unittest.TestCase):

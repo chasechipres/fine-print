@@ -38,11 +38,6 @@ def open_plans(plans: list[dict]) -> list[dict]:
     return [p for p in plans if p["status"] == "open"]
 
 
-def has_open_plan(symbol: str, path: Path = PLANS) -> bool:
-    """Whether `symbol` has an open plan."""
-    return any(p["symbol"] == symbol.upper() for p in open_plans(load(path)))
-
-
 def has_entry_plan(symbol: str, path: Path = PLANS) -> bool:
     """An open plan that allows a new entry: not one rebuilt with --existing for a position already held."""
     return any(p["symbol"] == symbol.upper() and not p.get("existing") for p in open_plans(load(path)))

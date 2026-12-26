@@ -466,10 +466,7 @@ def cmd_init(args) -> None:
     from . import init
 
     try:
-        if args.fresh:
-            out(init.fresh(args.cash))
-        else:
-            out(init.status() if args.check else init.init(args.clone, args.github))
+        out(init.status() if args.check else init.init(args.clone, args.github))
     except (ValueError, OSError) as e:
         sys.exit(f"refused: {e}")
     except subprocess.CalledProcessError as e:
@@ -647,9 +644,6 @@ def main() -> None:
     it.add_argument("--clone", nargs="?", const="auto", default="", metavar="URL",
                     help="another machine: clone your private repo (default: <your gh login>/fine-print-private)")
     it.add_argument("--check", action="store_true", help="only report what's set up and what's missing")
-    it.add_argument("--fresh", action="store_true",
-                    help="once per machine: move private/ from rh-gex-trader to fine-print (old files out, new paper)")
-    it.add_argument("--cash", type=float, help="with --fresh: start the paper account with this much")
 
     sy = sub.add_parser("sync", help="commit private/, then pull and push it when it has a remote")
     sy.add_argument("-m", "--message", default="notes, journal, plans", help="commit message")
@@ -686,10 +680,6 @@ def main() -> None:
         p.error("paper start needs --cash")
     if args.cmd == "paper" and args.restart and args.action != "start":
         p.error("--restart only works with paper start")
-    if args.cmd == "init" and args.fresh and (args.clone or args.github or args.check):
-        p.error("init --fresh runs on its own: set up or clone private/ first (fp init --clone), then --fresh")
-    if args.cmd == "init" and args.cash is not None and not args.fresh:
-        p.error("init --cash only works with --fresh (to start a paper account otherwise: fp paper start --cash N)")
     if args.cmd == "paper" and args.action in ("order", "cancel") and not args.key:
         p.error("paper order/cancel needs a symbol, contract or order id")
     if args.cmd == "paper" and args.action == "order" and (args.side is None or args.qty is None):

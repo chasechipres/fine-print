@@ -1,9 +1,8 @@
 """Paper trading: a simulated account that takes the orders the playbook would send to Robinhood.
 
 While private/state/paper_account.json is active, the hook refuses every real place_equity_order /
-place_option_order, and orders go through `fp paper order` instead. The file syncs through the private repo
-(`fp init --fresh --cash N` starts it once, when a machine moves to fine-print). Robinhood is still the data
-source: quotes come from get_equity_quotes / get_option_quotes and are passed in as `--quote KEY=BID,ASK`.
+place_option_order, and orders go through `fp paper order` instead. The file syncs through the private repo.
+Robinhood is still the data source: quotes come from get_equity_quotes / get_option_quotes and are passed in as `--quote KEY=BID,ASK`.
 
 The same guardrails apply as to a real order (blocked symbols, size and daily caps against the paper account's
 value, an exit plan before an entry, the daily loss stop and the drawdown pause), plus two kill switches that only
@@ -58,7 +57,7 @@ def load(path: Path | None = None) -> dict:
     path = path or PAPER
     if not path.exists():
         raise ValueError("paper trading isn't started here: `fp sync --pull` if another machine started it, else "
-                         "`fp paper start --cash 1500` (or `fp init --fresh --cash 1500` when moving from rh-gex-trader)")
+                         "`fp paper start --cash 1500`")
     return json.loads(path.read_text())
 
 

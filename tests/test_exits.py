@@ -14,11 +14,11 @@ class Plans(unittest.TestCase):
 
     def test_add_close_cycle(self):
         exits.add("arm", "stock", "bullish", 291, 325, "reclaim 300", path=self.path, price=300)
-        self.assertTrue(exits.has_open_plan("ARM", self.path))
+        self.assertEqual([p["symbol"] for p in exits.open_plans(exits.load(self.path))], ["ARM"])
         with self.assertRaises(ValueError):  # one open plan per symbol
             exits.add("ARM", "stock", "bullish", 291, 325, "dup", path=self.path, price=300)
         exits.close("ARM", "target hit", path=self.path)
-        self.assertFalse(exits.has_open_plan("ARM", self.path))
+        self.assertEqual(exits.open_plans(exits.load(self.path)), [])
 
     def test_validation(self):
         with self.assertRaises(ValueError):

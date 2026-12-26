@@ -68,10 +68,6 @@ INDEX_FUNDS = frozenset((
     # bonds, currencies, volatility, crypto
     "TMF TMV TBT TBF UBT TYD TYO YCS EUO UVXY SVXY BITX BITU SBIT BITI ETHU ETHT ETHD "
 ).split())
-MAX_LEVERAGE = 2           # funds above this (either way) are refused by preflight
-MAX_SPREAD_OF_RISK = 0.05  # a fund's bid/ask spread, as a share of the distance from entry to its stop
-MIN_DOLLAR_VOLUME = 5_000_000  # average daily dollar volume, so a stop-out doesn't move the price
-MAX_OPEN = 2               # leveraged or inverse funds open at once
 TIME_STOP_DAYS = 5         # trading days a leveraged fund may sit without reaching 1R (daily reset decays it)
 
 
@@ -83,11 +79,6 @@ def underlying(symbol: str) -> tuple[str, int] | None:
 def is_fund(symbol: str) -> bool:
     """Whether `symbol` is a listed leveraged or inverse fund, on a stock or on an index."""
     return symbol.upper() in FUNDS or symbol.upper() in INDEX_FUNDS
-
-
-def funds_for(stock: str) -> list[str]:
-    """The listed leveraged funds that track `stock`."""
-    return sorted(f for f, (u, _) in FUNDS.items() if u == stock.upper())
 
 
 def fund_level(fund_price: float, stock_price: float, stock_level: float, leverage: int) -> float:

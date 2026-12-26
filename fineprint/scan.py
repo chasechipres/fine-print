@@ -32,7 +32,6 @@ from . import leveraged
 
 MAX_ROWS = 200          # preview_scan's page size
 MIN_CAP_B = 0.3         # the first scan's floor, $ billions
-LARGE_CAP_B = 10.0      # the large-cap scan's floor
 
 REASONS = ("blocked", "leveraged_fund", "in_first_scan", "stale_gap", "under_min_cap", "no_market_cap")
 SYMBOL_KEYS = ("Symbol", "symbol")
