@@ -64,6 +64,8 @@ uv run fp calibrate [--since YYYY-MM-DD]    # do the reads' scores predict anyth
 uv run fp ah add SYMBOL --date YYYY-MM-DD --news-at YYYY-MM-DDTHH:MM   # after-hours test (paper): log an evening read
 uv run fp ah run | ah summary [--since YYYY-MM-DD]   # simulate the after-hours entries | compare them with 9:30
 uv run fp vwap [--date YYYY-MM-DD | --since YYYY-MM-DD] [--summary]   # the VWAP second entry (simulated, no orders)
+uv run fp books drop SYMBOL --move -12.4 --news none|found --why "..." [--source URL]   # a big drop: does news explain it?
+uv run fp books gamma | books run | books summary   # the strategy books (simulated, no orders): SPY's dealer gamma | log the day | compare
 uv run fp winprob add SYMBOL --p 0.45 --why "..." | winprob summary [--since YYYY-MM-DD]   # win-chance log (paper)
 uv run fp graveyard add SETUP --kind rejected|retired --rule "..." --reason "..." [--evidence "..."]   # bury an idea
 uv run fp graveyard check SETUP | graveyard list | graveyard setups   # buried before? | all | paper setups' drawdown stop
@@ -329,8 +331,19 @@ rejects or warns about one, tell the user. Protection comes first.
    `uv run fp shadow --date <today>`: the day's top five reads bought at the 9:30 open, whatever the gate said, to
    `private/logs/shadow.jsonl` (measurement only, no orders); a day it leaves `incomplete` or `no_data` gets filled
    in by a later run (`--since <date>`).
-4. `fp sync -m "day: <entries, exits, P/L>"`.
-5. A short summary: reads, what passed the gate, trades and their P/L, the account value, what's scheduled.
+4. **The strategy books** (simulated, no orders; `fineprint/books.py`). They never change a read, a gate or a trade.
+   - `uv run fp books gamma`: today's dealer gamma on SPY. A `missing` answer isn't logged: run it once more, then go on.
+   - **Big drops:** `preview_scan` with `changeFromCloseAllDayRatio(candlePeriod="1d")` below `-0.10` and the
+     pre-market scan's price and average-volume filters and `fundamental.marketCap` column, screened with `fp scan` as
+     there (blocked names, caps under $300M and funds come out). For the 8 biggest drops left, `fp news SYMBOL --hours 48`,
+     and one web search if it shows nothing. Then `uv run fp books drop SYMBOL --move <the day's %> --news found
+     --source <link> --why "<what>"` when a filing, a report, a downgrade or sector news explains the drop, or
+     `--news none --why "<where you looked>"` when nothing does. Doubt counts as `found`: only a drop you can't
+     explain is `none`. No read form for these. One call per stock per day, never revised.
+   - `uv run fp books run`: logs today for every book, and any day missed. When it says `waiting`, the next run gets it.
+5. `fp sync -m "day: <entries, exits, P/L>"`.
+6. A short summary: reads, what passed the gate, trades and their P/L, the account value, each strategy book's day in
+   one line, what's scheduled.
 
 ## Evening cycle (16:20 ET, paper test)
 
@@ -399,6 +412,9 @@ Write `private/notes/reviews/YYYY-MM-DD.md` from the journal, `fp record`, `fp c
 - **shadow trades:** `fp shadow --summary --since <date>` (or `fp quant`): five simulated buys at the open a
   day, in stock R after slippage, split by whether the read passed the gate and what rejected it. Report the counts
   until there are about 100 trades; propose nothing from them before then
+- **strategy books:** `fp books summary`: each book's total, alpha and t-stat against SPY, and its picks against its
+  control. Report the numbers; there's no verdict before 60 sessions, and never change a book's rules mid-test: a
+  changed rule is a new book
 - rule changes worth proposing. Propose them to the user; don't change the rules on your own.
 
 ## Schedule

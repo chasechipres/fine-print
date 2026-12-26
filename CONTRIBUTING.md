@@ -55,6 +55,8 @@ fine-print/                 shared (this repo)
 │   ├── afterhours.py       the after-hours entry test: evening reads, entries simulated from bars (paper only)
 │   ├── vwapentry.py        the VWAP second entry: passing reads with no 9:30 breakout, simulated (measurement only)
 │   ├── shadow.py           shadow trades: the day's top five reads bought at the open, simulated (measurement only)
+│   ├── books.py            four strategies side by side on simulated money, against SPY and their controls (no orders)
+│   ├── dealergamma.py      SPY's net dealer gamma from Yahoo's option chain, for the gamma book
 │   ├── scan.py             merges a scan's pages (200 rows each), says when it's short and why names were skipped
 │   ├── scanrank.py         ranks the pre-market gappers by this morning's volume against a normal day
 │   ├── options.py          the option for a pick: implied vs expected move, a call, a debit spread or none
@@ -66,7 +68,7 @@ fine-print/                 shared (this repo)
 │   ├── lock.py             one machine at a time
 │   ├── record.py           track record
 │   ├── washlog.py          wash-sale log (logging only)
-│   ├── market.py           technicals, each read's ATR and ADX, fundamentals and intraday bars (Yahoo; past 1-minute bars from Alpaca)
+│   ├── market.py           technicals, each read's ATR and ADX, fundamentals, daily closes and intraday bars (Yahoo; past 1-minute bars from Alpaca)
 │   └── indicators.py       EMA, RSI, ATR, ADX
 ├── templates/private/      what `fp init` copies into private/
 ├── tests/                  unit tests, plus doc facts vs the code

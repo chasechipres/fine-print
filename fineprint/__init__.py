@@ -12,6 +12,7 @@ Claude reads the news and filings behind each stock in play and fills a fixed fo
   ah        the after-hours entry test (paper only, no orders): log an evening candidate, simulate, compare
   vwap      a second entry for passing reads with no 9:30 breakout: back above VWAP, simulated (no orders)
   shadow    five simulated buys at the open a day, the day's top reads whatever the gate said (no orders)
+  books     four strategies side by side on simulated money, each against SPY and its own control (no orders)
   scan      merge a scan's pages (200 rows each), say when it's short, and why each dropped name was skipped
   rank      rank the pre-market gappers by this morning's volume against a normal day (the 15 to read)
   opt       the option for a pick (options only): implied vs expected move, a call, a debit spread or none
@@ -239,6 +240,32 @@ def cmd_shadow(args) -> None:
     out(shadow.run(args.date or args.since or today, args.date or today))
 
 
+def cmd_books(args) -> None:
+    """`fp books`: log a big drop (drop), SPY's dealer gamma (gamma), a session for every book (run), or compare them."""
+    from zoneinfo import ZoneInfo
+
+    from . import books, dealergamma
+
+    now = datetime.now(ZoneInfo("America/New_York"))
+    try:
+        if args.action == "drop":
+            from . import guardrails, scan
+
+            sym = args.symbol.upper()
+            blocked = scan.blocked_symbols(guardrails.active_blocks(guardrails.load(), now.date()), [sym])
+            if sym in blocked:
+                sys.exit(f"refused: {sym} is blocked: {blocked[sym]}")
+            out(books.add_drop(args.symbol, args.move, args.news, args.why, now, args.source or []))
+        elif args.action == "gamma":
+            out(dealergamma.snapshot(now))
+        elif args.action == "run":
+            out(books.run(now, args.date))
+        else:
+            out(books.summary(books.load()))
+    except (ValueError, FileNotFoundError) as e:
+        sys.exit(f"refused: {e}")
+
+
 def cmd_vwap(args) -> None:
     """`fp vwap`: log simulated VWAP second entries for a day's reads, or summarize them."""
     from . import vwapentry
@@ -331,7 +358,7 @@ def cmd_winprob(args) -> None:
 
 def cmd_quant(args) -> None:
     """`fp quant`: the five quant checks on each setup's closed paper trades. Reads only; writes nothing."""
-    from . import dailyloss, graveyard, guardrails, paper, quant, record, shadow, winprob
+    from . import books, dailyloss, graveyard, guardrails, paper, quant, record, shadow, winprob
 
     try:
         st = paper.load()
@@ -353,6 +380,7 @@ def cmd_quant(args) -> None:
     for idea, fname in quant.SHADOW_LOGS.items():
         f = LOG_DIR / fname
         shadow_counts[idea] = sum(1 for line in f.read_text(encoding="utf-8").splitlines() if line.strip()) if f.exists() else 0
+    shadow_counts.update(books.counts(books.load()))
     journal = record.load()
     since = args.since or st["started"][:10]
     shadow_rows = [r for r in shadow.load() if r["date"] >= since]
@@ -760,6 +788,16 @@ def main() -> None:
     when.add_argument("--since", help="every read from YYYY-MM-DD through today")
     sh.add_argument("--summary", action="store_true", help="the running record from private/logs/shadow.jsonl")
 
+    bk = sub.add_parser("books", help="four strategies side by side on simulated money, against SPY (no orders): drop, "
+                                      "gamma, run, summary")
+    bk.add_argument("action", choices=["drop", "gamma", "run", "summary"])
+    bk.add_argument("symbol", nargs="?", help="drop: the stock that fell")
+    bk.add_argument("--move", type=float, help="drop: its one-day move in %%, e.g. -12.4")
+    bk.add_argument("--news", choices=["none", "found"], help="drop: does any news explain it?")
+    bk.add_argument("--why", help="drop: what was found, or where you looked, in one line")
+    bk.add_argument("--source", action="append", help="drop: a link or filing id behind the news (repeat)")
+    bk.add_argument("--date", help="run: log through this day, YYYY-MM-DD (default: today)")
+
     sc = sub.add_parser("scan", help="merge a scan's pages, say when it's short (200 rows a page) and where the next "
                                      "page starts, and screen the names: kept, needing a market cap, skipped by reason")
     sc.add_argument("--file", action="append", required=True,
@@ -980,6 +1018,9 @@ def main() -> None:
     if args.cmd == "opt" and args.action == "pick" and (not args.symbol or None in (args.chain, args.spot, args.stop,
                                                                                     args.account)):
         p.error("opt pick needs a symbol, --chain, --spot, --stop and --account")
+    if args.cmd == "books" and args.action == "drop" and (not args.symbol or args.move is None or not args.news
+                                                          or not args.why):
+        p.error("books drop needs a symbol, --move, --news and --why")
     if args.cmd == "winprob" and args.action == "add" and (not args.symbol or args.p is None or not args.why):
         p.error("winprob add needs a symbol, --p and --why")
     if args.cmd == "graveyard" and args.action in ("add", "check", "revive") and not args.setup:
@@ -993,7 +1034,7 @@ def main() -> None:
     if args.cmd == "wash" and args.action == "add" and (not args.symbol or args.loss is None):
         p.error("wash add needs a symbol and --loss")
     {"research": cmd_research, "news": cmd_news, "read": cmd_read, "gate": cmd_gate, "orb": cmd_orb,
-     "calibrate": cmd_calibrate, "overnight": cmd_overnight, "fades": cmd_fades, "vwap": cmd_vwap, "shadow": cmd_shadow, "ah": cmd_ah,
+     "calibrate": cmd_calibrate, "overnight": cmd_overnight, "fades": cmd_fades, "vwap": cmd_vwap, "shadow": cmd_shadow, "books": cmd_books, "ah": cmd_ah,
      "winprob": cmd_winprob, "graveyard": cmd_graveyard, "quant": cmd_quant, "opt": cmd_opt, "rank": cmd_rank, "scan": cmd_scan, "check": cmd_check, "blocks": cmd_blocks, "plan": cmd_plan, "exits": cmd_exits, "wash": cmd_wash,
      "journal": cmd_journal, "monitor": cmd_monitor, "record": cmd_record,
      "size": cmd_size, "lock": cmd_lock, "peak": cmd_peak, "preflight": cmd_preflight, "init": cmd_init,
