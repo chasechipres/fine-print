@@ -60,6 +60,7 @@ fine-print/                 shared (this repo)
 │   ├── dealergamma.py      SPY's net dealer gamma from Yahoo's option chain, for the gamma book
 │   ├── scan.py             merges a scan's pages (200 rows each), says when it's short and why names were skipped
 │   ├── scanrank.py         ranks the pre-market gappers by this morning's volume against a normal day
+│   ├── moves.py            a read's expected move: the stock's normal day times what the news is worth
 │   ├── options.py          the option for a pick: implied vs expected move, a call, a debit spread or none
 │   ├── winprob.py          the win-chance log: a forecast per shortlisted pick, Brier score and calibration (paper)
 │   ├── overnight.py        where a gap formed (by 4 AM ET or pre-market) and its overnight volume, for the read

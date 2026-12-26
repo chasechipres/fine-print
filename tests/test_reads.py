@@ -80,11 +80,18 @@ class Store(unittest.TestCase):
             reads.save(form(), DAY, self.root)
         self.assertEqual(reads.save(form(materiality=5), DAY, self.root, replace=True)["revision"], 1)
 
+    def test_expected_move_is_worked_out_by_code_not_the_form(self):
+        rec = reads.save(form(expected_move_pct=40), DAY, self.root, trend={"atr_pct": 3.2})
+        self.assertEqual((rec["expected_move_pct"], rec["expected_move"]["multiple"]), (3.0, 1.5))
+        rec = reads.save(form(expected_move_pct=40), DAY, self.root, trend={"missing": "no bars"}, replace=True)
+        self.assertIsNone(rec["expected_move_pct"])
+
     def test_trend_is_measured_by_code_not_the_form(self):
         measured = {"source": "yahoo", "atr14": 2.1, "atr_pct": 1.4, "adx14": 31.2}
         rec = reads.save(form(trend={"adx14": 99}), DAY, self.root, trend=measured)
         self.assertEqual(reads.load(rec["id"], self.root)["trend"], measured)
         rec = reads.save(form(trend={"adx14": 99}), DAY, self.root, replace=True)
+        self.assertEqual(rec["expected_move"], {"pct": None, "missing": "no ATR: not measured"})
         self.assertNotIn("trend", reads.load(rec["id"], self.root))  # the form's own trend is dropped
 
     def test_invalid_form_is_refused(self):

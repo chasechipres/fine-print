@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
+import fineprint
 from fineprint import gate, market, outcomes, reads
 
 from tests.test_books import weekdays
@@ -156,9 +157,33 @@ class Summary(unittest.TestCase):
         self.assertEqual(s["breakout_replay"]["passes the drift rule"],
                          {"reads": 60, "filled": 60, "wins": 60, "total_r_net": 30.0})
         self.assertEqual(s["breakout_replay"]["passes the gate"]["reads"], 0)
-        self.assertEqual((s["expected_move"]["reads"], s["expected_move"]["expected_above_atr"]), (240, 0))
+        # ATR 4% is a normal day of 2.5%; the good reads' gap is `under` (1.5 days), the rest are `under` but minor (1)
+        rule = s["expected_move"]["rule"]
+        self.assertEqual((rule["reads"], rule["mean_expected_pct"]), (240, 2.81))
+        self.assertEqual(s["expected_move"]["rule, passes the gate"], {"reads": 0})
+        self.assertEqual(s["expected_move"]["claude's guess (until moves.py)"]["mean_expected_pct"], 1.0)
         self.assertIsNone(s["breakout_r"]["passes the drift rule"]["vs_rest"])  # nothing else filled
         json.dumps(s)
+
+    def test_a_move_set_too_high_shows(self):
+        fair = outcomes._moves([(2.0, 1.6), (2.0, -1.6)])
+        self.assertEqual((fair["actual_over_expected"], fair["reached"]), (outcomes.FAIR_RATIO, 0))
+        self.assertEqual(outcomes._moves([(4.0, 1.6), (4.0, -1.6)])["actual_over_expected"], 0.4)
+        self.assertEqual(outcomes._moves([(1.0, 1.6), (1.0, -1.6)])["reached"], 1)
+
+    def test_an_older_read_gets_its_atr_looked_up(self):
+        rows, rs = self.sample(1.0, days=DAYS[:2])
+        for r in rs:
+            del r["trend"]
+        rs[0]["catalyst_type"] = "none_found"
+        with mock.patch.object(outcomes, "load", return_value=rows), \
+                mock.patch.object(reads, "all_reads", return_value=rs), \
+                mock.patch.object(market, "trend", return_value={"atr_pct": 4.0}) as looked, \
+                mock.patch.object(fineprint, "out") as out:
+            fineprint.cmd_outcomes(SimpleNamespace(summary=True, since=None))
+        self.assertEqual(looked.call_count, 15)  # not for a read with no news
+        self.assertEqual(looked.call_args_list[0].args, ("S1", date.fromisoformat(DAYS[0])))
+        self.assertEqual(out.call_args.args[0]["expected_move"]["rule"]["reads"], 15)
 
     def test_a_tiny_group_gets_no_interval(self):
         s = outcomes.summary(*self.sample(1.0, days=DAYS[:4]), runs=50)["returns_less_spy"]["day5"]

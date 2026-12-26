@@ -152,7 +152,8 @@ sequenceDiagram
    range's low and a target at 2R, all on the stock.
 4. **Preflight and plan** (`fp preflight`, `fp plan add`): account-level rules (reward:risk, earnings, sector
    and open-risk caps, no revenge trades) and an exit plan on file before any order, or the hook refuses it.
-5. **The option** (`fp opt pick`): the read's expected move is set against the move the option price implies.
+5. **The option** (`fp opt pick`): the read's expected move, worked out from the stock's normal day and the news, is
+   set against the move the option price implies.
    If the read expects more and a call's expected gain beats its spread and a day of decay, it buys the call;
    otherwise a call debit spread if that clears both legs' costs; otherwise nothing. Thin options are no trade:
    every leg needs a spread within 10% of its mid (20% for a spread's short call), open interest of 100 or more

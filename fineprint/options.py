@@ -7,7 +7,8 @@ At the entry (the stock breaks its opening range), Claude quotes the chain for t
     implied   the at-the-money call's IV over one trading day: IV x sqrt(1/252). It's one standard deviation of
               the day's move, which is what the option price assumes for a hold of under a day. The straddle's
               price over the stock price (the move priced in to expiry) is logged beside it
-    expected  the read's expected_move_pct: how far the news justifies the stock moving by the 15:50 exit
+    expected  the read's expected_move_pct: how far the stock should go by the 15:50 exit if the trade works, from its
+              normal day and the news (moves.py)
 
 and prices what each choice costs to get in and out of:
 

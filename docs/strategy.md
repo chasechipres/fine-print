@@ -77,9 +77,12 @@ never a guess.
    the hook refuses it.
 5. **The breakout** wakes Claude: the watcher sees the stock cross its trigger. A plan whose breakout hasn't
    triggered by 10:30 ET is off.
-6. **The option** (`fp opt`): options only, no shares. The read's expected move (how far the news justifies the
-   stock moving by the exit, written before Claude looks at the chain) is set against the move the option price
-   implies (the at-the-money call's IV over one trading day). When the read expects more and the call's expected
+6. **The option** (`fp opt`): options only, no shares. The read's expected move is worked out by code
+   (`fineprint/moves.py`): the stock's normal day (its ATR, divided by 1.6 to put it on the implied move's scale) times
+   what the news is worth, from 0 to 2 normal days. That's 1, a half more when the gap understates the news or the news
+   changes the company, a half less when the gap overstates it or the news is minor. No ATR, no trade. It's set against
+   the move the option price implies (the at-the-money call's IV over one trading day). When the
+   read expects more and the call's expected
    gain beats its bid/ask spread and a day of decay, it buys the call; otherwise a call debit spread (long that
    call, short the strike near the expected move), when that clears both legs' spreads; otherwise nothing. The
    expiry is the nearest at least 3 days out (no 0DTE). Size: about **5% of the account** lost if the stock
@@ -122,7 +125,8 @@ materiality 3) beat the rest? It passes if the 95% interval of the difference, d
 those reads made money after 0.25% a side; there's no verdict before 150 reads over 20 days with 30 of them passing. The
 rule was written after some of December's results were known, so the same question is asked again on reads from
 2026-12-28 on, and that answer is the one to act on. The other lines are a look around: with that many, one or two look
-good by luck. Each read also stores which version of the gate was in force (`rules`).
+good by luck. Each read also stores which version of the gate was in force (`rules`), and the summary checks the
+expected moves too.
 
 **Fade tracking** asks the opposite question, without trading it: do gaps the read scores `over` (bigger than
 the news) fade? `fp fades` simulates a mechanical same-day short on every read's day, the mirror of the
@@ -255,8 +259,11 @@ model price charts (no forward record found).
   the bid, but an option buy fills at its limit, which is the mid, and a real one often won't. `fp paper costs` shows
   each closed position's P/L at the ask and the bid beside its paper P/L, the spread it paid and how long the exit took.
 - **Option costs.** Catalyst names carry high IV and wide quotes: the spread and the premium are real costs that
-  shares don't have, and the expected move is Claude's own estimate. `fp opt` counts the whole spread and a day of
-  decay against every trade and skips what doesn't clear them; the summary shows whether the estimates hold up.
+  shares don't have, and the expected move is an estimate: how far a trade that works should go. Its half steps
+  are a starting point, so `fp outcomes --summary` sets it against what the stocks did, on every read: when
+  `actual_over_expected` stays well under 0.8, the estimate is too generous and weak options are getting through.
+  `fp opt` counts the whole spread and a day of decay against every trade and skips what doesn't clear them; the
+  summary shows whether the estimates hold up.
 - **Correlation.** Three longs on one morning are partly one market bet; the shortlist is capped and every
   trade's thesis notes the market at entry, so the review can test a market filter before anyone adds one.
 - **Data gaps.** Same-day filings can lag on Robinhood; `fp news` reads EDGAR directly, and a missing source is

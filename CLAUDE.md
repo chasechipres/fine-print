@@ -98,7 +98,7 @@ One read per candidate per day, saved with `fp read add` before any decision. Fi
  "red_flags": [], "quotes": ["Raises FY revenue guidance to $1.2B from $1.1B"],
  "sources": ["https://www.sec.gov/Archives/edgar/data/.../ex99-1.htm"], "confidence": 0.7,
  "challenge": {"verdict": "holds", "notes": "the strongest case against, in a sentence or two"},
- "gap_pct": 6.5, "expected_move_pct": 5.0, "market_cap_b": 42.0, "summary": "one line",
+ "gap_pct": 6.5, "market_cap_b": 42.0, "summary": "one line",
  "overnight": {"gap_at_4am_pct": 4.1, "overnight_share": 0.631, "gap_formed": "overnight", "overnight_volume": 182000,
                "premarket_volume_avg": 95000, "overnight_volume_rel": 1.92, "source": "alpaca"}}
 ```
@@ -126,12 +126,11 @@ One read per candidate per day, saved with `fp read add` before any decision. Fi
    against that day's official close, at the time of the read.
 7. **`market_cap_b`:** the company's market value in $ billions, from the scan or `get_equity_fundamentals`
    (`null` if neither gives it). The gate lets a $10B+ company in from a 2% gap.
-8. **`expected_move_pct`:** how far, in %, the news justifies the stock moving from the 9:30 open by the 15:50
-   exit: your estimate, written after the challenge pass (which can only lower it), never to fit an option price
-   (fill it before you look at the chain). Anchor it on the catalyst's size against the company, the gap that's
-   already happened (a gap that `fits` the news leaves less), and base rates: most gappers fade, so a typical day
-   after a 4-8% gap is a couple of percent either way. `null` when you can't say; `fp opt` then trades nothing.
-   For a `none_found` read leave it `null`.
+8. **The expected move isn't yours to fill in.** `fp read add` works out `expected_move_pct` from the stock's normal
+   day (its ATR) and your `materiality` and `gap_fits_news`, and prints it with the read (`fineprint/moves.py`). A
+   number in the form is dropped. When it's `null` for a read that passes the gate, `expected_move.missing` says why:
+   if the ATR lookup failed, save the read once more with `--replace`; if it's still `null`, `fp opt` trades nothing.
+   Never change a score to move it.
 9. **`overnight`:** `fp overnight SYMBOL --price <scan price> --gap-pct <gap_pct>` prints where the gap formed (the
    price at 4:00 ET vs the scan, as a share of the gap) and the overnight volume (21:00-04:00 ET) against a normal
    pre-market. Put its `overnight` object in the read as printed. Measurement only: the gate doesn't use it. Null

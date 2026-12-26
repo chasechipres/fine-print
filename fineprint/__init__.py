@@ -242,10 +242,15 @@ def cmd_shadow(args) -> None:
 
 def cmd_outcomes(args) -> None:
     """`fp outcomes`: log what each read's stock did next, or ask whether the reads predicted it."""
-    from . import outcomes, reads
+    from . import market, outcomes, reads
 
     if args.summary:
-        out(outcomes.summary([r for r in outcomes.load() if r["date"] >= (args.since or "")], reads.all_reads()))
+        rows = [r for r in outcomes.load() if r["date"] >= (args.since or "")]
+        saved, logged = reads.all_reads(), {r["id"] for r in rows}
+        for r in saved:  # saved before 2026-12-21, with no ATR: look it up, to check the move rule on it
+            if "trend" not in r and r["id"] in logged and r["catalyst_type"] != "none_found":
+                r["trend"] = market.trend(r["ticker"], date.fromisoformat(r["id"][:10]))
+        out(outcomes.summary(rows, saved))
         return
     out(outcomes.run(args.since or ""))
 

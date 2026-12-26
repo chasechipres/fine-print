@@ -25,16 +25,15 @@ Form fields (all required; null where the source doesn't say):
                         never raises a read: "broken" means no trade, and "weakened" is kept for calibration
 Optional: gap_pct (the pre-market gap, %; the inplay-long gate fails a read without it), summary (one line),
 overnight (where the gap formed and the overnight volume: the object `fp overnight` prints; see overnight.py),
-expected_move_pct (how far, in %, the news justifies the stock moving from the 9:30 open by the 15:50 exit, after
-the challenge pass, which can only lower it; `fp opt` compares it with the move the option price implies and
-trades no option without it), market_cap_b (the company's market value in $ billions, from the scan or
-get_equity_fundamentals; the gate's large-cap path reads it).
+market_cap_b (the company's market value in $ billions, from the scan or get_equity_fundamentals; the gate's large-cap
+path reads it).
 
 Measured by code, not part of the form: `trend`, which `fp read add` stores on every read: ATR(14), ATR as % of
 the close and ADX(14) with +DI/-DI, from the daily bars before the read's day (market.trend), or {"missing": why}
-when there were none. Logging only: no gate, size or exit reads it; `fp calibrate` and `fp quant --by-trend` group
-by it. A form's own `trend` is dropped. `rules` is the version of the gate in force when the read was saved
-(gate.RULES), so a result can be split by it.
+when there were none; `fp calibrate` and `fp quant --by-trend` group by it. `expected_move_pct`, and `expected_move`
+with how it was reached, come from the ATR and the read's scores (moves.py): `fp opt` compares the number with the move
+the option price implies and trades no option without it. A form's own `trend` or expected move is dropped. `rules` is the
+version of the gate in force when the read was saved (gate.RULES), so a result can be split by it.
 """
 
 import json
@@ -42,7 +41,7 @@ import re
 from datetime import date, datetime
 from pathlib import Path
 
-from . import gate, overnight, paths
+from . import gate, moves, overnight, paths
 
 READS = paths.READS
 TICKER_RE = re.compile(r"[A-Z0-9][A-Z0-9-]*(\.[A-Z0-9-]+)?")  # BRK.B, BF-B; no path separators or '..'
@@ -168,6 +167,8 @@ def save(form: dict, day: date | None = None, root: Path | None = None, replace:
            "rules": gate.RULES}
     if trend is not None:
         rec["trend"] = trend
+    rec["expected_move"] = moves.expected(rec)
+    rec["expected_move_pct"] = rec["expected_move"]["pct"]
     paths.ensure(p.parent)
     p.write_text(json.dumps(rec, indent=2), encoding="utf-8")
     if old and old != p:

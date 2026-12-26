@@ -38,7 +38,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from . import books, gate, paths, reads
+from . import books, gate, moves, paths, reads
 
 LOG = paths.LOGS / "outcomes.jsonl"
 HORIZONS = {"day0": 0, "day1": 1, "day5": 5}  # sessions after the read's day
@@ -48,6 +48,7 @@ SLIPPAGE_PCT = 0.25   # a side, on the replayed breakout
 MIN_READS, MIN_TOP, MIN_DAYS = 150, 30, 20
 CLEAN_SINCE = "2026-12-28"  # the drift rule was written on 2026-12-26: from here on it has seen none of the results
 MIN_GROUP = 10  # a smaller group shows its numbers without an interval: resampling a handful finds "effects" in noise
+FAIR_RATIO = 0.8  # a move's mean size over its standard deviation: sqrt(2 / pi)
 RUNS = 5_000
 SEED = 7
 MINUTE_BARS_DAYS = 30  # Yahoo keeps 1-minute bars this long: until then a day without any is retried
@@ -233,6 +234,18 @@ def _primary(joined: list[tuple], runs: int) -> dict:
             "picked": len(top), "mean_vs_spy_after_costs_pct": net, "vs_rest": diff}
 
 
+def _moves(pairs: list[tuple[float, float]]) -> dict:
+    """Expected moves against the day's real ones, open to close less SPY's. actual_over_expected is the size of the
+    real move, up or down, per 1% expected: about FAIR_RATIO when the expected move is right, less when it's too
+    generous, more when it's too small. reached: how many went up at least as far as expected."""
+    if not pairs:
+        return {"reads": 0}
+    want, got = statistics.fmean(e for e, _ in pairs), statistics.fmean(abs(a) for _, a in pairs)
+    return {"reads": len(pairs), "mean_expected_pct": round(want, 2), "mean_actual_size_pct": round(got, 2),
+            "actual_over_expected": round(got / want, 2) if want else None, "right_would_be": FAIR_RATIO,
+            "reached": sum(a >= e for e, a in pairs)}
+
+
 def summary(rows: list[dict], all_reads: list[dict], runs: int = RUNS) -> dict:
     """The primary question, every group against the rest at each horizon, the replayed breakout, and the expected moves
     against what happened."""
@@ -262,16 +275,16 @@ def summary(rows: list[dict], all_reads: list[dict], runs: int = RUNS) -> dict:
         tries[g] = {"reads": len(mine), "filled": sum(filled(r) for r in mine),
                     "wins": sum(filled(r) and r["breakout"]["r_net"] > 0 for r in mine),
                     "total_r_net": round(sum(r["breakout"]["r_net"] for r in mine if filled(r)), 2)}
-    moves = [(q["expected_move_pct"], abs(r["ret"]["day0"]), (q.get("trend") or {}).get("atr_pct"))
-             for r, q, _ in joined if q.get("expected_move_pct") is not None]
-    mean = lambda xs: round(statistics.fmean(xs), 2) if xs else None
+    guess = [(q["expected_move_pct"], r["ret"]["day0"]) for r, q, _ in joined
+             if "expected_move" not in q and q.get("expected_move_pct") is not None]
+    rule = [(moves.expected(q)["pct"], r["ret"]["day0"], gs) for r, q, gs in joined]
+    rule = [m for m in rule if m[0]]  # none found, no ATR, or worth no move at all
     return {"reads": len(joined), "days": days,
             "primary": {"question": "over five sessions, do reads that pass the drift rule beat every other gapper?",
                         "every_read": _primary(joined, runs),
                         f"since_{CLEAN_SINCE}": _primary([j for j in joined if j[0]["date"] >= CLEAN_SINCE], runs)},
             "returns_less_spy": by_horizon, "breakout_replay": tries,
             "breakout_r": table(lambda r: r["breakout"]["r_net"], filled, "mean_r"),
-            "expected_move": {"reads": len(moves), "mean_expected_pct": mean([e for e, _, _ in moves]),
-                              "mean_actual_pct": mean([a for _, a, _ in moves]),
-                              "mean_atr_pct": mean([t for _, _, t in moves if t is not None]),
-                              "expected_above_atr": sum(t is not None and e > t for e, _, t in moves)}}
+            "expected_move": {"rule": _moves([m[:2] for m in rule]),
+                              "rule, passes the gate": _moves([m[:2] for m in rule if "passes the gate" in m[2]]),
+                              "claude's guess (until moves.py)": _moves(guess)}}
