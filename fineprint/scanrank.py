@@ -13,7 +13,8 @@ morning's volume (pre-market included) and its date, so the rank comes from ther
                     the gap, biggest first. A symbol is ranked once, and so is a company: of two share classes
                     (GOOG and GOOGL were both read on 2026-12-21) the higher-ranked one is read
 
-`rank()` returns the top N to read, the rest (ranked out), the second share classes and how many rows had no volume for today.
+`rank()` returns the top N to read, the rest (ranked out), the second share classes and how many rows had no volume for
+today.
 """
 
 import math
