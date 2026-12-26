@@ -33,7 +33,8 @@ get_equity_fundamentals; the gate's large-cap path reads it).
 Measured by code, not part of the form: `trend`, which `fp read add` stores on every read: ATR(14), ATR as % of
 the close and ADX(14) with +DI/-DI, from the daily bars before the read's day (market.trend), or {"missing": why}
 when there were none. Logging only: no gate, size or exit reads it; `fp calibrate` and `fp quant --by-trend` group
-by it. A form's own `trend` is dropped.
+by it. A form's own `trend` is dropped. `rules` is the version of the gate in force when the read was saved
+(gate.RULES), so a result can be split by it.
 """
 
 import json
@@ -41,7 +42,7 @@ import re
 from datetime import date, datetime
 from pathlib import Path
 
-from . import overnight, paths
+from . import gate, overnight, paths
 
 READS = paths.READS
 TICKER_RE = re.compile(r"[A-Z0-9][A-Z0-9-]*(\.[A-Z0-9-]+)?")  # BRK.B, BF-B; no path separators or '..'
@@ -163,7 +164,8 @@ def save(form: dict, day: date | None = None, root: Path | None = None, replace:
             raise ValueError(f"{rid} already has a read; pass --replace if new information changed it")
         revision = json.loads(old.read_text(encoding="utf-8")).get("revision", 0) + 1
     rec = {**{k: v for k, v in form.items() if k != "trend"}, "ticker": form["ticker"].upper(), "id": rid,
-           "saved": now or datetime.now().isoformat(timespec="seconds"), "revision": revision}
+           "saved": now or datetime.now().isoformat(timespec="seconds"), "revision": revision,
+           "rules": gate.RULES}
     if trend is not None:
         rec["trend"] = trend
     paths.ensure(p.parent)

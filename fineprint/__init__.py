@@ -240,6 +240,16 @@ def cmd_shadow(args) -> None:
     out(shadow.run(args.date or args.since or today, args.date or today))
 
 
+def cmd_outcomes(args) -> None:
+    """`fp outcomes`: log what each read's stock did next, or ask whether the reads predicted it."""
+    from . import outcomes, reads
+
+    if args.summary:
+        out(outcomes.summary([r for r in outcomes.load() if r["date"] >= (args.since or "")], reads.all_reads()))
+        return
+    out(outcomes.run(args.since or ""))
+
+
 def cmd_books(args) -> None:
     """`fp books`: log a big drop (drop), SPY's dealer gamma (gamma), a session for every book (run), or compare them."""
     from zoneinfo import ZoneInfo
@@ -792,6 +802,11 @@ def main() -> None:
     when.add_argument("--since", help="every read from YYYY-MM-DD through today")
     sh.add_argument("--summary", action="store_true", help="the running record from private/logs/shadow.jsonl")
 
+    oc = sub.add_parser("outcomes", help="what every read's stock did over the next five sessions, traded or not "
+                                         "(measurement only), or --summary: did the reads predict it?")
+    oc.add_argument("--since", help="reads from YYYY-MM-DD on (default: all)")
+    oc.add_argument("--summary", action="store_true", help="the comparison, from private/logs/outcomes.jsonl")
+
     bk = sub.add_parser("books", help="four strategies side by side on simulated money, against SPY (no orders): drop, "
                                       "gamma, run, summary")
     bk.add_argument("action", choices=["drop", "gamma", "run", "summary"])
@@ -1039,7 +1054,7 @@ def main() -> None:
     if args.cmd == "wash" and args.action == "add" and (not args.symbol or args.loss is None):
         p.error("wash add needs a symbol and --loss")
     {"research": cmd_research, "news": cmd_news, "read": cmd_read, "gate": cmd_gate, "orb": cmd_orb,
-     "calibrate": cmd_calibrate, "overnight": cmd_overnight, "fades": cmd_fades, "vwap": cmd_vwap, "shadow": cmd_shadow, "books": cmd_books, "ah": cmd_ah,
+     "calibrate": cmd_calibrate, "overnight": cmd_overnight, "fades": cmd_fades, "vwap": cmd_vwap, "shadow": cmd_shadow, "books": cmd_books, "outcomes": cmd_outcomes, "ah": cmd_ah,
      "winprob": cmd_winprob, "graveyard": cmd_graveyard, "quant": cmd_quant, "opt": cmd_opt, "rank": cmd_rank, "scan": cmd_scan, "check": cmd_check, "blocks": cmd_blocks, "plan": cmd_plan, "exits": cmd_exits, "wash": cmd_wash,
      "journal": cmd_journal, "monitor": cmd_monitor, "record": cmd_record,
      "size": cmd_size, "lock": cmd_lock, "peak": cmd_peak, "preflight": cmd_preflight, "init": cmd_init,

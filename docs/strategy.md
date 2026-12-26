@@ -114,6 +114,16 @@ saved as `missing`, never a refused read. After about 30 trades:
 Skipped reads count too: a sample of the stocks the gate passed over is checked against their day, so the review
 sees what the gate missed as well as what it caught.
 
+**Outcomes** (measurement only) answer that question without waiting for trades. `fp outcomes` logs what every read's
+stock did from the 9:30 open to that close, the next one and the fifth, less SPY's move, and replays the 9:30 breakout on
+every read, not only the ones that passed. `fp outcomes --summary` compares each group of reads with the other gappers.
+One question was fixed before the first result: over five sessions, do reads that pass the drift rule (the gate, with
+materiality 3) beat the rest? It passes if the 95% interval of the difference, drawn by whole days, stays above zero and
+those reads made money after 0.25% a side; there's no verdict before 150 reads over 20 days with 30 of them passing. The
+rule was written after some of December's results were known, so the same question is asked again on reads from
+2026-12-28 on, and that answer is the one to act on. The other lines are a look around: with that many, one or two look
+good by luck. Each read also stores which version of the gate was in force (`rules`).
+
 **Fade tracking** asks the opposite question, without trading it: do gaps the read scores `over` (bigger than
 the news) fade? `fp fades` simulates a mechanical same-day short on every read's day, the mirror of the
 breakout: entry on the first 1-minute close below the opening range by 10:30 ET, a stop at the range's high, a

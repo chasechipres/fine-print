@@ -24,6 +24,7 @@ import math
 
 from . import exits, sizing
 
+RULES = "2026-12-21"       # the first session the inplay-long rules below were in force; change it with any of them
 ORB_MINUTES = 5
 ENTRY_CUTOFF = "10:30"     # ET: an entry that hasn't triggered by now is cancelled
 SAME_DAY_EXIT = "15:50"    # ET: an [inplay] position is sold by now, whatever the P/L
