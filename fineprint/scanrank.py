@@ -10,13 +10,20 @@ morning's volume (pre-market included) and its date, so the rank comes from ther
                     note, when the row's market_date isn't today (the volume is an older day's) or a number is
                     missing
     order           rows with a rel_volume_pct first, highest first; then today's volume, highest first; then
-                    the gap, biggest first. A symbol is ranked once
+                    the gap, biggest first. A symbol is ranked once, and so is a company: of two share classes
+                    (GOOG and GOOGL were both read on 2026-12-21) the higher-ranked one is read
 
-`rank()` returns the top N to read, the rest (ranked out) and how many rows had no volume for today.
+`rank()` returns the top N to read, the rest (ranked out), the second share classes and how many rows had no volume for today.
 """
 
 import math
 from datetime import date
+
+# The other share classes of a company, by the class they're matched to. Same news, so one read covers both.
+SHARE_CLASS = {"GOOG": "GOOGL", "FOX": "FOXA", "NWS": "NWSA", "UA": "UAA", "BRK.A": "BRK.B", "BF.A": "BF.B",
+               "LEN.B": "LEN", "HEI.A": "HEI", "Z": "ZG", "LBRDK": "LBRDA", "LBTYK": "LBTYA", "LILAK": "LILA",
+               "FWONK": "FWONA", "BATRK": "BATRA", "RUSHB": "RUSHA", "MOG.B": "MOG.A", "PBR.A": "PBR",
+               "CWEN.A": "CWEN", "UHAL.B": "UHAL"}
 
 
 def _num(v) -> float | None:
@@ -49,7 +56,7 @@ def score(row: dict, day: date) -> dict:
 
 
 def rank(rows: list[dict], day: date, top: int = 15) -> dict:
-    """The gappers in reading order: {date, read: the top N, ranked_out, no_volume_today}."""
+    """The gappers in reading order: {date, read: the top N, ranked_out, same_company, no_volume_today}."""
     seen, scored = set(), []
     for row in rows:
         s = score(row, day)
@@ -60,9 +67,16 @@ def rank(rows: list[dict], day: date, top: int = 15) -> dict:
     today = lambda s: s["volume"] if s["rel_volume_pct"] is not None and s["volume"] is not None else -1.0
     scored.sort(key=lambda s: (s["rel_volume_pct"] is None, -(s["rel_volume_pct"] or 0), -today(s),
                                -(s["gap_pct"] if s["gap_pct"] is not None else -math.inf)))
+    companies, same = {}, []
+    for s in scored:
+        first = companies.setdefault(SHARE_CLASS.get(s["symbol"], s["symbol"]), s["symbol"])
+        if first != s["symbol"]:
+            same.append({**s, "same_company_as": first})
+    scored = [s for s in scored if companies[SHARE_CLASS.get(s["symbol"], s["symbol"])] == s["symbol"]]
     for i, s in enumerate(scored, 1):
         s["rank"] = i
     return {"date": day.isoformat(), "read": scored[:top], "ranked_out": scored[top:],
+            "same_company": same,
             "no_volume_today": sum(s["rel_volume_pct"] is None for s in scored)}
 
 

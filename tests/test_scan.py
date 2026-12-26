@@ -118,11 +118,18 @@ class Screen(unittest.TestCase):
         self.assertEqual(r["needs_cap"], ["SPY", "ETHA", "RDW"])   # blank caps aren't dropped unread
         self.assertEqual(sum(r["skipped_counts"].values()), 5)
 
+    def test_a_leveraged_fund_with_a_market_cap_is_dropped(self):
+        rows = [{"symbol": s, "gap_pct": 5.0, "last": 10.0, "close": 9.5, "cap_b": cap} for s, cap in
+                [("SOXS", 0.886), ("GGLL", 0.973), ("KORU", 0.803), ("YINN", 0.443), ("MLYS", 1.189)]]  # Dec 18 and 21
+        r = scan.screen(rows)
+        self.assertEqual([k["symbol"] for k in r["keep"]], ["MLYS"])
+        self.assertEqual(r["skipped"]["leveraged_fund"], ["SOXS", "GGLL", "KORU", "YINN"])
+
     def test_caps_fill_blanks(self):
         caps = scan.caps_from([{"symbol": "RDW", "market_cap": "1400000000.0"}, {"symbol": "ETHA", "market_cap": None},
                                {"symbol": "SPY", "market_cap": "600000000000"}])
         r = scan.screen(self.ROWS, min_cap_b=10, caps=caps)
-        self.assertEqual(r["needs_cap"], ["NVDL"])
+        self.assertEqual((r["needs_cap"], r["skipped"]["leveraged_fund"]), ([], ["NVDL"]))
         self.assertEqual(r["skipped"]["no_market_cap"], ["ETHA"])
         self.assertIn("RDW", r["skipped"]["under_min_cap"])
         self.assertIn("SPY", [k["symbol"] for k in r["keep"]])

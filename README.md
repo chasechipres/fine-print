@@ -135,7 +135,7 @@ sequenceDiagram
 
 | Cycle | When (ET) | What happens |
 |---|---|---|
-| **Pre-market** | 9:00 | page through every scan match, rank by this morning's volume, read up to 15 gappers plus 5 large caps, gate each read, shortlist at most 3 |
+| **Pre-market** | 9:00 | page through every scan match, drop leveraged funds, rank by this morning's volume, read up to 15 gappers plus 5 large caps, gate each read, shortlist at most 3 |
 | **Open** | 9:36 | the first 5 minutes' range sets the trigger, stop and 2R target on the stock; the entry happens when the stock breaks out, or not at all after 10:30 |
 | **Exit loop** | all day | a model-free watcher polls quotes and wakes Claude only when a level is crossed; everything is sold by 15:50 |
 | **After the close** | 16:10 | journal, track record, calibration, and the measurement-only tests below |

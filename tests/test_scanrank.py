@@ -69,6 +69,13 @@ class Rank(unittest.TestCase):
                             "average_volume_30_days": "2000"}], DAY)
         self.assertEqual([s["symbol"] for s in r["read"]], ["C", "B", "A"])
 
+    def test_one_read_per_company(self):
+        r = scanrank.rank([{"symbol": s, "volume": v, "market_date": "2026-12-16", "average_volume_30_days": "1000"}
+                           for s, v in (("GOOGL", "300"), ("GOOG", "400"), ("AMD", "350"))], DAY, top=2)
+        self.assertEqual([(s["symbol"], s["rank"]) for s in r["read"]], [("GOOG", 1), ("AMD", 2)])
+        self.assertEqual([(s["symbol"], s["same_company_as"]) for s in r["same_company"]], [("GOOGL", "GOOG")])
+        self.assertEqual(r["ranked_out"], [])
+
     def test_missing_average_falls_back_then_has_no_rel(self):
         r = scanrank.rank([{"symbol": "A", "volume": "500", "market_date": "2026-12-16",
                             "average_volume_30_days": None, "average_volume": "1000"},

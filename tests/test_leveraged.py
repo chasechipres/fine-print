@@ -14,6 +14,11 @@ class FundMath(unittest.TestCase):
         self.assertIsNone(leveraged.underlying("NVDA"))
         self.assertEqual(leveraged.funds_for("nvda"), ["NVD", "NVDD", "NVDL", "NVDQ"])
 
+    def test_is_fund(self):
+        self.assertTrue(all(map(leveraged.is_fund, ("SOXS", "koru", "YINN", "GGLL"))))
+        self.assertFalse(leveraged.is_fund("GOOGL"))
+        self.assertEqual(leveraged.INDEX_FUNDS & set(leveraged.FUNDS), set())
+
     def test_fund_level_doubles_the_move(self):
         # stock 100 -> 95 (-5%) is -10% on a 2x fund at 40
         self.assertEqual(leveraged.fund_level(40, 100, 95, 2), 36.0)

@@ -10,9 +10,10 @@ and screens the rows:
                 previous close (`price`, the filter) is below that: the next page adds `price` below the page's
                 lowest last price. Rows seen twice count once
     complete    the last page returned every match, and the pages hold at least the first page's total_items
-    skipped     by reason, in this order: blocked (`fp blocks`, or a leveraged fund on a blocked stock), in the
-                first scan (the large-cap scan), stale gap (the live-quote check), under the market-cap floor,
-                no market cap (blank in the scan and in get_equity_fundamentals: funds and ETFs have none)
+    skipped     by reason, in this order: blocked (`fp blocks`, or a leveraged fund on a blocked stock), a
+                leveraged or inverse fund (leveraged.is_fund: some carry a market cap, so a blank cap doesn't catch
+                them), in the first scan (the large-cap scan), stale gap (the live-quote check), under the
+                market-cap floor, no market cap (blank in the scan and in get_equity_fundamentals: most funds)
     needs_cap   blank caps that get_equity_fundamentals hasn't answered for yet: look them up, then run again
                 with --caps
 
@@ -27,11 +28,13 @@ today's official close. With `after_hours`, a row's `gap_pct` comes from that co
 
 import math
 
+from . import leveraged
+
 MAX_ROWS = 200          # preview_scan's page size
 MIN_CAP_B = 0.3         # the first scan's floor, $ billions
 LARGE_CAP_B = 10.0      # the large-cap scan's floor
 
-REASONS = ("blocked", "in_first_scan", "stale_gap", "under_min_cap", "no_market_cap")
+REASONS = ("blocked", "leveraged_fund", "in_first_scan", "stale_gap", "under_min_cap", "no_market_cap")
 SYMBOL_KEYS = ("Symbol", "symbol")
 CHANGE_KEYS = ("% Change", "change_from_close_ratio")
 AH_KEYS = ("AH chg", "tradeAllDay.price / price - 1")   # the evening scan's after-hours move column
@@ -163,6 +166,8 @@ def screen(rows: list[dict], *, min_cap_b: float = MIN_CAP_B, blocked: dict[str,
             cap = caps[s]
         if s in blocked:
             skipped["blocked"].append(s)
+        elif leveraged.is_fund(s):
+            skipped["leveraged_fund"].append(s)
         elif s in exclude:
             skipped["in_first_scan"].append(s)
         elif s in stale:
@@ -181,8 +186,6 @@ def screen(rows: list[dict], *, min_cap_b: float = MIN_CAP_B, blocked: dict[str,
 
 def blocked_symbols(active: dict[str, str], symbols) -> dict[str, str]:
     """The active blocks, plus any listed leveraged fund on a blocked stock."""
-    from . import leveraged
-
     out = dict(active)
     for s in symbols:
         u = leveraged.underlying(s)
