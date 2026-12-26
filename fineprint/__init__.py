@@ -9,15 +9,10 @@ Agents read and judge; code checks, places and measures.
   rank      rank the movers by today's volume against a normal day
   graveyard rejected and retired setups with the rule and reason, the setup drawdown stop's status, revive (owner)
   quant     the five quant checks on each setup's paper record: luck, tries, edge, size, sealed test (read-only)
-  research  technicals + fundamentals for one or more tickers (Yahoo)
-  check     dry-run an order (JSON) through the exact PreToolUse hook
   blocks    blocked symbols, logged wash-sale windows, limits and today's orders
   wash      log a loss exit and its 30-day wash-sale window (logging only), or list them
-  journal   log a decision by hand (trade, skip, exit) citing the read behind it
-  record    track record: realized P/L, win rate by confidence and type (--readme updates private/README.md)
-  plan      exit plans by hand: add before entry, raise-stop as it works, close after exit, list
-  exits     open plans vs price: STOP_HIT/TARGET_HIT/AT_1R/EARNINGS_SOON/TIME_STOP/HOLD_DONE
-  lock      one machine at a time: acquire|refresh|release|status the session lock
+  record    track record: realized P/L, win rate by confidence and tag (--readme updates private/README.md)
+  lock      one machine at a time: acquire|release|status the session lock
   peak      drawdown baseline: show, or reset (owner only)
   init      set up private/ (your limits, reads, journal, plans); --github, --clone, --check
   sync      commit private/, then pull and push it when it has a remote (and publish closed paper trades, if set)
@@ -30,63 +25,15 @@ import argparse
 import json
 import subprocess
 import sys
-from datetime import date, datetime
+from datetime import date
 from pathlib import Path
 
 from . import paths
-
-LOG_DIR = paths.LOGS
 
 
 def out(obj) -> None:
     """Print a result as indented JSON."""
     print(json.dumps(obj, indent=2, default=str))
-
-
-def cmd_research(args) -> None:
-    """`fp research`: technicals and fundamentals for each ticker, with any block or wash-sale window on it."""
-    from . import guardrails, market, washlog
-
-    blocks = guardrails.active_blocks(guardrails.load(), date.today())
-    windows = washlog.warnings()
-    results = []
-    for sym in args.symbols:
-        sym = sym.upper().lstrip("$")
-        r = {"symbol": sym}
-        if sym in blocks:
-            r["wash_sale_blocked"] = blocks[sym]
-        if sym in windows:
-            r["wash_sale_window"] = windows[sym]
-        try:
-            r["technicals"] = market.technicals(sym)
-            r["fundamentals"] = market.fundamentals(sym)
-        except Exception as e:
-            r["error"] = f"{type(e).__name__}: {e}"
-        results.append(r)
-    out(results)
-
-
-def cmd_check(args) -> None:
-    """Dry-run the exact PreToolUse hook (limits, exit plan, daily loss stop) on an order."""
-    import io
-    from contextlib import redirect_stdout
-    from . import hook
-
-    order_args = json.loads(args.order_json)
-    buf = io.StringIO()
-    with redirect_stdout(buf):
-        try:
-            hook.pre({"tool_name": f"mcp__robinhood-trading__{args.tool}", "tool_input": order_args})
-        except Exception as e:  # what hook.main does: any error denies
-            hook._decide("deny", f"hook error {type(e).__name__}: {e}")
-    decision = json.loads(buf.getvalue())["hookSpecificOutput"]
-    ok = decision["permissionDecision"] == "allow"
-    try:
-        normalized = hook.normalize(args.tool, order_args)
-    except Exception:
-        normalized = None
-    out({"ok": ok, "reason": decision["permissionDecisionReason"], "normalized": normalized})
-    sys.exit(0 if ok else 1)
 
 
 def cmd_read(args) -> None:
@@ -178,7 +125,7 @@ def _writes_paper(init, lock) -> None:
             print(f"warning: couldn't pull private/ first ({e}); going on with this machine's copy", file=sys.stderr)
     if why := lock.held_elsewhere():
         sys.exit(f"refused: {why}; the paper account is written only by the machine that holds it "
-                 "(`fp paper status` without quotes still reads it)")
+                 "(`fp paper status` still reads it)")
 
 
 def cmd_news(args) -> None:
@@ -206,7 +153,7 @@ def cmd_scan(args) -> None:
         return data if isinstance(data, list) else [data]
 
     try:
-        pages = [scan.page(a, after_hours=args.after_hours) for f in args.file for a in load(f)]
+        pages = [scan.page(a) for f in args.file for a in load(f)]
         exclude = {r["symbol"] for f in args.not_in or [] for a in load(f) for r in scan.page(a)["rows"]}
         caps = {}
         for f in args.caps or []:
@@ -215,9 +162,8 @@ def cmd_scan(args) -> None:
     except (ValueError, OSError) as e:
         sys.exit(f"refused: {e}")
     syms = [r["symbol"] for p in pages for r in p["rows"]]
-    stale = {s.strip().upper() for s in (args.stale or "").split(",") if s.strip()}
     out(scan.run(pages, min_cap_b=args.min_cap_b, blocked=scan.blocked_symbols(active, syms), caps=caps,
-                 exclude=exclude, stale=stale))
+                 exclude=exclude))
 
 
 def cmd_rank(args) -> None:
@@ -291,7 +237,7 @@ def cmd_graveyard(args) -> None:
 
 
 def cmd_lock(args) -> None:
-    """`fp lock`: acquire, refresh, release or show the one-machine session lock."""
+    """`fp lock`: acquire, release or show the one-machine session lock."""
     from . import lock
 
     if args.action == "acquire":
@@ -301,8 +247,6 @@ def cmd_lock(args) -> None:
             sys.exit(f"refused: {e}")
     elif args.action == "release":
         out(lock.release())
-    elif args.action == "refresh":
-        out(lock.refresh())
     else:
         out({"machine": lock.machine(), "lock": lock.read()})
 
@@ -328,38 +272,12 @@ def cmd_blocks(args) -> None:
     for acct in accounts:
         try:
             dollars[acct] = {n: guardrails.limit(cfg["limits"], n, hook.account_value(acct))
-                             for n in ("order", "option_premium", "daily_deployed")}
+                             for n in ("order", "daily_deployed")}
         except ValueError as e:
             dollars[acct] = str(e)
     out({"active_blocks": guardrails.active_blocks(cfg, date.today()), "wash_sale_windows": washlog.active(),
          "limits": cfg["limits"],
          "account_values": accounts, "dollar_limits_today": dollars, "today_ledger": hook.ledger_today()})
-
-
-def cmd_plan(args) -> None:
-    """`fp plan`: add, raise the stop on, close or list exit plans."""
-    from . import exits
-
-    try:
-        if args.action == "add":
-            out(exits.add(args.symbol, args.asset, args.direction, args.stop, args.target, args.thesis,
-                          args.expiration, args.premium_stop, price=args.price, existing=args.existing))
-        elif args.action == "close":
-            out(exits.close(args.symbol, args.reason))
-        elif args.action == "raise-stop":
-            out(exits.raise_stop(args.symbol, args.stop))
-        else:
-            out(exits.open_plans(exits.load()))
-    except ValueError as e:
-        sys.exit(f"refused: {e}")
-
-
-def cmd_exits(args) -> None:
-    """`fp exits`: the exit check on every open plan."""
-    from . import exits
-
-    prices = dict((k, float(v)) for k, v in (p.split("=") for p in args.price))
-    out(exits.check(prices))
 
 
 def cmd_wash(args) -> None:
@@ -369,94 +287,37 @@ def cmd_wash(args) -> None:
     if args.action == "list":
         return out(washlog.load() if args.all else washlog.active())
     try:
-        out(washlog.add(args.symbol, args.loss, args.date, args.asset, args.contract, args.note))
+        out(washlog.add(args.symbol, args.loss, args.date, args.note))
     except ValueError as e:
         sys.exit(f"refused: {e}")
-
-
-def check_source(action: str, source: str, symbol: str, load=None) -> None:
-    """A trade or skip cites the saved read behind it ("read:YYYY-MM-DD/SYMBOL", for this symbol); an exit may cite
-    nothing."""
-    from . import reads
-
-    rid = reads.cited(source)
-    if action in ("trade", "skip") and not rid:
-        raise ValueError("--source must cite the read behind this decision: read:YYYY-MM-DD/SYMBOL (`fp read list`)")
-    if rid:
-        r = (load or reads.load)(rid)  # ValueError when it isn't saved
-        if r.get("ticker") != symbol.upper():
-            raise ValueError(f"{rid} is a read on {r.get('ticker')}, not {symbol.upper()}")
-
-
-def cmd_journal(args) -> None:
-    """`fp journal`: log a trade, skip or exit, citing the read behind it."""
-    try:
-        check_source(args.action, args.source, args.symbol)
-    except ValueError as e:
-        sys.exit(f"refused: {e}")
-    if args.action == "trade" and not args.type:
-        sys.exit("refused: a trade entry needs --type (shares, call, put or spread) for the track record")
-    try:
-        paths.ensure(LOG_DIR)
-    except FileNotFoundError as e:
-        sys.exit(f"refused: {e}")
-    entry = {"time": datetime.now().isoformat(timespec="seconds"), "symbol": args.symbol.upper(),
-             "action": args.action, "confidence": args.confidence, "thesis": args.thesis,
-             "source": args.source}
-    if args.action == "trade":
-        entry["type"] = args.type
-    from . import paper
-    if paper.active():
-        entry["paper"] = True
-    if args.action == "exit" and args.pnl is not None:
-        entry["pnl"], entry["pnl_pct"] = round(args.pnl, 2), args.pnl_pct
-    with open(LOG_DIR / "journal.jsonl", "a") as f:
-        f.write(json.dumps(entry) + "\n")
-    out(entry)
 
 
 def cmd_record(args) -> None:
-    """`fp record`: the track record, optionally written into private/README.md."""
-    from . import exits, paper, record
+    """`fp record`: the paper account's track record, optionally written into private/README.md."""
+    from . import paper, record
 
-    entries, plans = record.load(), exits.load()
-    if paper.active():
+    try:
         st = paper.summary(paper.load())
-        s = record.summarize([e for e in entries if e.get("paper")], plans)
-        live = record.summarize([e for e in entries if not e.get("paper")], plans)
-        if args.readme:
-            record.write_readme(record.render(s, args.account_value or st["value"], paper=st)
-                                + "\n\n<details>\n<summary>Live trades before paper trading</summary>\n\n"
-                                + record.render(live, header=False) + "\n\n</details>")
-        out({"paper": {**s, "account": st}, "live": live})
-        return
-    s = record.summarize(entries, plans)
+    except ValueError as e:
+        sys.exit(f"refused: {e}")
+    s = record.summarize([e for e in record.load() if e.get("paper")])
     if args.readme:
-        record.write_readme(record.render(s, args.account_value))
-    out(s)
+        record.write_readme(record.render(s, st, args.account_value))
+    out({**s, "account": st})
 
 
 def cmd_paper(args) -> None:
-    """`fp paper`: start, show, check fills in, place orders in or cancel orders in the paper account."""
+    """`fp paper`: start the paper account, show it, or show what its fills cost."""
     from . import init, lock, paper
 
     try:
-        quotes = paper.parse_quotes(args.quote)
-        if args.action not in ("status", "costs") or quotes:
-            _writes_paper(init, lock)
         if args.action == "start":
+            _writes_paper(init, lock)
             out(paper.start(args.cash, restart=args.restart))
-        elif args.action == "order":
-            out(paper.order(args.key, args.side, args.qty, args.type, args.limit, args.stop, quotes))
-        elif args.action == "cancel":
-            out(paper.cancel(args.key))
         elif args.action == "costs":
             out(paper.costs(paper.load()))
-        elif args.action == "check":
-            out(paper.check(quotes, lows=None if args.no_bars else paper.yahoo_lows,
-                            highs=None if args.no_bars else paper.yahoo_highs))
         else:
-            out(paper.status(quotes))
+            out(paper.summary(paper.load()))
     except ValueError as e:
         sys.exit(f"refused: {e}")
 
@@ -513,9 +374,6 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    r = sub.add_parser("research")
-    r.add_argument("symbols", nargs="+")
-
     dr = sub.add_parser("drift", help="the strategy, step by step (paper only): feed, find, facts, decide, buy, review, "
                                       "reviewed, sell, exits, day, summary")
     dr.add_argument("action", choices=["feed", "find", "facts", "decide", "buy", "review", "reviewed", "sell", "exits",
@@ -547,10 +405,6 @@ def main() -> None:
                     help="get_equity_fundamentals answers for the blank caps (repeat): fills them in")
     sc.add_argument("--not-in", action="append",
                     help="another scan's saved answers (repeat): its names are skipped as in_first_scan")
-    sc.add_argument("--stale", help="SYM,SYM: gaps the live-quote check didn't confirm (skipped as stale_gap)")
-    sc.add_argument("--after-hours", action="store_true",
-                    help="the evening scan: the gap is its 'AH chg' column (tradeAllDay.price / price - 1, the move "
-                         "since today's close), not '%% Change' (the whole day's move)")
 
     rk = sub.add_parser("rank", help="rank the pre-market gappers by this morning's volume against a normal day")
     rk.add_argument("--file", help="JSON rows {symbol, gap_pct, volume, market_date, average_volume_30_days, "
@@ -582,61 +436,25 @@ def main() -> None:
     gy.add_argument("--reason", help="add: why, in a line; revive: what changed since")
     gy.add_argument("--evidence", help="add: the numbers behind it (trades, win rate, R, the sample's dates)")
 
-    c = sub.add_parser("check")
-    c.add_argument("tool", choices=sorted(["place_equity_order", "place_option_order"]))
-    c.add_argument("order_json", help="the tool's arguments as JSON, exactly as you'd send them")
-
     lk = sub.add_parser("lock", help="one machine at a time: acquire before orders, release at the end")
-    lk.add_argument("action", choices=["acquire", "refresh", "release", "status"])
+    lk.add_argument("action", choices=["acquire", "release", "status"])
 
     pk = sub.add_parser("peak", help="drawdown baseline: show it, or reset it (owner only, after a review)")
     pk.add_argument("action", choices=["show", "reset"])
 
     sub.add_parser("blocks")
 
-    pl = sub.add_parser("plan", help="exit plans: add before entry, raise-stop as it works, close after exit, list")
-    pl.add_argument("action", choices=["add", "raise-stop", "close", "list"])
-    pl.add_argument("symbol", nargs="?", default="")
-    pl.add_argument("--asset", choices=["stock", "option"], default="stock")
-    pl.add_argument("--direction", choices=["bullish", "bearish"], default="bullish",
-                    help="direction of the UNDERLYING move you need (puts are bearish)")
-    pl.add_argument("--stop", type=float, help="underlying price where the thesis is wrong")
-    pl.add_argument("--target", type=float, help="underlying price to take profit")
-    pl.add_argument("--expiration", help="option expiry YYYY-MM-DD")
-    pl.add_argument("--premium-stop", type=float, help="option premium for the resting stop order")
-    pl.add_argument("--price", type=float, help="underlying's current price; reward:risk is checked from it")
-    pl.add_argument("--existing", action="store_true",
-                    help="rebuild the plan for a position already held (skips the reward:risk check)")
-    pl.add_argument("--thesis", default="")
-    pl.add_argument("--reason", default="", help="why the position was closed (for close)")
-
-    ex = sub.add_parser("exits", help="check open plans against current prices")
-    ex.add_argument("--price", action="append", default=[], help="SYMBOL=PX override, e.g. from Robinhood quotes")
-
     w = sub.add_parser("wash", help="log a loss exit's 30-day wash-sale window (logging only), or list them")
     w.add_argument("action", choices=["add", "list"])
-    w.add_argument("symbol", nargs="?", default="", help="the underlying, e.g. XYZ for an XYZ put")
+    w.add_argument("symbol", nargs="?", default="", help="the stock sold at a loss")
     w.add_argument("--loss", type=float, help="realized loss in dollars, as a positive number")
     w.add_argument("--date", help="sale date YYYY-MM-DD (default today)")
-    w.add_argument("--asset", choices=["stock", "option"], default="stock")
-    w.add_argument("--contract", default="", help="for options, e.g. 'XYZ 2026-11-20 100P' or '100/95P'")
     w.add_argument("--note", default="")
     w.add_argument("--all", action="store_true", help="list: include windows that have ended")
 
-    j = sub.add_parser("journal")
-    j.add_argument("symbol")
-    j.add_argument("action", choices=["trade", "skip", "exit"])
-    j.add_argument("--thesis", required=True)
-    j.add_argument("--confidence", type=float, required=True, help="0-1")
-    j.add_argument("--source", default="", help="the read behind it: read:YYYY-MM-DD/SYMBOL (trade and skip)")
-    j.add_argument("--type", choices=["shares", "call", "put", "spread"],
-                   help="trade (required): what was bought, for the track record's by-type split")
-    j.add_argument("--pnl", type=float, help="exit: realized P/L in dollars (negative for a loss)")
-    j.add_argument("--pnl-pct", type=float, help="exit: realized P/L as a %% of the position's cost")
-
-    rec = sub.add_parser("record", help="track record: live realized P/L")
+    rec = sub.add_parser("record", help="the paper account's track record: realized P/L")
     rec.add_argument("--readme", action="store_true", help="rewrite the track-record block in private/README.md")
-    rec.add_argument("--account-value", type=float, help="current account value (from get_portfolio)")
+    rec.add_argument("--account-value", type=float, help="the account's value (default: as last marked)")
 
     it = sub.add_parser("init", help="set up private/ (your limits, notes, journal, plans); safe to re-run")
     it.add_argument("--github", nargs="?", const="fine-print-private", default="", metavar="NAME",
@@ -652,22 +470,11 @@ def main() -> None:
     st = sub.add_parser("site", help="closed paper trades to a website's ingest API: status, push (needs INGEST_TOKEN)")
     st.add_argument("action", choices=["status", "push"])
 
-    pp = sub.add_parser("paper", help="paper trading: start, order, cancel, check (fills resting orders), status, "
-                                       "costs (P/L at the ask and bid)")
-    pp.add_argument("action", choices=["start", "order", "cancel", "check", "status", "costs"])
-    pp.add_argument("key", nargs="?", help="symbol, contract ('NVDA 2026-11-20 200C') or, for cancel, an order id")
+    pp = sub.add_parser("paper", help="the paper account: start, status, costs (what crossing the spread cost)")
+    pp.add_argument("action", choices=["start", "status", "costs"])
     pp.add_argument("--cash", type=float, help="start: the paper account's starting cash")
     pp.add_argument("--restart", action="store_true",
                     help="start (owner only): end the current paper run and start again with --cash")
-    pp.add_argument("--side", choices=["buy", "sell"])
-    pp.add_argument("--qty", type=float)
-    pp.add_argument("--type", choices=["market", "limit", "stop_market", "stop_limit"], default="limit")
-    pp.add_argument("--limit", type=float)
-    pp.add_argument("--stop", type=float)
-    pp.add_argument("--quote", action="append", default=[], metavar="KEY=BID,ASK",
-                    help="live Robinhood quote; repeat per symbol or contract")
-    pp.add_argument("--no-bars", action="store_true",
-                    help="check: don't read Yahoo 1-minute lows/highs for stops (lows for sell stops, highs for buy stops)")
 
     h = sub.add_parser("hook")
     h.add_argument("stage", choices=["pre", "post"])
@@ -680,14 +487,6 @@ def main() -> None:
         p.error("paper start needs --cash")
     if args.cmd == "paper" and args.restart and args.action != "start":
         p.error("--restart only works with paper start")
-    if args.cmd == "paper" and args.action in ("order", "cancel") and not args.key:
-        p.error("paper order/cancel needs a symbol, contract or order id")
-    if args.cmd == "paper" and args.action == "order" and (args.side is None or args.qty is None):
-        p.error("paper order needs --side and --qty")
-    if args.cmd == "plan" and args.action != "list" and not args.symbol:
-        p.error("plan add/close needs a symbol")
-    if args.cmd == "plan" and args.action == "add" and (args.stop is None or args.target is None):
-        p.error("plan add needs --stop and --target")
     if args.cmd == "graveyard" and args.action in ("add", "check", "revive") and not args.setup:
         p.error(f"graveyard {args.action} needs a setup name")
     if args.cmd == "graveyard" and args.action == "add" and not (args.rule and args.reason):
@@ -698,8 +497,8 @@ def main() -> None:
         p.error("read show needs a symbol")
     if args.cmd == "wash" and args.action == "add" and (not args.symbol or args.loss is None):
         p.error("wash add needs a symbol and --loss")
-    {"drift": cmd_drift, "research": cmd_research, "news": cmd_news, "read": cmd_read,
-     "graveyard": cmd_graveyard, "quant": cmd_quant, "rank": cmd_rank, "scan": cmd_scan, "check": cmd_check, "blocks": cmd_blocks,
-     "plan": cmd_plan, "exits": cmd_exits, "wash": cmd_wash, "journal": cmd_journal, "record": cmd_record,
+    {"drift": cmd_drift, "news": cmd_news, "read": cmd_read,
+     "graveyard": cmd_graveyard, "quant": cmd_quant, "rank": cmd_rank, "scan": cmd_scan, "blocks": cmd_blocks,
+     "wash": cmd_wash, "record": cmd_record,
      "lock": cmd_lock, "peak": cmd_peak, "init": cmd_init,
      "sync": cmd_sync, "site": cmd_site, "paper": cmd_paper}[args.cmd](args)

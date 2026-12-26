@@ -14,7 +14,7 @@ import fineprint
 from fineprint import site
 
 START = "2026-12-01T06:30:00-05:00"
-CALL, SPREAD = "NVDA 2026-12-24 200C", "AMD 2026-12-24 150/160C"
+NVDA, AMD = "NVDA", "AMD"
 
 
 def filled(oid, key, side, qty, px, at):
@@ -27,8 +27,8 @@ def account(*orders, started=START):
             "orders": list(orders), "next_id": len(orders) + 1, "value": None}
 
 
-CLOSED_CALL = (filled(1, CALL, "buy", 2, 3.45, "2026-12-18T09:31:00-05:00"),
-               filled(2, CALL, "sell", 2, 4.10, "2026-12-18T11:02:00-05:00"))
+CLOSED = (filled(1, NVDA, "buy", 2, 3.45, "2026-12-18T09:31:00-05:00"),
+               filled(2, NVDA, "sell", 2, 4.10, "2026-12-18T11:02:00-05:00"))
 
 
 class Fake:
@@ -69,38 +69,38 @@ class Base(unittest.TestCase):
 
 class ClosedFills(Base):
     def test_a_closed_position_sends_both_fills_in_utc(self):
-        fills, held = site.closed_fills(account(*CLOSED_CALL))
+        fills, held = site.closed_fills(account(*CLOSED))
         self.assertEqual(held, 0)
         self.assertEqual([f["key"] for f in fills], ["fp-paper-2026-12-01T06:30:00-05:00-1",
                                                      "fp-paper-2026-12-01T06:30:00-05:00-2"])
-        self.assertEqual(fills[0]["trade"], {"instrument": CALL, "symbol": "NVDA", "asset": "option", "side": "buy",
-                                             "quantity": 2, "price": 3.45, "multiplier": 100,
+        self.assertEqual(fills[0]["trade"], {"instrument": NVDA, "symbol": "NVDA", "asset": "stock", "side": "buy",
+                                             "quantity": 2, "price": 3.45, "multiplier": 1,
                                              "filled_at": "2026-12-18T14:31:00Z", "mode": "paper"})
         self.assertEqual(fills[1]["trade"]["filled_at"], "2026-12-18T16:02:00Z")
 
     def test_an_open_position_is_held_back(self):
-        fills, held = site.closed_fills(account(filled(1, CALL, "buy", 2, 3.45, "2026-12-18T09:31:00-05:00")))
+        fills, held = site.closed_fills(account(filled(1, NVDA, "buy", 2, 3.45, "2026-12-18T09:31:00-05:00")))
         self.assertEqual((fills, held), ([], 1))
 
     def test_a_partial_exit_waits_for_the_rest(self):
-        orders = [filled(1, SPREAD, "buy", 3, 1.20, "2026-12-18T09:40:00-05:00"),
-                  filled(2, SPREAD, "sell", 1, 1.90, "2026-12-18T10:10:00-05:00")]
+        orders = [filled(1, AMD, "buy", 3, 1.20, "2026-12-18T09:40:00-05:00"),
+                  filled(2, AMD, "sell", 1, 1.90, "2026-12-18T10:10:00-05:00")]
         self.assertEqual(site.closed_fills(account(*orders)), ([], 2))
-        orders.append(filled(3, SPREAD, "sell", 2, 0.80, "2026-12-18T15:50:00-05:00"))
+        orders.append(filled(3, AMD, "sell", 2, 0.80, "2026-12-18T15:50:00-05:00"))
         fills, held = site.closed_fills(account(*orders))
         self.assertEqual((len(fills), held), (3, 0))
         self.assertEqual({f["trade"]["symbol"] for f in fills}, {"AMD"})
-        self.assertEqual({f["trade"]["multiplier"] for f in fills}, {100})
+        self.assertEqual({f["trade"]["multiplier"] for f in fills}, {1})
 
-    def test_a_reopened_contract_sends_the_closed_round_only(self):
-        orders = [*CLOSED_CALL, filled(3, CALL, "buy", 1, 2.00, "2026-12-19T09:35:00-05:00")]
+    def test_a_reopened_stock_sends_the_closed_round_only(self):
+        orders = [*CLOSED, filled(3, NVDA, "buy", 1, 2.00, "2026-12-19T09:35:00-05:00")]
         fills, held = site.closed_fills(account(*orders))
         self.assertEqual(([f["key"][-1] for f in fills], held), (["1", "2"], 1))
 
     def test_resting_and_cancelled_orders_are_not_fills(self):
-        resting = {**filled(3, CALL, "sell", 2, 9.0, START), "state": "open"}
-        cancelled = {**filled(4, CALL, "buy", 1, 1.0, START), "state": "cancelled"}
-        fills, held = site.closed_fills(account(*CLOSED_CALL, resting, cancelled))
+        resting = {**filled(3, NVDA, "sell", 2, 9.0, START), "state": "open"}
+        cancelled = {**filled(4, NVDA, "buy", 1, 1.0, START), "state": "cancelled"}
+        fills, held = site.closed_fills(account(*CLOSED, resting, cancelled))
         self.assertEqual((len(fills), held), (2, 0))
 
     def test_shares_send_a_multiplier_of_one(self):
@@ -111,19 +111,19 @@ class ClosedFills(Base):
                          {("stock", 1, "CRWV")})
 
     def test_naive_times_are_this_machines_local_time(self):
-        fills, _ = site.closed_fills(account(filled(1, CALL, "buy", 1, 1.0, "2026-12-18T09:31:00"),
-                                             filled(2, CALL, "sell", 1, 1.1, "2026-12-18T10:31:00")))
+        fills, _ = site.closed_fills(account(filled(1, NVDA, "buy", 1, 1.0, "2026-12-18T09:31:00"),
+                                             filled(2, NVDA, "sell", 1, 1.1, "2026-12-18T10:31:00")))
         self.assertRegex(fills[0]["trade"]["filled_at"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 
     def test_keys_fit_the_apis_rules(self):
-        fills, _ = site.closed_fills(account(*CLOSED_CALL, started="2026-12-01T06:30:00.123+00:00"))
+        fills, _ = site.closed_fills(account(*CLOSED, started="2026-12-01T06:30:00.123+00:00"))
         for f in fills:
             self.assertRegex(f["key"], r"^[A-Za-z0-9._:-]{1,128}$")
 
 
 class Push(Base):
     def test_off_without_a_token(self):
-        self.write(account(*CLOSED_CALL))
+        self.write(account(*CLOSED))
         with mock.patch.dict(os.environ, {"INGEST_TOKEN": ""}):
             fake = Fake()
             self.assertIn("skipped", self.push(fake))
@@ -134,7 +134,7 @@ class Push(Base):
         self.assertEqual(self.push(fake), {"skipped": "no paper account here"})
 
     def test_sends_once_with_the_token_and_url(self):
-        self.write(account(*CLOSED_CALL))
+        self.write(account(*CLOSED))
         fake = Fake()
         self.assertEqual(self.push(fake), {"sent": 2, "rejected": 0, "pending": 0, "held_open": 0})
         self.assertEqual({(c[0], c[1]) for c in fake.calls}, {("https://example.test/ingest", "t0ken")})
@@ -142,7 +142,7 @@ class Push(Base):
         self.assertEqual(len(fake.calls), 2)
 
     def test_no_account_value_cash_or_pnl_is_sent(self):
-        self.write(account(*CLOSED_CALL))
+        self.write(account(*CLOSED))
         fake = Fake()
         self.push(fake)
         for _, _, _, trade in fake.calls:
@@ -151,7 +151,7 @@ class Push(Base):
             self.assertEqual(trade["mode"], "paper")
 
     def test_a_network_error_stops_and_the_next_run_retries(self):
-        self.write(account(*CLOSED_CALL))
+        self.write(account(*CLOSED))
         res = self.push(Fake(201, OSError("timed out")))
         self.assertEqual((res["sent"], res["pending"]), (1, 1))
         self.assertIn("couldn't reach", res["stopped"])
@@ -160,14 +160,14 @@ class Push(Base):
         self.assertEqual([c[2][-1] for c in fake.calls], ["2"])
 
     def test_a_refused_token_stops_with_a_hint(self):
-        self.write(account(*CLOSED_CALL))
+        self.write(account(*CLOSED))
         res = self.push(Fake(401))
         self.assertEqual(res["sent"], 0)
         self.assertIn("INGEST_TOKEN", res["stopped"])
         self.assertFalse(self.sent.exists())
 
     def test_an_invalid_fill_is_logged_and_not_retried(self):
-        self.write(account(*CLOSED_CALL))
+        self.write(account(*CLOSED))
         res = self.push(Fake(422))
         self.assertEqual((res["sent"], res["rejected"]), (1, 1))
         self.assertIn("invalid", next(iter(json.loads(self.sent.read_text())["rejected"].values())))
@@ -176,26 +176,26 @@ class Push(Base):
         self.assertEqual(fake.calls, [])
 
     def test_a_negative_spread_fill_is_not_sent(self):
-        self.write(account(filled(1, SPREAD, "buy", 1, 0.50, START), filled(2, SPREAD, "sell", 1, -0.05, START)))
+        self.write(account(filled(1, AMD, "buy", 1, 0.50, START), filled(2, AMD, "sell", 1, -0.05, START)))
         fake = Fake()
         res = self.push(fake)
         self.assertEqual((res["sent"], res["rejected"], len(fake.calls)), (1, 1, 1))
 
     def test_a_run_sends_at_most_the_limit(self):
-        self.write(account(*CLOSED_CALL))
+        self.write(account(*CLOSED))
         res = self.push(Fake(), limit=1)
         self.assertEqual((res["sent"], res["pending"]), (1, 1))
 
     def test_a_restarted_paper_account_starts_a_new_sent_log(self):
-        self.write(account(*CLOSED_CALL))
+        self.write(account(*CLOSED))
         self.push(Fake())
-        self.write(account(*CLOSED_CALL, started="2026-12-20T06:30:00-05:00"))
+        self.write(account(*CLOSED, started="2026-12-20T06:30:00-05:00"))
         fake = Fake()
         self.assertEqual(self.push(fake)["sent"], 2)
         self.assertTrue(all("2026-12-20" in c[2] for c in fake.calls))
 
     def test_status_counts_without_sending(self):
-        self.write(account(*CLOSED_CALL, filled(3, CALL, "buy", 1, 2.0, "2026-12-19T09:35:00-05:00")))
+        self.write(account(*CLOSED, filled(3, NVDA, "buy", 1, 2.0, "2026-12-19T09:35:00-05:00")))
         st = site.status(self.paper, self.sent)
         self.assertEqual((st["publishing"], st["pending"], st["held_open"]), ("on", 2, 1))
 

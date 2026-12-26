@@ -11,7 +11,7 @@ class WashLog(unittest.TestCase):
         self.path = Path(tempfile.mkdtemp()) / "wash_sales.jsonl"
 
     def test_window_is_30_days_each_side(self):
-        e = washlog.add("$arm", 12.5, "2026-10-08", "option", "ARM 2026-10-23 275P", path=self.path)
+        e = washlog.add("$arm", 12.5, "2026-10-08", path=self.path)
         self.assertEqual(e["symbol"], "ARM")
         self.assertEqual(e["window_start"], "2026-09-08")
         self.assertEqual(e["window_end"], "2026-11-07")
@@ -28,15 +28,8 @@ class WashLog(unittest.TestCase):
         with self.assertRaises(ValueError):
             washlog.add("ARM", -5, path=self.path)
 
-    def test_warning_uses_latest_window(self):
-        washlog.add("KTOS", 3, "2026-10-20", path=self.path)
-        washlog.add("KTOS", 4, "2026-10-08", path=self.path)
-        w = washlog.warnings(date(2026, 10, 21), self.path)
-        self.assertIn("2026-11-19", w["KTOS"])
-
     def test_empty_log(self):
         self.assertEqual(washlog.active(path=self.path), [])
-        self.assertEqual(washlog.warnings(path=self.path), {})
 
 
 if __name__ == "__main__":

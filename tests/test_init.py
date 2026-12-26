@@ -62,8 +62,8 @@ class NewPrivateFolder(Base):
 
     def test_template_guardrails_load_and_cover_every_limit_the_code_reads(self):
         lim = guardrails.load(self.template / "guardrails.toml")["limits"]
-        for key in ("max_order_pct", "max_option_premium_pct", "max_daily_deployed_pct", "max_daily_loss_pct",
-                    "max_drawdown_pct", "min_option_dte", "max_new_positions_per_day", "require_limit_orders"):
+        for key in ("max_order_pct", "max_daily_deployed_pct", "max_daily_loss_pct",
+                    "max_drawdown_pct", "max_new_positions_per_day", "require_limit_orders"):
             self.assertIn(key, lim)
 
     def test_account_values_stay_out_of_git(self):

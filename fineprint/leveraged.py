@@ -1,8 +1,6 @@
-"""Single-stock leveraged ETFs: which stock each fund tracks, and translating the stock's levels to the fund.
-
-Plans for a fund keep their stop and target on the UNDERLYING (the levels come from the stock's chart); the exit check
-quotes the underlying, and the resting stop on the fund is placed at fund_level(). Only funds listed here are
-treated as leveraged: add one only after checking its prospectus name (issuer, "2x Long <TICKER> Daily").
+"""Leveraged and inverse funds: which stock each single-stock fund tracks, so a fund on a blocked stock is blocked too, and
+the index and sector ones, which have no company news to read. Only funds listed here are treated as leveraged: add one
+only after checking its prospectus name (issuer, "2x Long <TICKER> Daily").
 """
 
 FUNDS = {  # fund -> (underlying, daily leverage)
@@ -52,7 +50,7 @@ FUNDS = {  # fund -> (underlying, daily leverage)
     "MUD": ("MU", -1),     # Direxion Daily MU Bear 1X
 }
 # Leveraged and inverse funds on an index, a sector, a commodity or a currency: no company news to read, so the scan
-# drops them (scan.py). Not tradeable here, and no level is translated for them: that's what FUNDS is for.
+# drops them (scan.py).
 INDEX_FUNDS = frozenset((
     # US
     "SPXL SPXS UPRO SPXU SSO SDS SH TQQQ SQQQ QLD QID PSQ UDOW SDOW DDM DXD DOG TNA TZA URTY SRTY UWM TWM RWM "
@@ -68,7 +66,6 @@ INDEX_FUNDS = frozenset((
     # bonds, currencies, volatility, crypto
     "TMF TMV TBT TBF UBT TYD TYO YCS EUO UVXY SVXY BITX BITU SBIT BITI ETHU ETHT ETHD "
 ).split())
-TIME_STOP_DAYS = 5         # trading days a leveraged fund may sit without reaching 1R (daily reset decays it)
 
 
 def underlying(symbol: str) -> tuple[str, int] | None:
@@ -79,10 +76,3 @@ def underlying(symbol: str) -> tuple[str, int] | None:
 def is_fund(symbol: str) -> bool:
     """Whether `symbol` is a listed leveraged or inverse fund, on a stock or on an index."""
     return symbol.upper() in FUNDS or symbol.upper() in INDEX_FUNDS
-
-
-def fund_level(fund_price: float, stock_price: float, stock_level: float, leverage: int) -> float:
-    """The fund's price when the stock moves from stock_price to stock_level, at the fund's daily leverage
-    (negative for an inverse fund, whose price falls as the stock rises).
-    Exact within a day; over several days the daily reset makes it approximate, so re-translate each check."""
-    return round(fund_price * (1 + leverage * (stock_level / stock_price - 1)), 2)

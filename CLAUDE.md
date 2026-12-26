@@ -47,10 +47,9 @@ uv run fp scan --file P1.json ... | rank --file F.json     # a Robinhood scan's 
 uv run fp quant                              # is the paper record more than luck?
 uv run fp paper status | paper costs         # the paper account | what the fills cost
 uv run fp blocks                             # blocked symbols, limits, today's orders
-uv run fp journal SYMBOL exit ... | wash add SYMBOL --loss 12.34 | record --readme --account-value PX
+uv run fp wash add SYMBOL --loss 12.34 | record --readme --account-value PX
 uv run fp graveyard check NAME | graveyard add NAME --kind rejected --rule "..." --reason "..."   # ideas turned down
-uv run fp plan list | research SYMBOL | check place_equity_order '<args JSON>'
-uv run fp lock acquire|refresh|release|status    # one machine at a time
+uv run fp lock acquire|release|status    # one machine at a time
 uv run fp sync [-m "msg"] [--pull] | init --check
 ```
 
@@ -134,7 +133,7 @@ signs in again).
 
 ## Hard rules
 
-- Paper only. Never place a real order, and never use `fp paper order` to get around a refusal from `fp drift`.
+- Paper only. Never place a real order, and never get around a refusal from `fp drift`.
 - Never edit `private/guardrails.toml`, `private/state/`, `.claude/settings.json`, or code to weaken the guardrails or the hook,
   unless the user explicitly asks in this session.
 - Never trade blocked symbols or their leveraged funds.

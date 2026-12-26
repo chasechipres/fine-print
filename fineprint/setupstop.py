@@ -23,7 +23,7 @@ def entry_setups(symbol: str, plans: list[dict] | None = None) -> list[str]:
     """The setups (thesis tags) of the symbol's open entry plan, or [] when it has none or it's untagged."""
     plans = exits.load() if plans is None else plans
     for p in exits.open_plans(plans):
-        if p["symbol"] == symbol.upper() and not p.get("existing"):
+        if p["symbol"] == symbol.upper():
             return [graveyard.name(t) for t in record.tags(p)]
     return []
 

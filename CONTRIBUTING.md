@@ -42,11 +42,10 @@ fine-print/                 shared (this repo)
 │   ├── reads.py            the read: the form a reader agent fills for a stock
 │   ├── scan.py             merges a Robinhood scan's pages and says why names were skipped
 │   ├── scanrank.py         ranks a scan by this morning's volume against a normal day
-│   ├── market.py           prices, technicals, fundamentals and earnings dates (Yahoo)
-│   ├── indicators.py       EMA, RSI, ATR, ADX
+│   ├── market.py           prices, fundamentals and earnings dates (Yahoo)
 │   ├── sessions.py         NYSE trading days, holidays and early closes
-│   ├── exits.py            exit plans and the exit check
-│   ├── paper.py            the paper account: orders, fills, stops, splits, costs
+│   ├── exits.py            exit plans: the stop, how long to hold, the earnings date
+│   ├── paper.py            the paper account: buys, sells, resting stops, splits, costs
 │   ├── guardrails.py       order checks and the trading window
 │   ├── hook.py             pre/post hooks on every Robinhood call
 │   ├── dailyloss.py        daily loss stop, weekly loss stop (paper) and drawdown pause

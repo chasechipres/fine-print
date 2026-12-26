@@ -31,15 +31,6 @@ class Lock(unittest.TestCase):
         self.assertIn("pc holds the session lock", lock.held_elsewhere(self.path, "vm", NOW))
         self.assertIsNone(lock.held_elsewhere(self.path, "vm", NOW + timedelta(hours=3)))
 
-    def test_refresh_renews_only_this_machines_lock_and_at_most_hourly(self):
-        self.assertEqual(lock.refresh(self.path, "pc", NOW), {"refreshed": False, "held_by": None})  # takes none
-        lock.acquire(self.path, "pc", NOW)
-        self.assertFalse(lock.refresh(self.path, "pc", NOW + timedelta(minutes=30))["refreshed"])
-        self.assertEqual(lock.refresh(self.path, "vm", NOW + timedelta(minutes=90)), {"refreshed": False, "held_by": "pc"})
-        self.assertTrue(lock.refresh(self.path, "pc", NOW + timedelta(minutes=90))["refreshed"])
-        # refreshed at 08:43, so at 11:13 (four hours after the 07:13 acquire) it still blocks other machines
-        self.assertIsNotNone(lock.held_elsewhere(self.path, "vm", NOW + timedelta(hours=4)))
-
     def test_paper_writes_refused_while_another_machine_holds_it(self):
         import argparse
         from unittest import mock
@@ -47,16 +38,17 @@ class Lock(unittest.TestCase):
         import fineprint
         from fineprint import init, paper
 
-        args = lambda action, quote=(): argparse.Namespace(action=action, quote=list(quote), key=None)  # noqa: E731
+        start = argparse.Namespace(action="start", cash=1500, restart=True)
+        exits_ = argparse.Namespace(action="exits", what=[], quote=[])
         with mock.patch.object(lock, "LOCK", self.path), mock.patch.object(lock, "machine", lambda: "laptop"), \
                 mock.patch.object(init, "remote", lambda p: ""):  # never pull the real private repo in a test
             lock.acquire(self.path, "vm")
-            for a in (args("check"), args("status", ["NVDA=1,2"]), args("cancel")):
+            for cmd, a in ((fineprint.cmd_paper, start), (fineprint.cmd_drift, exits_)):
                 with self.assertRaisesRegex(SystemExit, "vm holds the session lock"):
-                    fineprint.cmd_paper(a)
-            with mock.patch.object(paper, "status", lambda q: {"ok": True}), \
+                    cmd(a)
+            with mock.patch.object(paper, "load", lambda: None), mock.patch.object(paper, "summary", lambda s: {}), \
                     mock.patch.object(fineprint, "out", lambda o: None):
-                fineprint.cmd_paper(args("status"))  # reading is fine
+                fineprint.cmd_paper(argparse.Namespace(action="status"))  # reading is fine
 
     def test_same_machine_refreshes(self):
         lock.acquire(self.path, "pc", NOW)

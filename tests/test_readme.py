@@ -40,10 +40,6 @@ class LimitsTable(unittest.TestCase):
     def test_stock_order(self):
         self.assertPct("Stock order", self.lim["max_order_pct"])
 
-    def test_options(self):
-        self.assertPct("Options", self.lim["max_option_premium_pct"])
-        self.assertIn(f"≥ {self.lim['min_option_dte']} days to expiry", table_row("Options"))
-
     def test_per_day(self):
         row = table_row("Per day")
         self.assertIn(f"≤ {self.lim['max_new_positions_per_day']} new positions", row)
