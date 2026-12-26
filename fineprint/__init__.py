@@ -658,7 +658,7 @@ def cmd_paper(args) -> None:
         quotes = paper.parse_quotes(args.quote)
         # paper_account.json syncs through git: only the machine running the day writes it, or two copies conflict.
         # Pull first, so the lock and the account checked here are the latest pushed, not this disk's old copy.
-        writes = args.action != "status" or bool(quotes)
+        writes = args.action not in ("status", "costs") or bool(quotes)
         if writes and init.remote(paths.PRIVATE):
             try:
                 init.sync("", pull_only=True)
@@ -678,6 +678,10 @@ def cmd_paper(args) -> None:
             out(paper.order(args.key, args.side, args.qty, args.type, args.limit, args.stop, quotes))
         elif args.action == "cancel":
             out(paper.cancel(args.key))
+        elif args.action == "costs":
+            from . import monitor
+
+            out(paper.costs(paper.load(), monitor.level_events()))
         elif args.action == "check":
             out(paper.check(quotes, lows=None if args.no_bars else paper.yahoo_lows,
                             highs=None if args.no_bars else paper.yahoo_highs))
@@ -989,8 +993,9 @@ def main() -> None:
     st = sub.add_parser("site", help="closed paper trades to a website's ingest API: status, push (needs INGEST_TOKEN)")
     st.add_argument("action", choices=["status", "push"])
 
-    pp = sub.add_parser("paper", help="paper trading: start, order, cancel, check (fills resting orders), status")
-    pp.add_argument("action", choices=["start", "order", "cancel", "check", "status"])
+    pp = sub.add_parser("paper", help="paper trading: start, order, cancel, check (fills resting orders), status, "
+                                       "costs (P/L at the ask and bid)")
+    pp.add_argument("action", choices=["start", "order", "cancel", "check", "status", "costs"])
     pp.add_argument("key", nargs="?", help="symbol, contract ('NVDA 2026-11-20 200C') or, for cancel, an order id")
     pp.add_argument("--cash", type=float, help="start: the paper account's starting cash")
     pp.add_argument("--restart", action="store_true",

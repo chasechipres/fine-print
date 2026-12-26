@@ -126,7 +126,7 @@ class Run(unittest.TestCase):
         s = fades.summary(fades.load(self.log))
         self.assertEqual(s["by_gap_fits_news"]["over"],
                          {"samples": 1, "triggered": 1, "trigger_rate": 1.0, "wins": 1, "win_rate": 1.0,
-                          "avg_r": 2.0, "avg_pct": round(1.2 / 9.4 * 100, 2), "avg_mae_r": 0.0})
+                          "avg_r": 2.0, "avg_r_net": 1.93, "avg_pct": round(1.2 / 9.4 * 100, 2), "avg_mae_r": 0.0})
         self.assertEqual(s["by_gap_fits_news"]["fits"]["trigger_rate"], 0.0)
         self.assertIsNone(s["by_gap_fits_news"]["fits"]["avg_r"])
         self.assertEqual(set(s["by_catalyst"]), {"none_found", "earnings"})

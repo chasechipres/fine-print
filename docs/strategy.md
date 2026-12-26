@@ -128,7 +128,8 @@ good by luck. Each read also stores which version of the gate was in force (`rul
 the news) fade? `fp fades` simulates a mechanical same-day short on every read's day, the mirror of the
 breakout: entry on the first 1-minute close below the opening range by 10:30 ET, a stop at the range's high, a
 2R target, out by 15:50 ET. `fits` reads are the control group. It places no orders; a short side gets built
-only if about 30 samples show `over` gaps fading better than the rest.
+only if about 30 samples show `over` gaps fading better than the rest. `avg_r_net` takes 0.25% of slippage off each fill;
+the fee to borrow the shares isn't counted.
 
 **The after-hours entry test** (paper only) asks whether news that comes out after the close is better traded that
 evening than at the next open. An evening cycle at 16:20 ET finds it (today's after-close reporters, and a scan of
@@ -250,8 +251,9 @@ model price charts (no forward record found).
 
 ## What can still go wrong
 
-- **Small edges, real costs.** Fast-moving names slip on fills; the paper engine fills conservatively (stops at
-  the trigger or worse, limits at the ask) so paper results aren't flattering.
+- **Small edges, real costs.** Fast-moving names slip on fills; the paper engine fills sells at
+  the bid, but an option buy fills at its limit, which is the mid, and a real one often won't. `fp paper costs` shows
+  each closed position's P/L at the ask and the bid beside its paper P/L, the spread it paid and how long the exit took.
 - **Option costs.** Catalyst names carry high IV and wide quotes: the spread and the premium are real costs that
   shares don't have, and the expected move is Claude's own estimate. `fp opt` counts the whole spread and a day of
   decay against every trade and skips what doesn't clear them; the summary shows whether the estimates hold up.

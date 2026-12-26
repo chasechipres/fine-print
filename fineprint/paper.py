@@ -10,7 +10,7 @@ value, an exit plan before an entry, the daily loss stop and the drawdown pause)
 the paper account has for now: the weekly loss stop (dailyloss.py, max_weekly_loss_pct) and the setup drawdown
 stop (setupstop.py).
 
-Fills, kept on the conservative side:
+Fills:
 - market: buys at the ask, sells at the bid.
 - limit, shares and funds: a buy fills at the ask once the ask is at or below the limit (a sell at the bid once
   the bid is at or above it); until then it rests.
@@ -24,6 +24,8 @@ Fills, kept on the conservative side:
   bar's high since the last check touched it, then fills at the ask but never below the stop (a breakout that
   came back fills at its trigger) and never above the limit; past the limit it rests, as on Robinhood. Buy stops
   are stop_limit only: the hook needs a limit price to bound an opening order's cost.
+Every fill keeps the bid and ask it was filled against, and `costs` (`fp paper costs`) shows what the closed positions
+would have made at the ask and the bid instead.
 A sell reserves the quantity, as Robinhood does: the resting stop must be cancelled before selling.
 Positions are keyed by the stock symbol, or by the contract ("NVDA 2026-11-20 200C") for an option, or by the
 spread ("NVDA 2026-11-20 200/210C": long the 200 call, short the 210) for a debit vertical spread. A spread is one
@@ -234,10 +236,10 @@ def _fill_price(o: dict, bid: float, ask: float, low: float | None = None,
     return bid if bid >= lim else None
 
 
-def _apply_fill(state: dict, o: dict, px: float, now: str) -> dict:
+def _apply_fill(state: dict, o: dict, px: float, now: str, quote: tuple[float, float]) -> dict:
     k = parse_key(o["key"])
     px = round(px, 4)
-    o.update(state="filled", fill_price=px, filled=now)
+    o.update(state="filled", fill_price=px, filled=now, bid=quote[0], ask=quote[1])  # the quote is for costs()
     pos = state["positions"].get(k["key"])
     if o["side"] == "buy":
         if pos:
@@ -333,7 +335,7 @@ def order(key: str, side: str, qty: float, typ: str, limit: float | None = None,
     if k["key"] in quotes:
         px = _fill_price(o, *quotes[k["key"]])
         if px is not None:
-            res["fill"] = _apply_fill(state, o, px, now)
+            res["fill"] = _apply_fill(state, o, px, now, quotes[k["key"]])
     _mark(state, quotes)
     _record_value(state, now)
     save(state, path)
@@ -377,7 +379,7 @@ def check(quotes: dict, path: Path | None = None, lows=None, highs=None, now: st
                 high = highs(o["key"], t0)
         px = _fill_price(o, *quotes[o["key"]], low=low, high=high)
         if px is not None:
-            fills.append(_apply_fill(state, o, px, now))
+            fills.append(_apply_fill(state, o, px, now, quotes[o["key"]]))
         elif o.get("triggered"):
             # a protective stop that triggered without filling, or a breakout entry that ran past its limit
             (entries if o["side"] == "buy" else stuck).append(o["id"])
@@ -403,6 +405,45 @@ def summary(state: dict) -> dict:
             "open_orders": [o for o in state["orders"] if o["state"] == "open"],
             "day": {"start_value": state["value"]["start_value"], "peak_value": state["value"]["peak_value"],
                     "week_start_value": state["value"].get("week_start_value")}}
+
+
+def costs(state: dict, events: list[dict] = ()) -> dict:
+    """What trading cost each closed position, for judging how real the paper fills are: its P/L as filled, the P/L had
+    every buy paid the ask and every sell got the bid, and the spread paid both ways as % of the debit (`fp quant`
+    assumes quant.COST_PCT). events: the watcher's stop and target events ({"event", "symbol", "at"}); exit_delay_s is
+    the time from the day's last one to the sell's fill. The stock can have crossed the level up to one poll earlier.
+    Positions with a fill from before the quotes were kept are left out. Changes nothing."""
+    by: dict[str, list[dict]] = {}
+    for o in state["orders"]:
+        if o["state"] == "filled":
+            by.setdefault(o["key"], []).append(o)
+    rows, left_out = [], 0
+    for key, orders in by.items():
+        if key in state["positions"]:
+            continue
+        if any(o.get("ask") is None for o in orders):
+            left_out += 1
+            continue
+        k = parse_key(key)
+        buys, sells = ([o for o in orders if o["side"] == s] for s in ("buy", "sell"))
+        total = lambda os, px: sum(px(o) * o["qty"] * k["mult"] for o in os)
+        debit = total(buys, lambda o: o["fill_price"])
+        half = total(orders, lambda o: (o["ask"] - o["bid"]) / 2)
+        out = max(sells, key=lambda o: o["filled"])
+        sold = datetime.fromisoformat(out["filled"]).astimezone()
+        hits = [t for e in events if e["symbol"] == k["symbol"] and e["event"] in ("STOP_HIT", "TARGET_HIT")
+                and (t := datetime.fromisoformat(e["at"])) <= sold and t.astimezone().date() == sold.date()]
+        rows.append({"key": key, "closed": out["filled"],
+                     "pnl": round(total(sells, lambda o: o["fill_price"]) - debit, 2),
+                     "pnl_at_ask_and_bid": round(total(sells, lambda o: o["bid"]) - total(buys, lambda o: o["ask"]), 2),
+                     "spread_pct_of_debit": round(half / debit * 100, 2),
+                     "exit_delay_s": round((sold - max(hits)).total_seconds()) if hits else None})
+    delays = sorted(r["exit_delay_s"] for r in rows if r["exit_delay_s"] is not None)
+    mean = lambda key: round(sum(r[key] for r in rows) / len(rows), 2) if rows else None
+    return {"positions": len(rows), "without_quotes": left_out, "pnl": round(sum(r["pnl"] for r in rows), 2),
+            "pnl_at_ask_and_bid": round(sum(r["pnl_at_ask_and_bid"] for r in rows), 2),
+            "mean_spread_pct_of_debit": mean("spread_pct_of_debit"),
+            "median_exit_delay_s": delays[len(delays) // 2] if delays else None, "rows": rows}
 
 
 def status(quotes: dict | None = None, path: Path | None = None, now: str | None = None) -> dict:
