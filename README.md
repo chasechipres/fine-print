@@ -174,8 +174,9 @@ bought at the open, whatever the gate said, so the record grows by five trades a
 record can later show whether trending stocks did better. Every idea that's turned down or stopped goes to a
 graveyard with the reason (`fp graveyard`), so it isn't quietly retested, and two paper kill switches cap the
 cost of being wrong: no new entries for the rest of the week after an 8% weekly loss, and a setup stops once its
-paper drawdown is deeper than its test ever showed. `fp quant` puts each setup's paper record through five
-checks before its result counts as more than luck: could no-edge traders have drawn it, does it clear the bar for
+paper drawdown is deeper than its test ever showed. `fp paper costs` shows what the paper fills left out: the P/L at the ask and
+the bid, the spread paid, how late the exit was. `fp quant` puts each setup's paper record through five checks before its
+result counts as more than luck: could no-edge traders have drawn it, does it clear the bar for
 every idea tried, what is one trade worth after costs, what drawdown its size brings, and does the forward record
 keep the earlier test's sign. The details are in [Strategy](docs/strategy.md).
 

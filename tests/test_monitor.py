@@ -125,6 +125,10 @@ class Log(Base):
         self.assertEqual((day["runs"], day["minutes"], day["loop_15min_checks"]), (2, 30, 2))
         self.assertEqual((day["ended"], day["events"]), ({"HEARTBEAT": 1, "EVENT": 1}, {"TARGET_HIT": 1}))
         self.assertEqual(monitor.stats(log, since="2026-10-20"), [])
+        (e,) = monitor.level_events(log)
+        self.assertEqual((e["event"], e["symbol"], e["level"]), ("TARGET_HIT", "MU", 950))
+        self.assertIsNotNone(datetime.fromisoformat(e["at"]).tzinfo)
+        self.assertEqual(monitor.level_events(log.with_name("none.jsonl")), [])
 
 
 if __name__ == "__main__":

@@ -45,6 +45,7 @@ uv run fp books run                             # log every finished session the
 uv run fp winprob summary                       # the win-chance log (paper): Brier score and calibration by bucket
 uv run fp graveyard check vwap                  # was this idea rejected before, and why? (check before retesting it)
 uv run fp graveyard setups                      # each paper setup's drawdown against its stop
+uv run fp paper costs                           # what the paper fills left out: P/L at the ask and bid, spread, exit delay
 uv run fp opt summary                           # option picks by choice: expected vs implied move, wins, P/L
 uv run fp blocks                                # blocked symbols, limits, today's orders
 uv run fp exits                                 # open plans vs current prices
@@ -77,11 +78,11 @@ The full rules are in [CLAUDE.md](../CLAUDE.md).
 
 `fp paper start --cash 1500` starts a paper account in `private/state/paper_account.json`. While it's active the
 hook refuses every real order, and Claude places them with `fp paper order` instead: same plans, same guardrails,
-same daily loss stop, with live Robinhood quotes for fills. Paper fills are conservative: buys at the ask, sells at the
-bid, a breakout that came back fills at its trigger, a stop gapped through fills at the bid. The paper account
-syncs through your private repo, so every machine sees the same one: `fp paper` pulls before changing it, and
-refuses while another machine holds the session lock, so two copies never conflict. Ending paper trading is your call: tell
-Claude, or set `"active": false` in `private/state/paper_account.json` yourself.
+same daily loss stop, with live Robinhood quotes for fills. Paper fills: shares are bought at the ask, options at their
+limit (the mid), sells get the bid, a breakout that came back fills at its trigger, a stop gapped through fills at the
+bid. The paper account syncs through your private repo, so every machine sees the same one: `fp paper` pulls before
+changing it, and refuses while another machine holds the session lock, so two copies never conflict. Ending paper trading
+is your call: tell Claude, or set `"active": false` in `private/state/paper_account.json` yourself.
 
 To start the paper run over with a different amount, run `fp paper start --cash 10000 --restart` yourself (Claude
 doesn't). It refuses while the account holds a position or an open order. The old run's start, final value and

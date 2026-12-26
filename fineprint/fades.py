@@ -28,6 +28,7 @@ from . import gate, paths, reads
 
 LOG = paths.LOGS / "fades.jsonl"
 OPEN = "09:30"  # ET
+SLIPPAGE_PCT = 0.25  # a side, in avg_r_net (the same as the VWAP test)
 DONE = ("target", "stop", "time", "no_trigger")  # finished results; "incomplete" and "no_data" are retried
 
 
@@ -118,6 +119,13 @@ def run(since: str, until: str, fetch=None, log: Path = LOG, root: Path | None =
     return {"reads": len(rows), "logged": len(new), "summary": summary(rows), "rows": rows}
 
 
+def r_net(r: dict) -> float:
+    """A triggered row's R after SLIPPAGE_PCT on each fill. A short sale's borrow fee, and whether the shares could be
+    borrowed at all, aren't known here, so the real result is worse."""
+    slip = SLIPPAGE_PCT / 100
+    return (r["entry"] * (1 - slip) - r["exit"] * (1 + slip)) / (r["stop"] - r["entry"])
+
+
 def _stats(rows: list[dict]) -> dict:
     done = [r for r in rows if r["status"] in DONE]
     hit = [r for r in done if r["status"] != "no_trigger"]
@@ -129,12 +137,14 @@ def _stats(rows: list[dict]) -> dict:
     return {"samples": len(done), "triggered": len(hit),
             "trigger_rate": round(len(hit) / len(done), 2) if done else None,
             "wins": wins, "win_rate": round(wins / len(hit), 2) if hit else None,
-            "avg_r": avg("r"), "avg_pct": avg("pct"), "avg_mae_r": avg("mae_r")}
+            "avg_r": avg("r"),
+            "avg_r_net": round(sum(map(r_net, hit)) / len(hit), 2) if hit else None,
+            "avg_pct": avg("pct"), "avg_mae_r": avg("mae_r")}
 
 
 def summary(rows: list[dict]) -> dict:
-    """Count, trigger rate, win rate and average R: all reads, by gap_fits_news ("over" vs the control) and by
-    catalyst. Only finished results count; a win is a short that closed above zero R."""
+    """Count, trigger rate, win rate and average R, before and after slippage (r_net): all reads, by gap_fits_news
+    ("over" vs the control) and by catalyst. Only finished results count; a win is a short that closed above zero R."""
     def group(key):
         out: dict[str, list] = {}
         for r in rows:

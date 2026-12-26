@@ -1,7 +1,9 @@
 """Position sizing: how much to buy so a full loss costs a fixed share of the account.
 
-Risk is what's lost if the trade fails: the premium for a long option or debit spread (it can go to zero), and
-(entry - stop) per share for stock. Both get the same budget.
+Risk is what's lost if the trade is stopped out: for an option or debit spread, the estimated loss when the stock hits
+its stop (options.py works it out), and (entry - stop) per share for stock. An option can lose more than that in a gap,
+up to its whole debit, so options.py also caps the debit at the hook's max_option_premium_pct: that cap is the most one
+trade can cost.
 """
 
 import math
@@ -11,7 +13,7 @@ SHARE_RISK_PCT = 5.0   # (entry - stop) x shares per trade, % of account (a gap 
 
 
 def option_contracts(account: float, cost_per_contract: float, pct: float = OPTION_RISK_PCT) -> dict:
-    """cost_per_contract: max loss per contract in dollars (premium x 100, or debit x 100 for a spread)."""
+    """cost_per_contract: the loss per contract to size on, in dollars (for `fp opt`, the loss at the stock's stop)."""
     if cost_per_contract <= 0:
         raise ValueError("cost per contract must be positive")
     budget = account * pct / 100

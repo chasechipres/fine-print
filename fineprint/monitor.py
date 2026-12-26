@@ -18,7 +18,7 @@ Each event fires once per level and day (private/state/monitor.json, local to th
 been handled doesn't wake the session again; a raised stop is a new level and can fire.
 
 Every run appends one line to private/logs/monitor.jsonl (local): when it watched, how it ended and which events
-it raised. `fp monitor --stats` sums it per day for the weekly review.
+it raised, each with its time. `fp monitor --stats` sums it per day for the weekly review.
 """
 
 import json
@@ -117,7 +117,7 @@ def run(minutes: float, interval: float = 60, close: str = "16:00", emit=print, 
         log_path: Path | None = None) -> str:
     """Poll until an event, the heartbeat, the close or a dead feed. Returns the final state it printed.
     log_path: append this run's summary there (the CLI passes LOG)."""
-    start, misses, raised = now(), {}, []
+    start, misses, raised, detail = now(), {}, [], []
 
     def final(state: str, t: datetime, **extra) -> str:
         emit(json.dumps({"monitor": state, "time": hhmm(t)} | extra))
@@ -125,7 +125,8 @@ def run(minutes: float, interval: float = 60, close: str = "16:00", emit=print, 
             paths.ensure(log_path.parent)
             with log_path.open("a") as f:
                 f.write(json.dumps({"date": t.astimezone(ET).date().isoformat(), "start": hhmm(start),
-                                    "end": hhmm(t), "state": state, "events": raised}) + "\n")
+                                    "end": hhmm(t), "state": state, "events": raised,
+                                    **({"detail": detail} if detail else {})}) + "\n")
         return state
 
     while True:
@@ -150,10 +151,18 @@ def run(minutes: float, interval: float = 60, close: str = "16:00", emit=print, 
                 emit(json.dumps(e | {"time": hhmm(t), "source": "Yahoo (confirm on Robinhood)"}))
             save_fired(fired | {key(e, day) for e in new}, day, fired_path)
             raised = [e["event"] for e in new]
+            detail = [{"event": e["event"], "symbol": e["symbol"], "level": e["level"],
+                       "at": t.astimezone(ET).isoformat(timespec="seconds")} for e in new]
             return final("EVENT", t, count=len(new))
         if (t - start).total_seconds() >= minutes * 60:
             return final("HEARTBEAT", t, watching=syms)
         sleep(interval)
+
+
+def level_events(path: Path = LOG) -> list[dict]:
+    """Every event raised, with its time: {"event", "symbol", "level", "at"} (`fp paper costs` times exits by it)."""
+    lines = path.read_text().splitlines() if path.exists() else []
+    return [e for line in lines for e in json.loads(line).get("detail", [])]
 
 
 def stats(path: Path = LOG, since: str | None = None) -> list[dict]:
