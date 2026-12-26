@@ -51,6 +51,23 @@ FUNDS = {  # fund -> (underlying, daily leverage)
     "AMZD": ("AMZN", -1),  # Direxion Daily AMZN Bear 1X
     "MUD": ("MU", -1),     # Direxion Daily MU Bear 1X
 }
+# Leveraged and inverse funds on an index, a sector, a commodity or a currency: no company news to read, so the scan
+# drops them (scan.py). Not tradeable here, and no level is translated for them: that's what FUNDS is for.
+INDEX_FUNDS = frozenset((
+    # US
+    "SPXL SPXS UPRO SPXU SSO SDS SH TQQQ SQQQ QLD QID PSQ UDOW SDOW DDM DXD DOG TNA TZA URTY SRTY UWM TWM RWM "
+    "MIDU "
+    # tech, health
+    "SOXL SOXS USD SSG TECL TECS ROM REW FNGU FNGD BULZ BERZ WEBL WEBS HIBL HIBS LABU LABD BIB BIS CURE RXL "
+    # sectors
+    "FAS FAZ UYG SKF DPST BNKU BNKD ERX ERY DIG DUG GUSH DRIP NRGU NRGD OILU OILD UTSL TPOR DUSL DFEN NAIL RETL "
+    # property, metals, energy
+    "DRN DRV URE SRS NUGT DUST JNUG JDST GDXU GDXD UYM SMN UCO SCO BOIL KOLD AGQ ZSL UGL GLL "
+    # countries
+    "YINN YANG CWEB CHAU FXP XPP KORU EDC EDZ EUM EEV EURL INDL BRZU MEXX "
+    # bonds, currencies, volatility, crypto
+    "TMF TMV TBT TBF UBT TYD TYO YCS EUO UVXY SVXY BITX BITU SBIT BITI ETHU ETHT ETHD "
+).split())
 MAX_LEVERAGE = 2           # funds above this (either way) are refused by preflight
 MAX_SPREAD_OF_RISK = 0.05  # a fund's bid/ask spread, as a share of the distance from entry to its stop
 MIN_DOLLAR_VOLUME = 5_000_000  # average daily dollar volume, so a stop-out doesn't move the price
@@ -61,6 +78,11 @@ TIME_STOP_DAYS = 5         # trading days a leveraged fund may sit without reach
 def underlying(symbol: str) -> tuple[str, int] | None:
     """The (stock, leverage) a listed leveraged fund tracks, or None when `symbol` isn't one."""
     return FUNDS.get(symbol.upper())
+
+
+def is_fund(symbol: str) -> bool:
+    """Whether `symbol` is a listed leveraged or inverse fund, on a stock or on an index."""
+    return symbol.upper() in FUNDS or symbol.upper() in INDEX_FUNDS
 
 
 def funds_for(stock: str) -> list[str]:
