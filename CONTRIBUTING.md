@@ -31,7 +31,7 @@ fine-print/                 shared (this repo)
 ├── CLAUDE.md               the playbook Claude follows; imports private/CLAUDE.md
 ├── CONTRIBUTING.md         how to change this repo
 ├── .mcp.json               Robinhood MCP server (URL only, no credentials)
-├── .claude/                the four agents, guardrail hooks, permission lists, the /setup and /trading-day skills
+├── .claude/                the agents, guardrail hooks, permission lists, the /setup and /trading-day skills
 ├── .githooks/              pre-commit: secret scan (both repos) + tests; commit-msg: no Claude or AI attribution
 ├── docs/                   strategy, setup, running it, guardrails and exits, the 24/7 cloud server
 ├── fineprint/

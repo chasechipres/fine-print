@@ -1,13 +1,15 @@
 """Drift: buy shares on good news and hold them HOLD sessions, because investors are slow to act on what the news says.
 The paper account's only strategy. Nothing here can place a live order.
 
-Four agents (.claude/agents/) do the judging, each with its own job, and each one's answer is logged with its reason:
+Agents (.claude/agents/) do the judging, each with its own job, and each one's answer is logged with its reason:
 
     finder    which stocks have news worth reading (`fp drift feed`, `find`)          -> logs/finds.jsonl
     reader    what the news says, as a fixed form with quotes (`fp read add`)         -> private/reads/
     decider   is it a good buy for the whole hold? It starts fresh, gets the read's facts without the reader's
-              opinions plus what code measured (`facts`), and argues against the buy first (`decide`)
-                                                                                      -> logs/decisions.jsonl
+              opinions plus what code measured (`facts`), and argues against the buy first (`decide`). A second
+              agent answers the same question on the session's own model, unseen by the first. `settle` makes the
+              decision: the decider's answer, or the second one when DECIDER_MODEL couldn't give it
+                                                          -> logs/answers.jsonl, then logs/decisions.jsonl
     reviewer  a different agent from the one that bought: has anything broken the reason for holding (`review`)?
               A lower price alone hasn't. After HOLD sessions it decides whether to hold EXTEND more, again and again
               if it's still a buy today. It may raise a stop, and with every slot in use swap the weakest holding for
@@ -54,6 +56,9 @@ FRESH_MIN = 10
 MAX_QUOTE_GAP_PCT = 3.0    # between the quote and the second source
 OFFERING_DAYS = 180
 SOURCES = ("sec", "headlines", "wires", "scan", "earnings", "search")
+DECIDER_MODEL = "claude-fable-5-2"  # what .claude/agents/drift-decider.md asks for
+AGENTS = ("drift-decider", "drift-second")
+SAME_FACTS_MIN = 60        # both get the facts looked up once, so they judge the same numbers
 ASPECTS = ("news_lasts", "not_priced_in", "earnings", "dilution", "trading_cost", "market_and_holdings")
 LEANS = ("for", "neutral", "against")
 UNTRADABLE = {"halt", "delisting"}
@@ -99,7 +104,7 @@ class Look:
 
 
 def load(name: str, at: Places | None = None) -> list[dict]:
-    """Every row of one of Drift's logs ("finds", "facts", "decisions", "reviews", "stops", "refused", "account"), oldest first."""
+    """Every row of one of Drift's logs ("finds", "facts", "answers", "decisions", "reviews", "stops", "refused", "account"), oldest first."""
     f = (at or Places()).logs / f"{name}.jsonl"
     if not f.exists():
         return []
@@ -223,10 +228,18 @@ def facts(rid: str, now: datetime, at: Places | None = None, look: Look | None =
     return out
 
 
+def same_facts(rid: str, now: datetime, at: Places | None = None, look: Look | None = None) -> dict:
+    """The facts looked up for this read in the last SAME_FACTS_MIN minutes, if nothing was missing, else a new look."""
+    at = at or Places()
+    rev = reads.load(rid, at.reads)["revision"]
+    return next((f for f in reversed(load("facts", at)) if f["read"] == rid and f["revision"] == rev and not f.get("missing")
+                 and now - datetime.fromisoformat(f["at"]) < timedelta(minutes=SAME_FACTS_MIN)), None) or facts(rid, now, at, look)
+
+
 def review_facts(now: datetime, at: Places | None = None, look: Look | None = None) -> dict:
     """What the reviewer gets: each holding's reason for buying, the facts from that day, its news since the last session,
     its stop and its next report; the facts as they are today for one whose hold is up (`decide_now`); and, when every
-    slot is in use, today's picks that found no room."""
+    slot is in use, the latest picks that found no room."""
     at, look = at or Places(), look or Look()
     held, bought = holdings(at), _bought(at)
     then = {f["read"]: f for f in reversed(load("facts", at))}  # the first look at each
@@ -249,10 +262,11 @@ def review_facts(now: datetime, at: Places | None = None, look: Look | None = No
 
 
 def _no_room(now: datetime, at: Places) -> list[dict]:
-    """Today's picks that weren't bought, less the ones code would refuse whatever the price."""
+    """The picks from today and the session before that weren't bought, less the ones code would refuse whatever the
+    price. The review comes before the day's decisions, so they're mostly the session before's."""
     held = {h["symbol"] for h in holdings(at)}
     return [{k: d[k] for k in ("symbol", "p_beats_spy", "why", "case_against", "sector")} for d in load("decisions", at)
-            if d["verdict"] == "buy" and d["date"] == now.date().isoformat() and d["symbol"] not in held
+            if d["verdict"] == "buy" and d["date"] >= sessions.before(now.date()).isoformat() and d["symbol"] not in held
             and not _never(d, holdings(at), at)]
 
 
@@ -286,7 +300,7 @@ def review(form: dict, now: datetime, at: Places | None = None) -> dict:
         raise ValueError(f"no verdict on {', '.join(left)}")
     if s := form.get("swap"):
         if len(held) < SLOTS or s.get("in") not in {p["symbol"] for p in _no_room(now, at)} or s.get("out") not in held:
-            raise ValueError("a swap needs every slot in use, a holding to sell, and one of today's picks with no room")
+            raise ValueError("a swap needs every slot in use, a holding to sell, and one of the latest picks with no room")
         _text({"symbol": s["out"], **s}, "why")
         rows = [r for r in rows if r["symbol"] != s["out"]]
         rows.append({"symbol": s["out"], "verdict": "swap", "for": s["in"], "why": s["why"]})
@@ -312,15 +326,18 @@ def _raise(sym: str, stop: float, why: str, now: datetime, at: Places) -> None:
     _append("stops", [{"date": now.date().isoformat(), "symbol": sym, "from": old, "to": stop, "why": why}], at)
 
 
-def decide(form: dict, now: datetime, at: Places | None = None) -> dict:
-    """Save one decision, once: {"read", "case_against", "aspects": {name: {"lean", "why"}}, "p_beats_spy",
-    "earnings_plan", "verdict", "why"}. It needs the facts to have been looked up for that read first."""
+def decide(form: dict, now: datetime, at: Places | None = None, agent: str = AGENTS[0]) -> dict:
+    """Save one agent's answer on one read, once: {"read", "case_against", "aspects": {name: {"lean", "why"}},
+    "p_beats_spy", "earnings_plan", "verdict", "why"}. It needs the facts to have been looked up for that read first.
+    Nothing can be bought on it until `settle`."""
     at = at or Places()
     rid = form.get("read") or ""
     read = reads.load(rid, at.reads)
     sym = read["ticker"]
     if rid not in decidable(now, at):
         raise ValueError(f"{rid} isn't waiting for a decision (`fp drift facts` lists the ones that are)")
+    if agent in _answers(rid, read["revision"], now, at):
+        raise ValueError(f"{sym}: already answered")
     known = [f for f in load("facts", at) if f["read"] == rid and f["revision"] == read["revision"]]
     if not known:
         raise ValueError(f"look at the facts first: fp drift facts {rid}")
@@ -342,8 +359,47 @@ def decide(form: dict, now: datetime, at: Places | None = None) -> dict:
            "earnings_plan": form["earnings_plan"], "why": form.get("why"),
            "sector": (known[-1].get("company") or {}).get("sector")}
     _text(row, "case_against", "why")
-    _append("decisions", [row], at)
+    _append("answers", [{"agent": agent, **row}], at)
     return row
+
+
+def ran_on(agent: str, models: list[str], now: datetime, at: Places | None = None) -> None:
+    """Log the models an agent really ran on, once it has finished (the SubagentStop hook, hook.py). Claude Code can
+    switch one that's flagged, out of its limit or down to another model without failing it."""
+    _append("answers", [{"agent": agent, "at": now.isoformat(timespec="seconds"), "models": models}], at or Places())
+
+
+def _answers(rid: str, revision: int, now: datetime, at: Places) -> dict[str, dict]:
+    """{agent: today's answer on this read}, each with the models it ran on ([] when that isn't known)."""
+    out, rows = {}, load("answers", at)
+    for i, r in enumerate(rows):
+        if r.get("read") == rid and r["revision"] == revision and r["date"] == now.date().isoformat():
+            out[r["agent"]] = {**r, "models": next((x["models"] for x in rows[i:] if "models" in x and x["agent"] == r["agent"]), [])}
+    return out
+
+
+def settle(now: datetime, at: Places | None = None) -> list[dict]:
+    """Turn today's answers into decisions, and list what can be bought today with today's passes, the best first: safe to
+    run again, and it still shows the last session's picks that aren't held. The decider's counts, unless it gave none or any of it
+    came from another model than DECIDER_MODEL: then the second one does, and `instead` says why. The answer that wasn't
+    used is kept beside it (`other`) and never affects a trade."""
+    at, rows = at or Places(), []
+    for rid in decidable(now, at):
+        got = _answers(rid, reads.load(rid, at.reads)["revision"], now, at)
+        first, second = (got.get(a) for a in AGENTS)
+        strays = [m for m in (first or {}).get("models", []) if not m.startswith(DECIDER_MODEL)]
+        why = "the decider gave no answer" if not first else f"the decider ran on {', '.join(strays)}" if strays else None
+        used, other = (second, first) if why and second else (first, second)
+        if not used:
+            continue
+        rows.append({**used, "date": now.date().isoformat(), "at": now.isoformat(timespec="seconds"),
+                     **({"instead": why} if why else {}),
+                     "other": other and {k: other[k] for k in ("agent", "models", "verdict", "p_beats_spy", "why")}})
+    _append("decisions", rows, at)
+    today, held = now.date(), {h["symbol"] for h in holdings(at)}
+    rows = [d for d in load("decisions", at) if d["date"] == today.isoformat()
+            or d["date"] == sessions.before(today).isoformat() and d["verdict"] == "buy" and d["symbol"] not in held]
+    return sorted(rows, key=lambda d: (d["verdict"] != "buy", -d["p_beats_spy"]))
 
 
 # ---- orders (paper only)

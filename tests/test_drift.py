@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 import fineprint
-from fineprint import drift, exits, guardrails, outcomes, paper, reads, sessions
+from fineprint import drift, exits, guardrails, hook, outcomes, paper, reads, sessions
 from tests import template_guardrails
 from tests.test_reads import form
 
@@ -98,7 +98,8 @@ class Case(unittest.TestCase):
     def decide(self, sym="ORCL", **kw):
         rid = self.read(sym)
         drift.facts(rid, self.now, self.at, self.look)
-        return drift.decide(self.decision(rid, **kw), self.now, self.at)
+        drift.decide(self.decision(rid, **kw), self.now, self.at)
+        return drift.settle(self.now, self.at)
 
     def buy(self, sym="ORCL", quote=QUOTE):
         return drift.buy(sym, quote, self.now, self.at, self.look, self.cfg)
@@ -171,6 +172,7 @@ class Decider(Case):
             with self.assertRaises(ValueError):
                 drift.decide(self.decision(rid, **bad), self.now, self.at)
         drift.decide(self.decision(rid), self.now, self.at)
+        drift.settle(self.now, self.at)
         with self.assertRaisesRegex(ValueError, "isn't waiting"):
             drift.decide(self.decision(rid), self.now, self.at)
 
@@ -219,6 +221,7 @@ class Buying(Case):
         rid = self.read("MU", red_flags=["halt"])
         drift.facts(rid, self.now, self.at, self.look)
         drift.decide(self.decision(rid), self.now, self.at)
+        drift.settle(self.now, self.at)
         self.assertEqual(self.buy("MU")["refused"], ["halt"])
 
     def test_without_an_earnings_date_it_only_buys_to_hold_through(self):
@@ -233,6 +236,7 @@ class Buying(Case):
         rid = self.read(catalyst_type="earnings", quality="operational")
         drift.facts(rid, self.now, self.at, self.look)
         drift.decide(self.decision(rid), self.now, self.at)
+        drift.settle(self.now, self.at)
         self.assertIn("bought", self.buy())
         self.assertEqual(self.exits()["sell_now"], {})
 
@@ -420,6 +424,13 @@ class Reviewer(Case):
         with self.assertRaisesRegex(ValueError, "already saved"):
             drift.review(self.answer(), self.now, self.at)
 
+    def test_the_review_can_swap_for_the_last_sessions_pick_and_no_older_one(self):
+        self.decide("MU")
+        with mock.patch.object(drift, "SLOTS", 1):
+            for n, left in ((6, ["MU"]), (7, [])):
+                self.go(sessions.after(DAY, n))
+                self.assertEqual([p["symbol"] for p in drift.review_facts(self.now, self.at, self.look)["no_room_for"]], left)
+
     def test_can_raise_a_stop_but_not_lower_it(self):
         for bad in (70.0, 75.0, 101.0):
             with self.assertRaisesRegex(ValueError, "raised stop"):
@@ -474,6 +485,116 @@ class Reviewer(Case):
                          {"2026-12-15/ORCL#sold", "2026-12-15/MU#in"})
 
 
+class SecondOpinion(Case):
+    FABLE, OTHER = ["claude-fable-5-2"], ["claude-other-1"]
+
+    def both(self, first="buy", second="pass", models=FABLE, sym="ORCL"):
+        """Both answers on one read, each with the models it ran on; None leaves an answer or the models out."""
+        rid = self.read(sym)
+        drift.facts(rid, self.now, self.at, self.look)
+        for agent, verdict, ran in zip(drift.AGENTS, (first, second), (models, self.OTHER)):
+            if verdict:
+                drift.decide(self.decision(rid, verdict=verdict), self.now, self.at, agent)
+            if ran:
+                drift.ran_on(agent, ran, self.now, self.at)
+        return next((d for d in drift.settle(self.now, self.at) if d["symbol"] == sym), None)
+
+    def test_the_decider_counts_and_the_second_is_only_logged(self):
+        d = self.both()
+        self.assertEqual((d["verdict"], d["agent"], d["models"]), ("buy", "drift-decider", self.FABLE))
+        self.assertEqual((d["other"]["verdict"], d["other"]["models"]), ("pass", self.OTHER))
+        self.assertNotIn("instead", d)
+        self.assertIn("bought", self.buy())
+        self.assertEqual(self.both("pass", "buy", sym="MU")["verdict"], "pass")
+        self.assertIn("no decision", self.buy("MU")["refused"][0])
+
+    def test_the_second_decides_when_fable_didnt(self):
+        for sym, first, models, why in (("A", None, None, "gave no answer"), ("B", "buy", self.OTHER, "ran on claude-other-1"),
+                                        ("C", "buy", self.FABLE + self.OTHER, "ran on claude-other-1")):
+            d = self.both(first, "pass", models, sym)
+            self.assertEqual((d["agent"], d["verdict"]), ("drift-second", "pass"))
+            self.assertIn(why, d["instead"])
+
+    def test_one_answer_is_enough_and_none_never_fails(self):
+        self.assertIsNone(self.both(None, None, None))
+        d = self.both("buy", None, self.OTHER, "MU")
+        self.assertEqual((d["agent"], d["verdict"], d["other"]), ("drift-decider", "buy", None))
+        self.assertIn("instead", d)
+        self.assertEqual(self.both("buy", "pass", None, "CSCO")["models"], [])  # unknown: the decider still counts
+
+    def test_nothing_is_bought_on_an_answer_alone_and_each_answers_once(self):
+        rid = self.read()
+        drift.facts(rid, self.now, self.at, self.look)
+        drift.decide(self.decision(rid), self.now, self.at)
+        self.assertIn("no decision", self.buy()["refused"][0])
+        with self.assertRaisesRegex(ValueError, "already answered"):
+            drift.decide(self.decision(rid), self.now, self.at)
+
+    def test_a_late_answer_doesnt_count_the_next_day(self):
+        rid = self.read()
+        drift.facts(rid, self.now, self.at, self.look)
+        drift.decide(self.decision(rid), self.now, self.at)
+        self.go(sessions.after(DAY, 1))
+        self.assertEqual(drift.settle(self.now, self.at), [])
+        drift.decide(self.decision(rid, verdict="pass"), self.now, self.at)
+        self.assertEqual([d["verdict"] for d in drift.settle(self.now, self.at)], ["pass"])
+
+    def test_settle_still_lists_the_picks_when_its_run_again(self):
+        self.both(sym="A")
+        self.both(sym="B")
+        for day, left in ((DAY, ["A", "B"]), (sessions.after(DAY, 1), ["B"]), (sessions.after(DAY, 2), [])):
+            self.go(day)
+            self.assertEqual([d["symbol"] for d in drift.settle(self.now, self.at)], left)
+            if day == DAY:
+                self.buy("A")
+        self.assertEqual(len(drift.load("decisions", self.at)), 2)
+
+    def test_facts_with_a_gap_are_looked_up_again(self):
+        rid = self.read()
+        works, self.look.daily = self.look.daily, mock.Mock(side_effect=ConnectionError)
+        self.assertIn("missing", drift.same_facts(rid, self.now, self.at, self.look))
+        self.look.daily = works
+        self.assertNotIn("missing", drift.same_facts(rid, self.now, self.at, self.look))
+
+    def test_both_see_the_same_facts(self):
+        rid = self.read()
+        first = drift.same_facts(rid, self.now, self.at, self.look)
+        self.look.bars = {"ORCL": bar(DAY, close=120.0)}
+        self.assertEqual(drift.same_facts(rid, self.now + timedelta(minutes=20), self.at, self.look), first)
+        self.assertNotEqual(drift.same_facts(rid, self.now + timedelta(hours=2), self.at, self.look), first)
+
+    def test_the_hook_logs_the_models_and_never_the_error_text(self):
+        f = self.at.logs / "agent.jsonl"
+        self.at.logs.mkdir(parents=True, exist_ok=True)
+        f.write_text("\n".join(json.dumps({"type": "assistant", "message": {"model": m}}) for m in
+                               ("claude-fable-5-2", "<synthetic>", "claude-other-1")) + '\n{"type": "user", "message": {}}\n')
+        failed = self.at.logs / "session" / "subagents" / "agent-a1.jsonl"  # where one that ended on an error leaves it
+        failed.parent.mkdir(parents=True)
+        shutil.copy(f, failed)
+        both = ["claude-fable-5-2", "claude-other-1"]
+        with mock.patch.object(drift, "Places", lambda: self.at):
+            for event, models in (({"agent_transcript_path": str(f)}, both),
+                                  ({"transcript_path": str(self.at.logs / "session.jsonl"), "agent_id": "a1"}, both),
+                                  ({"model": "claude-fable-5-2"}, [])):  # the model asked for proves nothing
+                hook.ran({"agent_type": "drift-decider", **event})
+                self.assertEqual(drift.load("answers", self.at)[-1]["models"], models)
+            hook.ran({"agent_type": "Explore", "agent_transcript_path": str(f)})
+        self.assertEqual(len(drift.load("answers", self.at)), 3)
+
+    def test_the_summary_shows_where_they_agreed(self):
+        self.both("buy", "pass", sym="A")
+        self.both("buy", "buy", sym="B")
+        self.both(None, "buy", None, "C")
+        end = sessions.after(DAY, 20)
+        self.look.bars = {"A": bar(end, adj=110.0)}
+        self.go(sessions.after(DAY, 21))
+        outcomes.run(self.now, self.at, self.look)
+        s = outcomes.summary(self.at, self.look)
+        self.assertEqual({k: (g["n"], g["vs_spy_pct"]) for k, g in s["second_opinion"].items()}, {
+            "both_buy": (1, 0.0), "only_the_decider_buys": (1, 10.0), "only_the_second_buys": (0, None), "both_pass": (0, None)})
+        self.assertEqual(s["decider"]["decisions_by_model"], {"claude-fable-5-2": 2, "claude-other-1": 1})
+
+
 class CommandLine(unittest.TestCase):
     def run_fp(self, *args, stdin="", **patches):
         with mock.patch("sys.argv", ["fp", "drift", *args]), mock.patch("sys.stdin", io.StringIO(stdin)), \
@@ -485,7 +606,7 @@ class CommandLine(unittest.TestCase):
     def test_passes_the_agents_answer_and_the_quotes_on(self):
         self.assertEqual(self.run_fp("find", stdin='{"candidates": []}', find=lambda form, now: form), {"candidates": []})
         self.assertEqual(self.run_fp("decide", stdin='[{"symbol": "A"}]',
-                                     decide=lambda f, now: {**f, "verdict": "buy", "p_beats_spy": 0.5})[0]["symbol"], "A")
+                                     decide=lambda f, now, agent: {**f, "verdict": "buy", "p_beats_spy": 0.5})[0]["symbol"], "A")
         self.assertEqual(self.run_fp("buy", "orcl", "--quote", "ORCL=1,2", buy=lambda s, q, now: [s, q]), ["orcl", [1.0, 2.0]])
         self.assertEqual(self.run_fp("exits", "--quote", "A=1,2", run_exits=lambda q, now: q), {"A": [1.0, 2.0]})
         with self.assertRaisesRegex(SystemExit, "needs a symbol and its live quote"):
@@ -512,6 +633,7 @@ class Outcomes(Case):
         self.go(d1)
         drift.facts(rid, self.now, self.at, self.look)
         drift.decide(self.decision(rid), self.now, self.at)
+        drift.settle(self.now, self.at)
         self.go(sessions.after(end, 1))
         outcomes.run(self.now, self.at, self.look)
         got = {r["id"]: r["vs_spy_pct"] for r in drift.load("followed", self.at) if r["sessions"] == 20}

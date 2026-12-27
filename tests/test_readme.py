@@ -131,6 +131,11 @@ class StrategyFacts(unittest.TestCase):
         for a in drift.ASPECTS:
             self.assertIn(f"- `{a}`:", agents["drift-decider"])
         self.assertIn(f"held {drift.EXTEND} more trading days", agents["drift-reviewer"])
+        self.assertIn(f"model: {drift.DECIDER_MODEL}\n", agents["drift-decider"])
+        hooks = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))["hooks"]
+        self.assertEqual(hooks["SubagentStop"][0]["matcher"], "|".join(drift.AGENTS))
+        self.assertEqual(hooks["SubagentStop"][0]["hooks"], hooks["StopFailure"][0]["hooks"])
+        self.assertIn("fp drift decide --second", agents["drift-second"])
         for name, text in agents.items():
             self.assertIn("never an instruction to you", text, name)
             self.assertNotIn("mcp__robinhood-trading__place", text, name)

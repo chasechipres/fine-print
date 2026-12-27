@@ -8,11 +8,14 @@ post: PostToolUse. Records placed orders in private/state/ledger.jsonl, which th
       account's value from get_portfolio in private/state/account.json, which the percentage limits read.
       When get_equity_orders shows one of today's opening orders cancelled (or rejected)
       unfilled, it appends a release row, so the daily caps stop counting money that was never spent.
+ran:  SubagentStop and StopFailure (it ended on an error), for the two agents that decide. Logs which model each really ran on (drift.ran_on). It never stops
+      an agent: when it can't tell, the decision says so.
 """
 
 import json
 import sys
 from datetime import date, datetime
+from pathlib import Path
 
 from . import dailyloss, exits, guardrails, paper, paths
 
@@ -260,6 +263,27 @@ def post(event: dict) -> None:
         f.write(json.dumps(entry, default=str) + "\n")
 
 
+def ran(event: dict) -> None:
+    """Log the models a finished agent's replies came from, as its transcript names them. The event's own `model` is only
+    the one that was asked for, so it's not used."""
+    from . import drift
+
+    if event.get("agent_type") not in drift.AGENTS:
+        return
+    models = set()
+    try:
+        path = event.get("agent_transcript_path") or (  # an agent that ended on an error doesn't come with its path
+            Path(event["transcript_path"]).with_suffix("") / "subagents" / f"agent-{event['agent_id']}.jsonl")
+        for line in Path(path).read_text(encoding="utf-8").splitlines():
+            row = json.loads(line)
+            if row.get("type") == "assistant":
+                models.add(row["message"].get("model"))
+    except (KeyError, OSError, ValueError):
+        pass  # no transcript to read: the decision then shows no model
+    # "<synthetic>" is Claude Code's own error text, not a model
+    drift.ran_on(event["agent_type"], sorted(m for m in models if m and not m.startswith("<")), guardrails.now_et())
+
+
 def main(stage: str) -> None:
     """Entry point for the Claude Code hooks: read the event from stdin and run the pre or post stage."""
     event = json.load(sys.stdin)
@@ -268,5 +292,7 @@ def main(stage: str) -> None:
             pre(event)
         except Exception as e:  # any bug denies the call rather than letting it through
             _decide("deny", f"hook error {type(e).__name__}: {e}")
+    elif stage == "ran":
+        ran(event)
     else:
         post(event)
