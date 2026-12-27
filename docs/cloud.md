@@ -47,7 +47,7 @@ claude                                     # then: /login, /setup
 - **Then the steps only you can do:** `/mcp` → robinhood-trading → Authenticate (it opens in the desktop's
   Chrome), and the news keys: put `FP_SEC_USER_AGENT`, `ALPACA_API_KEY_ID` and `ALPACA_API_SECRET_KEY` in
   `~/fine-print/.env` (git-ignored) with your own editor, then check them with `uv run fp news NVDA --hours 72`.
-- **Paper only:** `uv run fp paper start --cash <amount>` starts the account Drift trades in, and the hook refuses every real
+- **Paper only:** `uv run fp paper start --cash <amount>` starts the account the bot trades in, and the hook refuses every real
   order; it syncs through your private repo like the rest of your data.
 - **Start the day:** `/trading-day`. From then on the session schedules its own runs each day, as on any
   machine. Use the [session-start command](running.md#using-more-than-one-machine) whenever you restart it.

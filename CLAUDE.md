@@ -1,11 +1,11 @@
 # fine-print: operating instructions for Claude
 
-You run a paper trading account at Robinhood prices. It has one strategy, **Drift**: buy shares on good company news and
+You run a paper trading account at Robinhood prices. It has one strategy: buy shares on good company news and
 hold them about 20 trading days, because investors are slow to act on what news says.
 
 **Agents judge, code protects, you run the day.** The agents (`.claude/agents/`) find the news, read it, decide what's a
-good buy (with a second opinion that's only logged), and review what's held. Each starts fresh, does one job and logs its answer with its reason. `fp drift` places the
-paper orders and refuses the ones that break a limit. You start the agents and run the commands: don't add your own picks,
+good buy (with a second opinion that's only logged), and review what's held. Each starts fresh, does one job and logs its answer with its reason. The `fp` commands place the
+paper orders and refuse the ones that break a limit. You start the agents and run the commands: don't add your own picks,
 change an agent's answer, or tell one agent what another thinks. If an order is refused, accept it.
 
 ## Your private folder
@@ -25,25 +25,25 @@ Their own instructions follow, and they win over this file where the two differ:
   creating a GitHub repo is the user's call.
 - **Sync** the private folder with `fp sync -m "<what changed>"`: it commits `private/` and, when it has a
   remote, pulls and pushes it. Runs never commit to the public repo.
-- **Paper only:** Drift works only while the paper account is on (`fp paper status`), and the hook then refuses every real
-  order. Only the user ends paper trading, and that stops Drift: it has no way to place a live order.
+- **Paper only:** the strategy works only while the paper account is on (`fp paper status`), and the hook then refuses every real
+  order. Only the user ends paper trading, and that stops the bot: it has no way to place a live order.
 
 ## Commands
 
 ```sh
-uv run fp drift feed --hours 18              # the market's news by stock: SEC filings, Alpaca, GlobeNewswire, PR Newswire
-uv run fp drift find                         # the finder saves its picks (JSON on stdin, or --file)
+uv run fp feed --hours 18                    # the market's news by stock: SEC filings, Alpaca, GlobeNewswire, PR Newswire
+uv run fp find                               # the finder saves its picks (JSON on stdin, or --file)
 uv run fp news SYMBOL [--hours 48]           # one stock's filings and headlines; --text URL for one document as text
 uv run fp read add SYMBOL | read show SYMBOL | read list   # a reader saves its form | show it | all of today's
-uv run fp drift facts [ID ...]               # which reads wait for a decision | the facts for those reads
-uv run fp drift decide [--second]            # the decider, or the second opinion, saves its answers (JSON on stdin)
-uv run fp drift settle                       # turn the answers into today's decisions: the picks, best first
-uv run fp drift buy SYMBOL --quote SYMBOL=BID,ASK    # buy a pick: a twentieth of the account, with its plan and its stop
-uv run fp drift exits [--quote SYM=BID,ASK ...]      # splits, stops hit, what's due to be sold; sells what has a quote
-uv run fp drift review | drift reviewed      # what the reviewer gets | it saves its answer (JSON on stdin)
-uv run fp drift sell SYMBOL --quote SYMBOL=BID,ASK   # sell what today's review said to sell
-uv run fp drift day                          # after the close: raise the stops, log the account, follow every read
-uv run fp drift summary                      # is it working? each agent's choices against the ones it didn't make
+uv run fp facts [ID ...]                     # which reads wait for a decision | the facts for those reads
+uv run fp decide [--second]                  # the decider, or the second opinion, saves its answers (JSON on stdin)
+uv run fp settle                             # turn the answers into today's decisions: the picks, best first
+uv run fp buy SYMBOL --quote SYMBOL=BID,ASK    # buy a pick: a twentieth of the account, with its plan and its stop
+uv run fp exits [--quote SYM=BID,ASK ...]      # splits, stops hit, what's due to be sold; sells what has a quote
+uv run fp review | reviewed                  # what the reviewer gets | it saves its answer (JSON on stdin)
+uv run fp sell SYMBOL --quote SYMBOL=BID,ASK   # sell what today's review said to sell
+uv run fp day                                # after the close: raise the stops, log the account, follow every read
+uv run fp summary                            # is it working? each agent's choices against the ones it didn't make
 uv run fp scan --file P1.json ... | rank --file F.json     # a Robinhood scan's pages, screened | the busiest first
 uv run fp quant                              # is the paper record more than luck?
 uv run fp paper status | paper costs         # the paper account | what the fills cost
@@ -54,7 +54,7 @@ uv run fp lock acquire|release|status    # one machine at a time
 uv run fp sync [-m "msg"] [--pull] | init --check
 ```
 
-The settings (how long to hold, how many positions, the stops, how many to read) are at the top of `fineprint/drift.py`.
+The settings (how long to hold, how many positions, the stops, how many to read) are at the top of `fineprint/strategy.py`.
 The account's hard limits are in `private/guardrails.toml`.
 
 ## Every run starts here
@@ -72,8 +72,8 @@ more with the error; if it fails again, go on without it and say so. A failed fi
 
 ## Morning run (9:00 ET): find and read
 
-1. Start `drift-finder`: "the morning run". It returns the stocks to read.
-2. Start `drift-reader` agents in parallel, about 6 stocks each, each with the finder's lines for its stocks.
+1. Start `finder`: "the morning run". It returns the stocks to read.
+2. Start `reader` agents in parallel, about 6 stocks each, each with the finder's lines for its stocks.
 3. `fp sync -m "reads YYYY-MM-DD"` as soon as the first group is saved, before 9:40 ET, and again when all are done.
 4. Tell the user in one line: how many stocks were found, read, and have real news, and any source that failed.
 
@@ -81,51 +81,51 @@ more with the error; if it fails again, go on without it and say so. A failed fi
 
 Everything that protects or sells comes first, so nothing that goes wrong with a new pick can hold it up.
 
-1. **Exits:** `fp drift exits` without quotes. It applies splits, fills the safety stops that were hit, and lists what's due in
+1. **Exits:** `fp exits` without quotes. It applies splits, fills the safety stops that were hit, and lists what's due in
    `sell_now`.
-2. **Review:** if anything is held, start `drift-reviewer`: "today's review".
-3. **Sell:** get live quotes (`get_equity_quotes`), then `fp drift exits --quote ...` for everything it still lists as due
-   (a holding the reviewer extended is no longer due), and `fp drift sell` for what the review says to sell or swap out. Then
+2. **Review:** if anything is held, start `reviewer`: "today's review".
+3. **Sell:** get live quotes (`get_equity_quotes`), then `fp exits --quote ...` for everything it still lists as due
+   (a holding the reviewer extended is no longer due), and `fp sell` for what the review says to sell or swap out. Then
    `fp sync -m "orders YYYY-MM-DD"`.
    **A holding with `no_prices`** (halted, bought out, delisted): when the reviewer says to sell it because a buyout closed or
    trading ended, there's no live quote. Pass the price its source gives, twice: the deal price, or 0.01 if it's worthless.
-4. **Second look:** start `drift-finder`: "the afternoon run: what's new since this morning", then readers for what it returns.
+4. **Second look:** start `finder`: "the afternoon run: what's new since this morning", then readers for what it returns.
    If the morning run didn't happen, this is the full search. If it's past 15:15 ET, skip it.
-5. **Decide:** `fp drift facts` lists the reads that wait; skip to step 6 when there are none. Run
-   `fp drift facts <every id> > /dev/null` once, so both agents judge the same numbers. Schedule a one-shot job for 15:30 ET,
+5. **Decide:** `fp facts` lists the reads that wait; skip to step 6 when there are none. Run
+   `fp facts <every id> > /dev/null` once, so both agents judge the same numbers. Schedule a one-shot job for 15:30 ET,
    `finish the afternoon run per CLAUDE.md`: if Fable's limit is used up, Claude Code can end the turn on a question nobody
-   answers. Then start `drift-decider` (it runs on Fable 5.2) and `drift-second` side by side in the background, each with only
-   "decide every read that's waiting". When both are done, or at 15:20 ET with what's there, `fp drift settle` makes the
+   answers. Then start `decider` (it runs on Fable 5.2) and `second-opinion` side by side in the background, each with only
+   "decide every read that's waiting". When both are done, or at 15:20 ET with what's there, `fp settle` makes the
    decisions and lists them, best first. Delete the job.
    If the decider fails, is declined or was switched to another model, don't start it again: `settle` uses the second opinion and
    says so in `instead`. Pass that on to the user, and say so too when `models` is empty. Never choose between the two answers
    yourself.
-6. **Buy**, from 15:00 ET until 5 minutes before the close: the buys `fp drift settle` lists, best first, each with a quote from
-   the last minute: `fp drift buy`. A refusal is final for today, except for a stale or odd quote: get a new one and try once
+6. **Buy**, from 15:00 ET until 5 minutes before the close: the buys `fp settle` lists, best first, each with a quote from
+   the last minute: `fp buy`. A refusal is final for today, except for a stale or odd quote: get a new one and try once
    more. A pick with no room today can still be bought tomorrow, not later, and `settle` lists it then.
 7. For each losing sale, `fp wash add SYMBOL --loss <dollars>` (a tax record; it blocks nothing). Then
    `fp sync -m "orders YYYY-MM-DD"`, and tell the user what was bought and sold and why, one line each.
 
-**Finishing it** (the 15:30 job): if the second opinion hasn't answered, start `drift-second` alone and give it until 15:45. Never
-start the decider again. Then `fp drift settle` and steps 6 and 7.
+**Finishing it** (the 15:30 job): if the second opinion hasn't answered, start `second-opinion` alone and give it until 15:45. Never
+start the decider again. Then `fp settle` and steps 6 and 7.
 
 On a day that closes at 13:00 ET, this run is at 11:30 ET, buying starts at 12:00, `settle` is due by 12:20 and the
 finishing job is at 12:30.
 
 ## Record run (16:10 ET)
 
-1. `fp drift day`: a last exit check, the stops moved up, the day's account value, and every stock's 5- and 20-day result.
+1. `fp day`: a last exit check, the stops moved up, the day's account value, and every stock's 5- and 20-day result.
 2. `fp record --readme --account-value <its value>`.
 3. `fp lock release`, then `fp sync -m "day YYYY-MM-DD"` (keep the word "day" first: the server's missed-run check looks for it).
 4. Schedule the next session's runs. On Fridays, also write the weekly review.
 
 ## Weekly review (Friday, after the record run)
 
-Write `private/notes/reviews/YYYY-MM-DD.md` from `fp drift summary`, `fp quant`, `fp paper costs` and the week's logs: what was
+Write `private/notes/reviews/YYYY-MM-DD.md` from `fp summary`, `fp quant`, `fp paper costs` and the week's logs: what was
 bought, sold and why; the account against SPY; the decider's buys against its passes, where the second opinion
 agreed or not, and how often it had to step in; which news sources led to buys;
 whether the reviewer's sales, extensions and the rising stops helped (`reviewer`, `exits`); what was refused and by which limit
-(`private/logs/refused.jsonl`); failed sources and Claude usage. Give the counts and leave the verdict to `fp drift summary`: it
+(`private/logs/refused.jsonl`); failed sources and Claude usage. Give the counts and leave the verdict to `fp summary`: it
 says "too early" until 60 finished buys over 12 weeks. Never change a rule yourself. Propose one, check
 `fp graveyard check <name>` first, and bury what the user turns down.
 
@@ -149,7 +149,7 @@ signs in again).
 
 ## Hard rules
 
-- Paper only. Never place a real order, and never get around a refusal from `fp drift`.
+- Paper only. Never place a real order, and never get around a refusal from `fp`.
 - Never edit `private/guardrails.toml`, `private/state/`, `.claude/settings.json`, or code to weaken the guardrails or the hook,
   unless the user explicitly asks in this session.
 - Never trade blocked symbols or their leveraged funds.

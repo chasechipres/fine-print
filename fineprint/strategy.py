@@ -1,9 +1,9 @@
-"""Drift: buy shares on good news and hold them HOLD sessions, because investors are slow to act on what the news says.
+"""The strategy: buy shares on good news and hold them HOLD sessions, because investors are slow to act on what the news says.
 The paper account's only strategy. Nothing here can place a live order.
 
 Agents (.claude/agents/) do the judging, each with its own job, and each one's answer is logged with its reason:
 
-    finder    which stocks have news worth reading (`fp drift feed`, `find`)          -> logs/finds.jsonl
+    finder    which stocks have news worth reading (`fp feed`, `find`)                -> logs/finds.jsonl
     reader    what the news says, as a fixed form with quotes (`fp read add`)         -> private/reads/
     decider   is it a good buy for the whole hold? It starts fresh, gets the read's facts without the reader's
               opinions plus what code measured (`facts`), and argues against the buy first (`decide`). A second
@@ -56,18 +56,19 @@ FRESH_MIN = 10
 MAX_QUOTE_GAP_PCT = 3.0    # between the quote and the second source
 OFFERING_DAYS = 180
 SOURCES = ("sec", "headlines", "wires", "scan", "earnings", "search")
-DECIDER_MODEL = "claude-fable-5-2"  # what .claude/agents/drift-decider.md asks for
-AGENTS = ("drift-decider", "drift-second")
+DECIDER_MODEL = "claude-fable-5-2"  # what .claude/agents/decider.md asks for
+AGENTS = ("decider", "second-opinion")
+RENAMED = {"drift-decider": "decider", "drift-second": "second-opinion"}  # in answers logged before the rename
 SAME_FACTS_MIN = 60        # both get the facts looked up once, so they judge the same numbers
 ASPECTS = ("news_lasts", "not_priced_in", "earnings", "dilution", "trading_cost", "market_and_holdings")
 LEANS = ("for", "neutral", "against")
 UNTRADABLE = {"halt", "delisting"}
-TAG = "[drift]"
+TAG = "[fine-print]"
 
 
 @dataclass
 class Places:
-    """The files Drift reads and writes (tests point them at a temporary folder)."""
+    """The files the strategy reads and writes (tests point them at a temporary folder)."""
     logs: Path = paths.LOGS
     reads: Path = paths.READS
     plans: Path = exits.PLANS
@@ -104,11 +105,12 @@ class Look:
 
 
 def load(name: str, at: Places | None = None) -> list[dict]:
-    """Every row of one of Drift's logs ("finds", "facts", "answers", "decisions", "reviews", "stops", "refused", "account"), oldest first."""
+    """Every row of one of the strategy's logs ("finds", "facts", "answers", "decisions", "reviews", "stops", "refused", "account"), oldest first."""
     f = (at or Places()).logs / f"{name}.jsonl"
     if not f.exists():
         return []
-    return [json.loads(line) for line in f.read_text(encoding="utf-8").splitlines() if line.strip()]
+    rows = [json.loads(line) for line in f.read_text(encoding="utf-8").splitlines() if line.strip()]
+    return [{**r, "agent": RENAMED.get(r["agent"], r["agent"])} if "agent" in r else r for r in rows]
 
 
 def _append(name: str, rows: list[dict], at: Places) -> None:
@@ -335,12 +337,12 @@ def decide(form: dict, now: datetime, at: Places | None = None, agent: str = AGE
     read = reads.load(rid, at.reads)
     sym = read["ticker"]
     if rid not in decidable(now, at):
-        raise ValueError(f"{rid} isn't waiting for a decision (`fp drift facts` lists the ones that are)")
+        raise ValueError(f"{rid} isn't waiting for a decision (`fp facts` lists the ones that are)")
     if agent in _answers(rid, read["revision"], now, at):
         raise ValueError(f"{sym}: already answered")
     known = [f for f in load("facts", at) if f["read"] == rid and f["revision"] == read["revision"]]
     if not known:
-        raise ValueError(f"look at the facts first: fp drift facts {rid}")
+        raise ValueError(f"look at the facts first: fp facts {rid}")
     if form.get("verdict") not in ("buy", "pass"):
         raise ValueError(f"{sym}: verdict is buy or pass")
     p = form.get("p_beats_spy")
@@ -410,7 +412,7 @@ def _pct(a: float, b: float) -> float:
 
 def _paper_on(at: Places) -> None:
     if not paper.active(at.paper):
-        raise ValueError("paper trading isn't on, and Drift never places live orders")
+        raise ValueError("paper trading isn't on, and the bot never places live orders")
 
 
 def _plans(at: Places) -> list[dict]:

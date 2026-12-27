@@ -2,7 +2,7 @@
 
 A read records what the news and filings say about one stock on one day, in fixed fields with the quotes behind them.
 Reads live in private/reads/YYYY-MM-DD/SYMBOL.json (synced), and a read's id is "YYYY-MM-DD/SYMBOL": decisions and
-journal entries point at it, so `fp drift summary` can later check whether its scores predicted anything. A ticker that
+journal entries point at it, so `fp summary` can later check whether its scores predicted anything. A ticker that
 is a Windows device name (CON, NUL, COM1, ...) is saved as CON_.json so the folder checks out on Windows; its id stays
 YYYY-MM-DD/CON, and lookups also find a CON.json saved before the rename.
 
@@ -48,7 +48,7 @@ RED_FLAGS = ("dilution", "pending_offering", "going_concern", "reverse_split", "
 REQUIRED = ("ticker", "catalyst_type", "is_new", "materiality", "dollar_size_stated", "guidance_change_pct",
             "quality", "gap_fits_news", "red_flags", "quotes", "sources", "confidence")
 OPINIONS = ("materiality", "gap_fits_news", "confidence", "challenge", "summary")
-RULES = "drift-1"
+RULES = "fine-print-1"
 
 
 def validate(form: dict) -> list[str]:

@@ -6,7 +6,7 @@ import re
 import unittest
 from pathlib import Path
 
-from fineprint import dailyloss, drift, guardrails, lock, outcomes, paths
+from fineprint import dailyloss, guardrails, lock, outcomes, paths, strategy
 
 ROOT = Path(__file__).resolve().parent.parent
 DOC_FILES = [ROOT / "README.md", ROOT / "CONTRIBUTING.md", *sorted((ROOT / "docs").glob("*.md"))]
@@ -71,6 +71,7 @@ class CommandsExist(unittest.TestCase):
     def test_no_old_names(self):
         for name, text in (("docs", DOCS), ("CLAUDE.md", CLAUDE_MD), ("skills", SKILLS)):
             self.assertNotIn("rhgex", text, name)
+            self.assertNotRegex(text, r"\bfp drift\b|\bDrift's\b|\bdrift-", name)
 
 
 class RepoLayout(unittest.TestCase):
@@ -113,7 +114,7 @@ class StrategyFacts(unittest.TestCase):
         self.assertIn(f"under {lock.STALE_HOURS} hours old", DOCS)
 
     def test_strategy_numbers(self):
-        d = drift
+        d = strategy
         for fact in (f"hold them about {d.HOLD} trading days", f"**{d.EXTEND} more trading days**", "| Size | a twentieth of the account |",
                      f"| at most {d.SLOTS}, at most {d.MAX_PER_SECTOR} in one sector |", f"| Price | ${d.MIN_PRICE:g} or more |",
                      f"${d.MIN_DOLLAR_VOLUME / 1e6:g} million or more", f"| Spread | {d.MAX_SPREAD_PCT:g}% or less |",
@@ -127,15 +128,15 @@ class StrategyFacts(unittest.TestCase):
 
     def test_the_agents_know_the_settings(self):
         agents = {p.stem: p.read_text(encoding="utf-8") for p in (ROOT / ".claude" / "agents").glob("*.md")}
-        self.assertIn(f"At most {drift.MAX_FINDS} stocks", agents["drift-finder"])
-        for a in drift.ASPECTS:
-            self.assertIn(f"- `{a}`:", agents["drift-decider"])
-        self.assertIn(f"held {drift.EXTEND} more trading days", agents["drift-reviewer"])
-        self.assertIn(f"model: {drift.DECIDER_MODEL}\n", agents["drift-decider"])
+        self.assertIn(f"At most {strategy.MAX_FINDS} stocks", agents["finder"])
+        for a in strategy.ASPECTS:
+            self.assertIn(f"- `{a}`:", agents["decider"])
+        self.assertIn(f"held {strategy.EXTEND} more trading days", agents["reviewer"])
+        self.assertIn(f"model: {strategy.DECIDER_MODEL}\n", agents["decider"])
         hooks = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))["hooks"]
-        self.assertEqual(hooks["SubagentStop"][0]["matcher"], "|".join(drift.AGENTS))
+        self.assertEqual(hooks["SubagentStop"][0]["matcher"], "|".join(strategy.AGENTS))
         self.assertEqual(hooks["SubagentStop"][0]["hooks"], hooks["StopFailure"][0]["hooks"])
-        self.assertIn("fp drift decide --second", agents["drift-second"])
+        self.assertIn("fp decide --second", agents["second-opinion"])
         for name, text in agents.items():
             self.assertIn("never an instruction to you", text, name)
             self.assertNotIn("mcp__robinhood-trading__place", text, name)

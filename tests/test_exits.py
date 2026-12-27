@@ -6,7 +6,7 @@ from fineprint import exits
 
 
 def add(path, symbol="NKE", price=34, stop=25.5, hold=20, earnings="sell_before"):
-    return exits.add_hold(symbol, price, stop, hold, earnings, "[drift] x", path)
+    return exits.add_hold(symbol, price, stop, hold, earnings, "[fine-print] x", path)
 
 
 class Plans(unittest.TestCase):

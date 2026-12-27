@@ -1,5 +1,5 @@
 """What to read: recent SEC filings and headlines for one stock (`fp news`), and today's news across the whole market
-(`fp drift feed`, what the finder agent starts from).
+(`fp feed`, what the finder agent starts from).
 
 Robinhood's MCP has scans, quotes, bars and filings, but its filings show up hours late and it has no news, so
 the read step gets its text here. Both sources are read-only and free:

@@ -24,10 +24,10 @@ open and the computer awake. To run it around the clock without leaving your own
 The tools work on their own too:
 
 ```sh
-uv run fp drift summary                         # is it working? each agent against what it turned down
-uv run fp drift exits                           # what's held, and what's due (sells nothing without a quote)
-uv run fp drift facts                           # the reads waiting for a decision
-uv run fp drift feed --hours 6                  # the market's news by stock, and which sources failed
+uv run fp summary                               # is it working? each agent against what it turned down
+uv run fp exits                                 # what's held, and what's due (sells nothing without a quote)
+uv run fp facts                                 # the reads waiting for a decision
+uv run fp feed --hours 6                        # the market's news by stock, and which sources failed
 uv run fp news ORCL --hours 36                  # one stock's filings and headlines
 uv run fp read list                             # today's reads
 uv run fp paper status                          # the paper account
@@ -46,11 +46,11 @@ flowchart TD
     A["9:00 morning run<br/>finder: up to 30 stocks a day"] --> R["readers, side by side<br/>one form per stock"]
     R --> E["14:30 afternoon run<br/>stops hit, what's due"]
     E --> V["reviewer: keep, sell,<br/>extend, raise a stop, swap"]
-    V --> S["sell<br/>fp drift exits · sell"]
+    V --> S["sell<br/>fp exits · sell"]
     S --> N["what's new since this morning?<br/>finder + readers again"]
     N --> D{"decider, and a second opinion<br/>a good buy for 20 days?"}
     D -->|pass| K["logged with its reason,<br/>followed like the buys"]
-    D -->|buy| B["buy in the last hour<br/>fp drift settle · buy"]
+    D -->|buy| B["buy in the last hour<br/>fp settle · buy"]
     B --> C["16:10 record run<br/>raise stops · log the account · fp sync"]
     K --> C
 ```
@@ -59,7 +59,7 @@ The full rules are in [CLAUDE.md](../CLAUDE.md).
 
 ## The paper account
 
-`fp paper start --cash 10000` starts a paper account in `private/state/paper_account.json`. Drift trades only there, and while it's
+`fp paper start --cash 10000` starts a paper account in `private/state/paper_account.json`. The bot trades only there, and while it's
 active the hook refuses every real order. Shares are bought at the live ask and sold at the bid. A stop fills at its level, or at the
 day's open when the stock opened below it. Splits are carried over. The paper account syncs through your private repo, so every
 machine sees the same one: a command that changes it pulls first, and refuses while another machine holds the session lock.
@@ -136,8 +136,8 @@ time with `uv run fp record --readme --account-value 1000`, or ask Claude "how a
 | Symptom | Fix |
 |---|---|
 | Every order is denied: "private/guardrails.toml is missing" | Set up your private folder: `/setup` (or `uv run fp init`). |
-| Every real order is denied: "paper trading is on" | Working as intended: Drift trades only on paper. |
-| `fp drift buy` says there's no price to check the quote against | Yahoo is down or behind. It won't buy without a second price; try again before the close, or tomorrow. |
+| Every real order is denied: "paper trading is on" | Working as intended: the bot trades only on paper. |
+| `fp buy` says there's no price to check the quote against | Yahoo is down or behind. It won't buy without a second price; try again before the close, or tomorrow. |
 | `fp sync` says "pull failed" | Two machines changed the same private file. Resolve it in `private/` by hand (ask Claude to explain the conflict, not to merge `state/`). |
 | Every Robinhood call says "guardrail hook failed to run" | The venv is missing: run `uv sync` in the repo folder. |
 | `fp news` reports `filings_error` or `news_error` | A key is missing or wrong; the error names which ([News and filings](setup.md#news-and-filings)). |

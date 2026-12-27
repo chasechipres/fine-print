@@ -1,4 +1,4 @@
-"""Drift end to end on a temporary folder: the agents' answers, what code refuses, the orders, and the exits."""
+"""The strategy end to end on a temporary folder: the agents' answers, what code refuses, the orders, and the exits."""
 
 import contextlib
 import io
@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 import fineprint
-from fineprint import drift, exits, guardrails, hook, outcomes, paper, reads, sessions
+from fineprint import exits, guardrails, hook, outcomes, paper, reads, record, sessions, setupstop, strategy
 from tests import template_guardrails
 from tests.test_reads import form
 
@@ -32,7 +32,7 @@ def flat(first: date, last: date, px=100.0) -> dict:
     return out
 
 
-class Fake(drift.Look):
+class Fake(strategy.Look):
     """Every stock trades flat at $100; tests change what they need."""
 
     def __init__(self):
@@ -67,7 +67,7 @@ class Case(unittest.TestCase):
     def setUp(self):
         d = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, d)
-        self.at = drift.Places(d / "logs", d / "reads", d / "plans.json", d / "logs" / "journal.jsonl", d / "paper.json")
+        self.at = strategy.Places(d / "logs", d / "reads", d / "plans.json", d / "logs" / "journal.jsonl", d / "paper.json")
         self.look, self.cfg = Fake(), template_guardrails()
         paper.start(10_000, self.at.paper, now="2026-12-08T06:00:00")
         self.go(DAY)
@@ -82,7 +82,7 @@ class Case(unittest.TestCase):
             self.addCleanup(p.stop)
         clock = mock.Mock(wraps=datetime, now=lambda tz=None: self.now if tz else self.now.replace(tzinfo=None))
         clock.fromisoformat = datetime.fromisoformat
-        for module in (exits, drift):
+        for module in (exits, strategy):
             p = mock.patch.object(module, "datetime", clock)
             p.start()
             self.addCleanup(p.stop)
@@ -93,19 +93,19 @@ class Case(unittest.TestCase):
     def decision(self, rid, **kw):
         return {"read": rid, "case_against": "the raise is small", "p_beats_spy": 0.58, "earnings_plan": "sell_before",
                 "verdict": "buy", "why": "guidance raised 8%, stock up 3%",
-                "aspects": {a: {"lean": "for", "why": "looked"} for a in drift.ASPECTS}, **kw}
+                "aspects": {a: {"lean": "for", "why": "looked"} for a in strategy.ASPECTS}, **kw}
 
     def decide(self, sym="ORCL", **kw):
         rid = self.read(sym)
-        drift.facts(rid, self.now, self.at, self.look)
-        drift.decide(self.decision(rid, **kw), self.now, self.at)
-        return drift.settle(self.now, self.at)
+        strategy.facts(rid, self.now, self.at, self.look)
+        strategy.decide(self.decision(rid, **kw), self.now, self.at)
+        return strategy.settle(self.now, self.at)
 
     def buy(self, sym="ORCL", quote=QUOTE):
-        return drift.buy(sym, quote, self.now, self.at, self.look, self.cfg)
+        return strategy.buy(sym, quote, self.now, self.at, self.look, self.cfg)
 
     def exits(self, **quotes):
-        return drift.run_exits(quotes, self.now, self.at, self.look, self.cfg)
+        return strategy.run_exits(quotes, self.now, self.at, self.look, self.cfg)
 
     def held(self):
         return paper.load(self.at.paper)["positions"]
@@ -113,11 +113,11 @@ class Case(unittest.TestCase):
 
 class Finder(Case):
     def test_logs_what_it_chose_and_what_it_left_out(self):
-        got = drift.find({"candidates": [{"symbol": "orcl", "source": "sec", "why": "raised guidance"}],
+        got = strategy.find({"candidates": [{"symbol": "orcl", "source": "sec", "why": "raised guidance"}],
                           "left_out": [{"symbol": "MU", "source": "scan", "why": "no news"}]}, self.now, self.at)
         self.assertEqual(got, {"to_read": ["ORCL"], "left_out": 1})
         # the afternoon can pick up what the morning left out, but never logs a stock twice
-        again = drift.find({"candidates": [{"symbol": "MU", "source": "wires", "why": "a contract"},
+        again = strategy.find({"candidates": [{"symbol": "MU", "source": "wires", "why": "a contract"},
                                            {"symbol": "ORCL", "source": "sec", "why": "again"}]}, self.now, self.at)
         self.assertEqual(again["to_read"], ["MU"])
 
@@ -125,16 +125,16 @@ class Finder(Case):
         for row in ({"symbol": "TQQQ", "source": "scan", "why": "x"}, {"symbol": "MU", "source": "a tip", "why": "x"},
                     {"symbol": "MU", "source": "scan", "why": " "}, {"symbol": "../x", "source": "scan", "why": "x"}):
             with self.assertRaises(ValueError):
-                drift.find({"candidates": [row]}, self.now, self.at)
-        many = [{"symbol": f"A{i}", "source": "scan", "why": "x"} for i in range(drift.MAX_FINDS + 1)]
+                strategy.find({"candidates": [row]}, self.now, self.at)
+        many = [{"symbol": f"A{i}", "source": "scan", "why": "x"} for i in range(strategy.MAX_FINDS + 1)]
         with self.assertRaisesRegex(ValueError, "the most is"):
-            drift.find({"candidates": many}, self.now, self.at)
-        self.assertEqual(drift.load("finds", self.at), [])
+            strategy.find({"candidates": many}, self.now, self.at)
+        self.assertEqual(strategy.load("finds", self.at), [])
 
 
 class Decider(Case):
     def test_the_facts_leave_out_what_the_reader_thinks(self):
-        f = drift.facts(self.read(summary="great news"), self.now, self.at, self.look)
+        f = strategy.facts(self.read(summary="great news"), self.now, self.at, self.look)
         self.assertFalse(set(reads.OPINIONS) & set(f["news"]))
         self.assertIn("quotes", f["news"])
         self.assertEqual(f["price"]["since_the_news_pct"], 0.0)
@@ -143,15 +143,15 @@ class Decider(Case):
 
     def test_a_failed_lookup_is_named_not_guessed(self):
         self.look.fundamentals = mock.Mock(side_effect=ConnectionError("down"))
-        f = drift.facts(self.read(), self.now, self.at, self.look)
+        f = strategy.facts(self.read(), self.now, self.at, self.look)
         self.assertNotIn("company", f)
         self.assertIn("company: ConnectionError", f["missing"][0])
 
     def test_an_earnings_report_inside_the_hold_is_flagged(self):
-        self.look.report = sessions.after(DAY, drift.HOLD)
-        self.assertTrue(drift.facts(self.read(), self.now, self.at, self.look)["earnings_report"]["inside_the_hold"])
-        self.look.report = sessions.after(DAY, drift.HOLD + 1)
-        self.assertFalse(drift.facts(self.read("MU"), self.now, self.at, self.look)["earnings_report"]["inside_the_hold"])
+        self.look.report = sessions.after(DAY, strategy.HOLD)
+        self.assertTrue(strategy.facts(self.read(), self.now, self.at, self.look)["earnings_report"]["inside_the_hold"])
+        self.look.report = sessions.after(DAY, strategy.HOLD + 1)
+        self.assertFalse(strategy.facts(self.read("MU"), self.now, self.at, self.look)["earnings_report"]["inside_the_hold"])
 
     def test_waiting_reads_are_real_news_from_today_or_the_last_session(self):
         old = self.read("OLD")
@@ -159,22 +159,22 @@ class Decider(Case):
         self.read("NONE", catalyst_type="none_found")
         self.read("DULL", materiality=1)
         self.read("NEW", materiality=2)
-        self.assertEqual(drift.decidable(self.now, self.at), [old, "2026-12-09/NEW"])
+        self.assertEqual(strategy.decidable(self.now, self.at), [old, "2026-12-09/NEW"])
         self.go(sessions.after(DAY, 2))
-        self.assertNotIn(old, drift.decidable(self.now, self.at))
+        self.assertNotIn(old, strategy.decidable(self.now, self.at))
 
     def test_a_decision_needs_the_facts_a_case_against_and_every_aspect_and_is_made_once(self):
         rid = self.read()
         with self.assertRaisesRegex(ValueError, "look at the facts first"):
-            drift.decide(self.decision(rid), self.now, self.at)
-        drift.facts(rid, self.now, self.at, self.look)
+            strategy.decide(self.decision(rid), self.now, self.at)
+        strategy.facts(rid, self.now, self.at, self.look)
         for bad in ({"case_against": ""}, {"aspects": {}}, {"p_beats_spy": 58}, {"verdict": "maybe"}, {"earnings_plan": None}):
             with self.assertRaises(ValueError):
-                drift.decide(self.decision(rid, **bad), self.now, self.at)
-        drift.decide(self.decision(rid), self.now, self.at)
-        drift.settle(self.now, self.at)
+                strategy.decide(self.decision(rid, **bad), self.now, self.at)
+        strategy.decide(self.decision(rid), self.now, self.at)
+        strategy.settle(self.now, self.at)
         with self.assertRaisesRegex(ValueError, "isn't waiting"):
-            drift.decide(self.decision(rid), self.now, self.at)
+            strategy.decide(self.decision(rid), self.now, self.at)
 
 
 class Buying(Case):
@@ -215,13 +215,13 @@ class Buying(Case):
         self.assertEqual(exits.load(self.at.plans), [])
 
     def test_a_thin_stock_and_a_halted_one_are_refused(self):
-        with mock.patch.object(drift, "MIN_DOLLAR_VOLUME", 1e9):
+        with mock.patch.object(strategy, "MIN_DOLLAR_VOLUME", 1e9):
             self.decide()
             self.assertIn("traded a day is under", self.buy()["refused"][0])
         rid = self.read("MU", red_flags=["halt"])
-        drift.facts(rid, self.now, self.at, self.look)
-        drift.decide(self.decision(rid), self.now, self.at)
-        drift.settle(self.now, self.at)
+        strategy.facts(rid, self.now, self.at, self.look)
+        strategy.decide(self.decision(rid), self.now, self.at)
+        strategy.settle(self.now, self.at)
         self.assertEqual(self.buy("MU")["refused"], ["halt"])
 
     def test_without_an_earnings_date_it_only_buys_to_hold_through(self):
@@ -234,9 +234,9 @@ class Buying(Case):
     def test_a_report_the_read_is_about_isnt_ahead(self):
         self.look.report = DAY  # Yahoo still lists this morning's report
         rid = self.read(catalyst_type="earnings", quality="operational")
-        drift.facts(rid, self.now, self.at, self.look)
-        drift.decide(self.decision(rid), self.now, self.at)
-        drift.settle(self.now, self.at)
+        strategy.facts(rid, self.now, self.at, self.look)
+        strategy.decide(self.decision(rid), self.now, self.at)
+        strategy.settle(self.now, self.at)
         self.assertIn("bought", self.buy())
         self.assertEqual(self.exits()["sell_now"], {})
 
@@ -249,12 +249,12 @@ class Buying(Case):
         self.assertEqual(self.buy()["refused"], ["sold since it was picked"])
 
     def test_slots_and_sectors(self):
-        with mock.patch.object(drift, "MAX_PER_SECTOR", 1):
+        with mock.patch.object(strategy, "MAX_PER_SECTOR", 1):
             self.decide("A")
             self.buy("A")
             self.decide("B")
             self.assertIn("1 positions in Tech already", self.buy("B")["refused"])
-        with mock.patch.object(drift, "SLOTS", 1):
+        with mock.patch.object(strategy, "SLOTS", 1):
             self.assertIn("all 1 positions are in use", self.buy("B")["refused"])
 
     def test_the_daily_count_and_the_loss_stop_still_hold(self):
@@ -328,7 +328,7 @@ class Exits(Case):
             self.exits()
             self.assertEqual(plan()["stop"], stop)
             self.assertEqual([o["stop"] for o in paper.load(self.at.paper)["orders"] if o["state"] == "open"], [stop])
-        self.assertEqual([(r["from"], r["to"]) for r in drift.load("stops", self.at)], [(75.0, 82.5), (82.5, 110.5)])
+        self.assertEqual([(r["from"], r["to"]) for r in strategy.load("stops", self.at)], [(75.0, 82.5), (82.5, 110.5)])
         self.go(d[4])
         self.assertEqual(self.exits()["did"][0]["price"], 110.5)
 
@@ -375,7 +375,7 @@ class Exits(Case):
 
     def test_puts_back_a_missing_stop_and_closes_a_plan_with_no_position(self):
         paper.cancel("ORCL", self.at.paper)
-        exits.add_hold("MU", 100, 75, 20, "sell_before", "[drift] x", self.at.plans)
+        exits.add_hold("MU", 100, 75, 20, "sell_before", "[fine-print] x", self.at.plans)
         got = self.exits()
         self.assertEqual(got["did"], ["ORCL: put its safety stop back", "MU: closed a plan with no position"])
         self.assertTrue([o for o in paper.load(self.at.paper)["orders"] if o["state"] == "open"])
@@ -386,11 +386,11 @@ class Exits(Case):
         self.assertIn("ORCL", self.held())
 
     def test_the_day_is_logged_once_after_the_close(self):
-        self.assertIsNone(drift.log_day(self.now, self.at, self.look)["logged"])
+        self.assertIsNone(strategy.log_day(self.now, self.at, self.look)["logged"])
         self.go(DAY, "16:10")
         for _ in range(2):
-            drift.log_day(self.now, self.at, self.look)
-        self.assertEqual(drift.load("account", self.at), [{"date": "2026-12-08", "value": 10000.0, "cash": 9500.0, "open": 1}])
+            strategy.log_day(self.now, self.at, self.look)
+        self.assertEqual(strategy.load("account", self.at), [{"date": "2026-12-08", "value": 10000.0, "cash": 9500.0, "open": 1}])
 
 
 class Reviewer(Case):
@@ -404,10 +404,10 @@ class Reviewer(Case):
         return {"holdings": [{"symbol": "ORCL", "verdict": "keep", "why": "nothing new", **kw}]}
 
     def sell(self):
-        return drift.sell("ORCL", QUOTE, self.now, self.at, self.look, self.cfg)
+        return strategy.sell("ORCL", QUOTE, self.now, self.at, self.look, self.cfg)
 
     def test_gets_the_reason_for_buying_and_the_news_since(self):
-        h = drift.review_facts(self.now, self.at, self.look)["holdings"][0]
+        h = strategy.review_facts(self.now, self.at, self.look)["holdings"][0]
         self.assertEqual((h["bought_because"], h["sessions"], h["sessions_left"]), ("guidance raised 8%, stock up 3%", 5, 15))
         self.assertNotIn("decide_now", h)
         self.assertIn("424B5", h["news_since"][0])
@@ -416,35 +416,35 @@ class Reviewer(Case):
     def test_sells_only_on_the_days_review_and_a_sale_needs_a_source(self):
         self.assertIn("didn't say to sell", self.sell()["refused"][0])
         with self.assertRaisesRegex(ValueError, "source"):
-            drift.review(self.answer(verdict="sell"), self.now, self.at)
+            strategy.review(self.answer(verdict="sell"), self.now, self.at)
         with self.assertRaisesRegex(ValueError, "no verdict on ORCL"):
-            drift.review({"holdings": []}, self.now, self.at)
-        drift.review(self.answer(verdict="sell", source="https://x", why="the customer cancelled"), self.now, self.at)
+            strategy.review({"holdings": []}, self.now, self.at)
+        strategy.review(self.answer(verdict="sell", source="https://x", why="the customer cancelled"), self.now, self.at)
         self.assertEqual(self.sell()["why"], "reason broken: the customer cancelled")
         with self.assertRaisesRegex(ValueError, "already saved"):
-            drift.review(self.answer(), self.now, self.at)
+            strategy.review(self.answer(), self.now, self.at)
 
     def test_the_review_can_swap_for_the_last_sessions_pick_and_no_older_one(self):
         self.decide("MU")
-        with mock.patch.object(drift, "SLOTS", 1):
+        with mock.patch.object(strategy, "SLOTS", 1):
             for n, left in ((6, ["MU"]), (7, [])):
                 self.go(sessions.after(DAY, n))
-                self.assertEqual([p["symbol"] for p in drift.review_facts(self.now, self.at, self.look)["no_room_for"]], left)
+                self.assertEqual([p["symbol"] for p in strategy.review_facts(self.now, self.at, self.look)["no_room_for"]], left)
 
     def test_can_raise_a_stop_but_not_lower_it(self):
         for bad in (70.0, 75.0, 101.0):
             with self.assertRaisesRegex(ValueError, "raised stop"):
-                drift.review(self.answer(raise_stop=bad), self.now, self.at)
-        drift.review(self.answer(raise_stop=95.0), self.now, self.at)
+                strategy.review(self.answer(raise_stop=bad), self.now, self.at)
+        strategy.review(self.answer(raise_stop=95.0), self.now, self.at)
         today, tomorrow = self.now.date(), sessions.after(self.now.date(), 1)
         self.look.bars = {"ORCL": {**bar(today, low=90.0), **bar(tomorrow, low=94.0)}}
         self.assertEqual(self.exits()["did"], [])  # today's low came before the change
         self.go(tomorrow)
         self.assertEqual(self.exits()["did"][0]["price"], 95.0)
-        self.assertEqual(drift.load("stops", self.at)[0]["why"], "reviewer: nothing new")
+        self.assertEqual(strategy.load("stops", self.at)[0]["why"], "reviewer: nothing new")
 
     def test_the_old_stop_holds_for_the_rest_of_the_day_it_was_raised(self):
-        drift.review(self.answer(raise_stop=95.0), self.now, self.at)
+        strategy.review(self.answer(raise_stop=95.0), self.now, self.at)
         self.look.bars = {"ORCL": bar(self.now.date(), low=70.0)}
         self.go(self.now.date(), "16:10")
         self.assertEqual(self.exits()["did"][0]["price"], 75.0)
@@ -452,14 +452,14 @@ class Reviewer(Case):
     def test_when_the_hold_is_up_it_extends_or_sells(self):
         self.go(sessions.after(DAY, 20))
         self.assertEqual(self.exits()["sell_now"], {"ORCL": ["HOLD_DONE"]})
-        self.assertIn("price", drift.review_facts(self.now, self.at, self.look)["holdings"][0]["decide_now"])
+        self.assertIn("price", strategy.review_facts(self.now, self.at, self.look)["holdings"][0]["decide_now"])
         with self.assertRaisesRegex(ValueError, "extend or sell"):
-            drift.review(self.answer(), self.now, self.at)
-        drift.review(self.answer(verdict="extend"), self.now, self.at)
+            strategy.review(self.answer(), self.now, self.at)
+        strategy.review(self.answer(verdict="extend"), self.now, self.at)
         self.assertEqual(self.exits(ORCL=QUOTE)["held"][0]["sessions"], 20)
         self.go(sessions.after(DAY, 30))
         self.assertEqual(self.exits()["sell_now"], {"ORCL": ["HOLD_DONE"]})
-        drift.review(self.answer(verdict="sell"), self.now, self.at)
+        strategy.review(self.answer(verdict="sell"), self.now, self.at)
         self.assertTrue(self.sell()["why"].startswith("not extended"))
         self.assertEqual({k: v[2] for k, v in outcomes.followed(self.at).items() if "#" in k and "decided" not in k},
                          {"2027-01-07/ORCL#extended": (10,), "2027-01-22/ORCL#not_extended": (10,)})
@@ -471,14 +471,14 @@ class Reviewer(Case):
         self.decide("MU")
         swap = {**self.answer(), "swap": {"out": "ORCL", "in": "MU", "why": "far more news, same price"}}
         with self.assertRaisesRegex(ValueError, "every slot in use"):
-            drift.review(swap, self.now, self.at)
+            strategy.review(swap, self.now, self.at)
         self.cfg["limits"].update(max_order_pct=100, max_daily_deployed_pct=200)
-        with mock.patch.object(drift, "SLOTS", 1), mock.patch.object(drift, "MIN_DOLLAR_VOLUME", 1e9):
+        with mock.patch.object(strategy, "SLOTS", 1), mock.patch.object(strategy, "MIN_DOLLAR_VOLUME", 1e9):
             with self.assertRaisesRegex(ValueError, "no room"):  # code would refuse it, so nothing is sold for it
-                drift.review(swap, self.now, self.at)
-        with mock.patch.object(drift, "SLOTS", 1):
-            self.assertEqual(drift.review_facts(self.now, self.at, self.look)["no_room_for"][0]["symbol"], "MU")
-            self.assertEqual(drift.review(swap, self.now, self.at), {"sell": ["ORCL"], "kept": 0})
+                strategy.review(swap, self.now, self.at)
+        with mock.patch.object(strategy, "SLOTS", 1):
+            self.assertEqual(strategy.review_facts(self.now, self.at, self.look)["no_room_for"][0]["symbol"], "MU")
+            self.assertEqual(strategy.review(swap, self.now, self.at), {"sell": ["ORCL"], "kept": 0})
             self.assertTrue(self.sell()["why"].startswith("swapped for MU"))
             self.assertIn("bought", self.buy("MU"))
         self.assertEqual({k for k in outcomes.followed(self.at) if "#" in k and "decided" not in k},
@@ -491,17 +491,17 @@ class SecondOpinion(Case):
     def both(self, first="buy", second="pass", models=FABLE, sym="ORCL"):
         """Both answers on one read, each with the models it ran on; None leaves an answer or the models out."""
         rid = self.read(sym)
-        drift.facts(rid, self.now, self.at, self.look)
-        for agent, verdict, ran in zip(drift.AGENTS, (first, second), (models, self.OTHER)):
+        strategy.facts(rid, self.now, self.at, self.look)
+        for agent, verdict, ran in zip(strategy.AGENTS, (first, second), (models, self.OTHER)):
             if verdict:
-                drift.decide(self.decision(rid, verdict=verdict), self.now, self.at, agent)
+                strategy.decide(self.decision(rid, verdict=verdict), self.now, self.at, agent)
             if ran:
-                drift.ran_on(agent, ran, self.now, self.at)
-        return next((d for d in drift.settle(self.now, self.at) if d["symbol"] == sym), None)
+                strategy.ran_on(agent, ran, self.now, self.at)
+        return next((d for d in strategy.settle(self.now, self.at) if d["symbol"] == sym), None)
 
     def test_the_decider_counts_and_the_second_is_only_logged(self):
         d = self.both()
-        self.assertEqual((d["verdict"], d["agent"], d["models"]), ("buy", "drift-decider", self.FABLE))
+        self.assertEqual((d["verdict"], d["agent"], d["models"]), ("buy", "decider", self.FABLE))
         self.assertEqual((d["other"]["verdict"], d["other"]["models"]), ("pass", self.OTHER))
         self.assertNotIn("instead", d)
         self.assertIn("bought", self.buy())
@@ -512,56 +512,56 @@ class SecondOpinion(Case):
         for sym, first, models, why in (("A", None, None, "gave no answer"), ("B", "buy", self.OTHER, "ran on claude-other-1"),
                                         ("C", "buy", self.FABLE + self.OTHER, "ran on claude-other-1")):
             d = self.both(first, "pass", models, sym)
-            self.assertEqual((d["agent"], d["verdict"]), ("drift-second", "pass"))
+            self.assertEqual((d["agent"], d["verdict"]), ("second-opinion", "pass"))
             self.assertIn(why, d["instead"])
 
     def test_one_answer_is_enough_and_none_never_fails(self):
         self.assertIsNone(self.both(None, None, None))
         d = self.both("buy", None, self.OTHER, "MU")
-        self.assertEqual((d["agent"], d["verdict"], d["other"]), ("drift-decider", "buy", None))
+        self.assertEqual((d["agent"], d["verdict"], d["other"]), ("decider", "buy", None))
         self.assertIn("instead", d)
         self.assertEqual(self.both("buy", "pass", None, "CSCO")["models"], [])  # unknown: the decider still counts
 
     def test_nothing_is_bought_on_an_answer_alone_and_each_answers_once(self):
         rid = self.read()
-        drift.facts(rid, self.now, self.at, self.look)
-        drift.decide(self.decision(rid), self.now, self.at)
+        strategy.facts(rid, self.now, self.at, self.look)
+        strategy.decide(self.decision(rid), self.now, self.at)
         self.assertIn("no decision", self.buy()["refused"][0])
         with self.assertRaisesRegex(ValueError, "already answered"):
-            drift.decide(self.decision(rid), self.now, self.at)
+            strategy.decide(self.decision(rid), self.now, self.at)
 
     def test_a_late_answer_doesnt_count_the_next_day(self):
         rid = self.read()
-        drift.facts(rid, self.now, self.at, self.look)
-        drift.decide(self.decision(rid), self.now, self.at)
+        strategy.facts(rid, self.now, self.at, self.look)
+        strategy.decide(self.decision(rid), self.now, self.at)
         self.go(sessions.after(DAY, 1))
-        self.assertEqual(drift.settle(self.now, self.at), [])
-        drift.decide(self.decision(rid, verdict="pass"), self.now, self.at)
-        self.assertEqual([d["verdict"] for d in drift.settle(self.now, self.at)], ["pass"])
+        self.assertEqual(strategy.settle(self.now, self.at), [])
+        strategy.decide(self.decision(rid, verdict="pass"), self.now, self.at)
+        self.assertEqual([d["verdict"] for d in strategy.settle(self.now, self.at)], ["pass"])
 
     def test_settle_still_lists_the_picks_when_its_run_again(self):
         self.both(sym="A")
         self.both(sym="B")
         for day, left in ((DAY, ["A", "B"]), (sessions.after(DAY, 1), ["B"]), (sessions.after(DAY, 2), [])):
             self.go(day)
-            self.assertEqual([d["symbol"] for d in drift.settle(self.now, self.at)], left)
+            self.assertEqual([d["symbol"] for d in strategy.settle(self.now, self.at)], left)
             if day == DAY:
                 self.buy("A")
-        self.assertEqual(len(drift.load("decisions", self.at)), 2)
+        self.assertEqual(len(strategy.load("decisions", self.at)), 2)
 
     def test_facts_with_a_gap_are_looked_up_again(self):
         rid = self.read()
         works, self.look.daily = self.look.daily, mock.Mock(side_effect=ConnectionError)
-        self.assertIn("missing", drift.same_facts(rid, self.now, self.at, self.look))
+        self.assertIn("missing", strategy.same_facts(rid, self.now, self.at, self.look))
         self.look.daily = works
-        self.assertNotIn("missing", drift.same_facts(rid, self.now, self.at, self.look))
+        self.assertNotIn("missing", strategy.same_facts(rid, self.now, self.at, self.look))
 
     def test_both_see_the_same_facts(self):
         rid = self.read()
-        first = drift.same_facts(rid, self.now, self.at, self.look)
+        first = strategy.same_facts(rid, self.now, self.at, self.look)
         self.look.bars = {"ORCL": bar(DAY, close=120.0)}
-        self.assertEqual(drift.same_facts(rid, self.now + timedelta(minutes=20), self.at, self.look), first)
-        self.assertNotEqual(drift.same_facts(rid, self.now + timedelta(hours=2), self.at, self.look), first)
+        self.assertEqual(strategy.same_facts(rid, self.now + timedelta(minutes=20), self.at, self.look), first)
+        self.assertNotEqual(strategy.same_facts(rid, self.now + timedelta(hours=2), self.at, self.look), first)
 
     def test_the_hook_logs_the_models_and_never_the_error_text(self):
         f = self.at.logs / "agent.jsonl"
@@ -572,14 +572,16 @@ class SecondOpinion(Case):
         failed.parent.mkdir(parents=True)
         shutil.copy(f, failed)
         both = ["claude-fable-5-2", "claude-other-1"]
-        with mock.patch.object(drift, "Places", lambda: self.at):
+        with mock.patch.object(strategy, "Places", lambda: self.at):
             for event, models in (({"agent_transcript_path": str(f)}, both),
                                   ({"transcript_path": str(self.at.logs / "session.jsonl"), "agent_id": "a1"}, both),
                                   ({"model": "claude-fable-5-2"}, [])):  # the model asked for proves nothing
-                hook.ran({"agent_type": "drift-decider", **event})
-                self.assertEqual(drift.load("answers", self.at)[-1]["models"], models)
+                hook.ran({"agent_type": "decider", **event})
+                self.assertEqual(strategy.load("answers", self.at)[-1]["models"], models)
             hook.ran({"agent_type": "Explore", "agent_transcript_path": str(f)})
-        self.assertEqual(len(drift.load("answers", self.at)), 3)
+            self.assertEqual(len(strategy.load("answers", self.at)), 3)
+            hook.ran({"agent_type": "drift-second", "agent_transcript_path": str(f)})  # its old name
+            self.assertEqual(strategy.load("answers", self.at)[-1]["agent"], "second-opinion")
 
     def test_the_summary_shows_where_they_agreed(self):
         self.both("buy", "pass", sym="A")
@@ -595,11 +597,42 @@ class SecondOpinion(Case):
         self.assertEqual(s["decider"]["decisions_by_model"], {"claude-fable-5-2": 2, "claude-other-1": 1})
 
 
+class OldName(Case):
+    """Records written when the strategy was called drift."""
+
+    def setUp(self):
+        super().setUp()
+        with mock.patch.object(strategy, "TAG", "[drift]"), mock.patch.object(strategy, "RENAMED", {}), \
+                mock.patch.object(strategy, "AGENTS", ("drift-decider", "drift-second")):
+            rid = self.read()
+            strategy.facts(rid, self.now, self.at, self.look)
+            for agent in strategy.AGENTS:
+                strategy.decide(self.decision(rid), self.now, self.at, agent)
+            strategy.ran_on("drift-decider", ["claude-fable-5-2"], self.now, self.at)
+            strategy.settle(self.now, self.at)
+            self.buy()
+
+    def test_an_answer_still_belongs_to_its_agent(self):
+        rid = f"{DAY}/ORCL"
+        got = strategy._answers(rid, 0, self.now, self.at)
+        self.assertEqual((set(got), got["decider"]["models"]), (set(strategy.AGENTS), ["claude-fable-5-2"]))
+        self.assertEqual(outcomes.summary(self.at, self.look)["decider"]["decisions_by_model"], {"claude-fable-5-2": 1})
+
+    def test_a_holding_keeps_its_stop_and_its_losses_count_against_the_setup(self):
+        self.assertEqual(setupstop.entry_setups("ORCL", exits.load(self.at.plans)), ["fine-print"])
+        self.look.bars = {"ORCL": bar(sessions.after(DAY, 1), low=70.0)}
+        self.go(sessions.after(DAY, 1))
+        self.assertEqual(self.exits()["did"][0]["price"], 75.0)
+        journal = record.load(self.at.journal)
+        self.assertEqual(record.summarize(journal)["by_tag"], [{"tag": "fine-print", "entered": 1, "closed": 1, "wins": 0, "pnl": -125.0}])
+        self.assertEqual(setupstop.drawdown("fine-print", journal, 10_000, "2026-12-08")["drawdown_usd"], 125.0)
+
+
 class CommandLine(unittest.TestCase):
     def run_fp(self, *args, stdin="", **patches):
-        with mock.patch("sys.argv", ["fp", "drift", *args]), mock.patch("sys.stdin", io.StringIO(stdin)), \
+        with mock.patch("sys.argv", ["fp", *args]), mock.patch("sys.stdin", io.StringIO(stdin)), \
                 mock.patch("fineprint._writes_paper"), mock.patch.object(guardrails, "load", template_guardrails), \
-                mock.patch.multiple(drift, **patches), contextlib.redirect_stdout(io.StringIO()) as printed:
+                mock.patch.multiple(strategy, **patches), contextlib.redirect_stdout(io.StringIO()) as printed:
             fineprint.main()
         return json.loads(printed.getvalue())
 
@@ -607,15 +640,26 @@ class CommandLine(unittest.TestCase):
         self.assertEqual(self.run_fp("find", stdin='{"candidates": []}', find=lambda form, now: form), {"candidates": []})
         self.assertEqual(self.run_fp("decide", stdin='[{"symbol": "A"}]',
                                      decide=lambda f, now, agent: {**f, "verdict": "buy", "p_beats_spy": 0.5})[0]["symbol"], "A")
-        self.assertEqual(self.run_fp("buy", "orcl", "--quote", "ORCL=1,2", buy=lambda s, q, now: [s, q]), ["orcl", [1.0, 2.0]])
+        self.assertEqual(self.run_fp("buy", "orcl", "--quote", "ORCL=1,2", buy=lambda s, q, now: [s, q]), ["ORCL", [1.0, 2.0]])
         self.assertEqual(self.run_fp("exits", "--quote", "A=1,2", run_exits=lambda q, now: q), {"A": [1.0, 2.0]})
-        with self.assertRaisesRegex(SystemExit, "needs a symbol and its live quote"):
+        with self.assertRaisesRegex(SystemExit, "needs a live quote"):
             self.run_fp("buy", "ORCL", buy=None)
+
+    def test_a_session_from_before_the_rename_can_still_sell(self):
+        self.assertEqual(self.run_fp("drift", "exits", "--quote", "A=1,2", run_exits=lambda q, now: q), {"A": [1.0, 2.0]})
+        self.assertEqual(self.run_fp("drift", "sell", "A", "--quote", "A=1,2", sell=lambda s, q, now: s), "A")
+        self.assertEqual(self.run_fp("drift", "reviewed", stdin="{}", review=lambda form, now: form), {})
+
+    def test_the_old_name_opens_only_the_steps(self):
+        for args in (("peak", "reset"), ("graveyard", "revive", "fine-print", "--reason", "x"), ("init",), ()):
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()) as said:
+                self.run_fp("drift", *args, settle=None)
+            self.assertIn("invalid choice: 'drift'", said.getvalue())
 
 
 class Outcomes(Case):
     def test_follows_every_stock_for_5_and_20_sessions_less_spy(self):
-        drift.find({"left_out": [{"symbol": "MU", "source": "scan", "why": "no news"}]}, self.now, self.at)
+        strategy.find({"left_out": [{"symbol": "MU", "source": "scan", "why": "no news"}]}, self.now, self.at)
         self.read()
         self.assertEqual(outcomes.run(self.now, self.at, self.look), {"logged": 0})
         end = sessions.after(DAY, 20)
@@ -623,7 +667,7 @@ class Outcomes(Case):
         self.go(sessions.after(DAY, 21))
         self.assertEqual(outcomes.run(self.now, self.at, self.look)["logged"], 4)
         self.assertEqual(outcomes.run(self.now, self.at, self.look)["logged"], 0)
-        got = {(r["id"][11:], r["sessions"]): r["vs_spy_pct"] for r in drift.load("followed", self.at)}
+        got = {(r["id"][11:], r["sessions"]): r["vs_spy_pct"] for r in strategy.load("followed", self.at)}
         self.assertEqual(got, {("MU", 5): 0.0, ("MU", 20): 8.0, ("ORCL", 5): 0.0, ("ORCL", 20): -2.0})
 
     def test_a_decision_is_scored_from_the_day_it_was_made(self):
@@ -631,12 +675,12 @@ class Outcomes(Case):
         d1, end = sessions.after(DAY, 1), sessions.after(DAY, 21)
         self.look.bars = {"ORCL": {d: {**b, "adj": 110.0} for d, b in flat(d1, end).items()}}
         self.go(d1)
-        drift.facts(rid, self.now, self.at, self.look)
-        drift.decide(self.decision(rid), self.now, self.at)
-        drift.settle(self.now, self.at)
+        strategy.facts(rid, self.now, self.at, self.look)
+        strategy.decide(self.decision(rid), self.now, self.at)
+        strategy.settle(self.now, self.at)
         self.go(sessions.after(end, 1))
         outcomes.run(self.now, self.at, self.look)
-        got = {r["id"]: r["vs_spy_pct"] for r in drift.load("followed", self.at) if r["sessions"] == 20}
+        got = {r["id"]: r["vs_spy_pct"] for r in strategy.load("followed", self.at) if r["sessions"] == 20}
         self.assertEqual(got, {rid: 10.0, rid + "#decided": 0.0})
 
     def test_waits_for_a_missing_price_then_takes_the_last_one(self):
@@ -660,7 +704,7 @@ class Outcomes(Case):
         self.go(d[20], "16:10")
         for logged in (1, 0):
             self.assertEqual(outcomes.trades(self.now, self.at, self.look), {"logged": logged})
-        row = drift.load("trades", self.at)[0]
+        row = strategy.load("trades", self.at)[0]
         self.assertEqual((row["pct"], row["fixed_stop_pct"], row["just_held_pct"], row["sessions"]), (10.5, 40.0, 40.0, 2))
         self.assertEqual(outcomes.summary(self.at, self.look)["exits"]["stopped_out"]["n"], 1)
 
@@ -686,7 +730,7 @@ class Outcomes(Case):
         self.decide()
         for i in range(25):
             self.go(sessions.after(DAY, i), "16:30")
-            drift._append("account", [{"date": self.now.date().isoformat(), "value": 10_000 + i, "cash": 0, "open": 1}], self.at)
+            strategy._append("account", [{"date": self.now.date().isoformat(), "value": 10_000 + i, "cash": 0, "open": 1}], self.at)
         outcomes.run(self.now, self.at, self.look)
         s = outcomes.summary(self.at, self.look)
         self.assertEqual((s["decider"]["buys"]["n"], s["reader"]["old fixed rule"]["n"]), (1, 1))

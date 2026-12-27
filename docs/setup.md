@@ -97,7 +97,7 @@ Rules come in three layers, from hardest to softest:
 |---|---|---|---|
 | **Hard limits** | `private/guardrails.toml` | size per order and per day, daily loss stop, drawdown pause, blocked symbols | the hook, on every order |
 | **Your instructions** | `private/CLAUDE.md` | autonomy, goal, time zone, standing preferences, in plain English | Claude; wins over the playbook |
-| **The playbook** | `CLAUDE.md`, `.claude/agents/` and the settings at the top of `fineprint/drift.py` (shared) | what each agent looks for, how long to hold, size, stops | Claude and the code; the same for everyone |
+| **The playbook** | `CLAUDE.md`, `.claude/agents/` and the settings at the top of `fineprint/strategy.py` (shared) | what each agent looks for, how long to hold, size, stops | Claude and the code; the same for everyone |
 
 ```toml
 [limits]

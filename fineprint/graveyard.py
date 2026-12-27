@@ -1,7 +1,7 @@
 """The strategy graveyard: every setup or rule idea that was rejected or retired, with the rule or test that did it
 and why, so a dead idea isn't quietly tested again later and taken for a new one.
 
-Candidate trades aren't logged here: the stocks an agent passed on are in its own log (drift.py). The graveyard is for the setups and ideas behind them:
+Candidate trades aren't logged here: the stocks an agent passed on are in its own log (strategy.py). The graveyard is for the setups and ideas behind them:
 
     rejected   an idea that was tested or proposed and turned down (a rule change the owner declined at a weekly
                review): `fp graveyard add`
@@ -10,7 +10,7 @@ Candidate trades aren't logged here: the stocks an agent passed on are in its ow
     revived    the owner's call to bring a buried setup back (`fp graveyard revive`); its drawdown then counts again
                from that day
 
-A setup is named by its thesis tag without brackets ("drift" for "[drift] ..."). Its latest row says where it
+A setup is named by its thesis tag without brackets ("fine-print" for "[fine-print] ..."). Its latest row says where it
 stands: rejected or retired means buried, and a buried setup takes no paper entries until it's revived. Rows go to
 private/logs/graveyard.jsonl and are never edited: the history is the point.
 """
@@ -25,22 +25,25 @@ from . import paths
 LOG = paths.LOGS / "graveyard.jsonl"
 KINDS = ("rejected", "retired")      # what `fp graveyard add` writes; "revived" comes only from revive()
 BURIED = ("rejected", "retired")
+RENAMED = {"drift": "fine-print"}    # the strategy's old name: records that carry it still count
 NAME_RE = re.compile(r"^[a-z][a-z0-9 _-]*$")
 
 
 def name(setup: str) -> str:
-    """A setup's name as the graveyard keys it: "[drift]", "drift" and " Drift " are the same setup."""
+    """A setup's name as the graveyard keys it: "[fine-print]", "fine-print" and " Fine-print " are the same setup, and so is the
+    name it had before (RENAMED)."""
     n = setup.strip().strip("[]").strip().lower()
     if not NAME_RE.match(n):
-        raise ValueError(f"bad setup name {setup!r}: letters, digits, spaces, - and _ (a thesis tag like drift)")
-    return n
+        raise ValueError(f"bad setup name {setup!r}: letters, digits, spaces, - and _ (a thesis tag like fine-print)")
+    return RENAMED.get(n, n)
 
 
 def load(log: Path = LOG) -> list[dict]:
     """Every graveyard row, oldest first."""
     if not log.exists():
         return []
-    return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines() if line.strip()]
+    rows = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines() if line.strip()]
+    return [{**r, "setup": name(r["setup"])} for r in rows]
 
 
 def _append(row: dict, log: Path) -> dict:

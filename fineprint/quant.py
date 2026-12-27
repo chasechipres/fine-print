@@ -2,7 +2,7 @@
 luck. It reads the journal, the graveyard and the paper account, and writes nothing.
 
 Every number is in R: a closed trade's P/L per $1 put in (the journal's `pnl_pct` / 100). A setup is a thesis tag
-("[drift] ..."); `all` is every closed paper trade.
+("[fine-print] ..."); `all` is every closed paper trade.
 
     luck     rank the setup's total R among RUNS simulated traders with no edge and the same per-trade volatility
              (each one's total over the same number of trades); pass above the 95th percentile
@@ -19,7 +19,7 @@ Every number is in R: a closed trade's P/L per $1 put in (the journal's `pnl_pct
              (--before SETUP=VALUE); with none given, only the paper sign is checked
 
 A setup with fewer than MIN_TRADES closed trades shows its numbers but no pass: "too few". Fixed seeds, so the same
-data gives the same report. Whether the picks beat SPY, and which agent helps, is `fp drift summary`.
+data gives the same report. Whether the picks beat SPY, and which agent helps, is `fp summary`.
 """
 
 import math
@@ -36,8 +36,8 @@ RISKS = (1.0, 2.0, 5.0)
 COST_PCT = 0.25      # assumed round trip, % of the position: slippage past the paper fill, which already pays the spread
 MIN_TRADES = 100
 SEED = 7
-BOT_SIZE = 5.0       # % of the account in one position (drift.SLOTS)
-EARLIER_IDEAS = 8    # tried before Drift, in no graveyard; they still count as tries
+BOT_SIZE = 5.0       # % of the account in one position (strategy.SLOTS)
+EARLIER_IDEAS = 8    # tried before this strategy, in no graveyard; they still count as tries
 CHECKS = ("luck", "tries", "edge", "size", "sealed")
 
 

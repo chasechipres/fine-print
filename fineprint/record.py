@@ -8,7 +8,7 @@ import re
 from datetime import date
 from pathlib import Path
 
-from . import paths
+from . import graveyard, paths
 
 JOURNAL = paths.LOGS / "journal.jsonl"
 README = paths.README
@@ -32,14 +32,14 @@ def _entry_trade(exit_entry: dict, entries: list[dict]) -> dict | None:
     return trades[-1] if trades else None
 
 
-TAG_RE = re.compile(r"\[([a-z][a-z -]*)\]\s*")  # leading tags: "[drift] [trial] ..." has both
+TAG_RE = re.compile(r"\[([a-z][a-z -]*)\]\s*")  # leading tags: "[fine-print] [trial] ..." has both
 
 
 def tags(entry: dict | None) -> list[str]:
-    """The setup tags a trade's thesis starts with."""
+    """The setup tags a trade's thesis starts with, by the names setups go by now."""
     thesis, out = (entry or {}).get("thesis", "").strip(), []
     while m := TAG_RE.match(thesis):
-        out.append(m.group(1))
+        out.append(graveyard.name(m.group(1)))
         thesis = thesis[m.end():]
     return out
 

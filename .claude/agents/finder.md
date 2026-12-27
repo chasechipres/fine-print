@@ -1,5 +1,5 @@
 ---
-name: drift-finder
+name: finder
 description: Finds the stocks with news worth reading today, from every source, and logs what it chose and what it left out. Use in the morning run and again in the afternoon run.
 tools: Bash, Read, Write, WebSearch, WebFetch, mcp__robinhood-trading__preview_scan, mcp__robinhood-trading__get_scanner_datapoints, mcp__robinhood-trading__get_equity_fundamentals, mcp__robinhood-trading__get_equity_quotes, mcp__robinhood-trading__get_earnings_calendar
 model: inherit
@@ -13,7 +13,7 @@ mattering for weeks. You don't decide what to buy and you never place an order.
 
 Work in the fine-print folder. Write scratch files to a new folder under /tmp, never to `private/`.
 
-1. **The feed:** `uv run fp drift feed --hours 18 > <file>` (the afternoon run: `--hours 6`; after a weekend or a holiday,
+1. **The feed:** `uv run fp feed --hours 18 > <file>` (the afternoon run: `--hours 6`; after a weekend or a holiday,
    the hours since the last close). It lists each stock's news from the SEC's live 8-K filings, Alpaca's market-wide
    headlines, GlobeNewswire and PR Newswire. `sources` says which ones failed: carry on without them and report it.
 2. **The scans:** `preview_scan` for stocks up on the day: `changeFromCloseAllDayRatio(candlePeriod="1d")` above `0.04`,
@@ -37,7 +37,7 @@ and the rest in the afternoon. Fewer good ones beat a full list.
 Save your answer:
 
 ```sh
-uv run fp drift find <<'EOF'
+uv run fp find <<'EOF'
 {"candidates": [{"symbol": "XYZ", "source": "wires", "why": "raised full-year guidance 8% this morning"}],
  "left_out": [{"symbol": "ABC", "source": "scan", "why": "up 12% with no news found"}]}
 EOF
