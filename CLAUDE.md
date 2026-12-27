@@ -41,7 +41,7 @@ uv run fp news SYMBOL [--hours 48]           # one stock's filings and headlines
 uv run fp read add SYMBOL | read show SYMBOL | read list   # a reader saves its form | show it | all of today's
 uv run fp facts [ID ...]                     # which reads wait for a decision | the facts for those reads
 uv run fp decide [--second]                  # the decider, or the second opinion, saves its answers (JSON on stdin)
-uv run fp settle [--final]                   # today's decisions, best first, and what to research when they're too few
+uv run fp settle [--final]                   # today's decisions, best first, and what to research when they're too few | the weak pick
 uv run fp buy SYMBOL --quote SYMBOL=BID,ASK    # buy a pick: a twentieth of the account, with its plan and its stop
 uv run fp exits [--quote SYM=BID,ASK ...]      # splits, stops hit, what's due to be sold; sells what has a quote
 uv run fp review | reviewed                  # what the reviewer gets | it saves its answer (JSON on stdin)
@@ -100,18 +100,19 @@ Everything that protects or sells comes first, so nothing that goes wrong with a
 4. **Second look:** start `finder`: "the afternoon run: what's new since this morning", then readers for what it returns.
    If the morning run didn't happen, this is the full search. If `fp facts` still lists fewer than its `wanted`, ask for "the
    wider search" too. If it's past 15:15 ET, skip this step.
-5. **Decide:** `fp facts` lists the reads that wait; skip to step 6 when there are none. Run
+5. **Decide:** `fp facts` lists the reads that wait. When there are none, run only `fp settle` and go to step 6. Else run
    `fp facts <every id> > /dev/null` once, so both agents judge the same numbers (if it times out, run it again: it goes on
-   where it stopped). Schedule a one-shot job for 15:30 ET,
+   where it stopped). Schedule a one-shot job for 45 minutes from now, 15:45 ET at the latest,
    `finish the afternoon run per CLAUDE.md`: if Fable's limit is used up, Claude Code can end the turn on a question nobody
    answers. Then start `decider` (it runs on Fable 5.2) and `second-opinion` side by side in the background, each with only
-   "decide every read that's waiting". When both are done, or at 15:20 ET with what's there, `fp settle` makes the
-   decisions and lists them, best first. Delete the job.
+   "decide every read that's waiting". When both are done, or after 35 minutes (15:20 ET at the latest, 15:45 in the second
+   round) with what's there, `fp settle` makes the decisions and lists them, best first. Delete the job.
    If the decider fails, is declined or was switched to another model, don't start it again: `settle` uses the second opinion and
    says so in `instead`. Pass that on to the user, and say so too when `models` is empty. Never choose between the two answers
    yourself.
-6. **Research more** when `settle` answers with `more_research`: too few picks that code will let through. Do it once, and only
-   if it's before 14:40 ET:
+6. **Research more** whenever `settle` answers with `more_research`: too few picks that code will let through. It asks once a
+   day, and no weak pick is bought before it's done. If it's past 14:40 ET, buy the picks there are first (step 7), and keep
+   this short: ask for 5 stocks at most, and settle by 15:50 ET.
    - a `reader` for `read_deeper`, if it lists any: "read these deeper", with the symbols and their questions as they stand. Don't
      say how they were decided.
    - `finder`: "the wider search", then readers for what it returns.
@@ -121,16 +122,16 @@ Everything that protects or sells comes first, so nothing that goes wrong with a
    quote from the last minute: `fp buy`. A refusal is final for today, except for a stale or odd quote: get a new one and try once
    more. A pick with no room today can still be bought tomorrow, not later, and `settle` lists it then.
 8. **Nothing bought and no pick left?** `fp settle --final` names the day's `weak_pick`: the stock with the highest chance among
-   the passes. Buy it the same way. If it's refused, run `--final` again for the next one, until one is bought, it
-   names none, or buying closes. When you tell the user, say it's a weak pick and that the decider had passed on it.
+   the passes. When it answers with `more_research` instead, that comes first: step 6, then `--final` again. Buy the weak pick
+   the same way. If it's refused, run `--final` again for the next one, until one is bought, it names none, or buying closes. When you tell the user, say it's a weak pick and that the decider had passed on it.
 9. For each losing sale, `fp wash add SYMBOL --loss <dollars>` (a tax record; it blocks nothing). Then
    `fp sync -m "orders YYYY-MM-DD"`, and tell the user what was bought and sold and why, one line each.
 
-**Finishing it** (the 15:30 job): if the second opinion hasn't answered, start `second-opinion` alone and give it until 15:45. Never
-start the decider again. Then `fp settle` and steps 7 to 9.
+**Finishing it** (the one-shot job): if the second opinion hasn't answered, start `second-opinion` alone and give it 15 minutes,
+15:50 ET at the latest. Never start the decider again today. Then `fp settle` and steps 6 to 9.
 
-On a day that closes at 13:00 ET, everything here is three hours earlier: the run at 10:00 ET, no new research after 11:40, buying
-from 12:00, `settle` due by 12:20 and the finishing job at 12:30.
+On a day that closes at 13:00 ET, everything here is three hours earlier: the run at 10:00 ET, buying from 12:00, and
+every other time above.
 
 ## Record run (16:10 ET)
 

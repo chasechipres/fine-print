@@ -13,8 +13,9 @@ Agents (.claude/agents/) do the judging, each with its own job, and each one's a
 
 The account has to trade, so too little to choose from sends the agents back to look further: `find` keeps room for a wider
 search, `more_research` says when the day's picks are too few, and a read that was passed on can be read deeper and
-judged again. When that still leaves nothing to buy, `best_left` makes the pass with the highest chance the day's buy,
-marked `weak`: the decider's own answer stays a pass, and the scoring keeps the two apart.
+judged again. Only after that research (logs/research.jsonl), when there's still nothing to buy, `best_left` makes the pass
+with the highest chance the day's buy, marked `weak`: the decider's own answer stays a pass, and the scoring keeps the two
+apart.
 
     reviewer  a different agent from the one that bought: has anything broken the reason for holding (`review`)?
               A lower price alone hasn't. After HOLD sessions it decides whether to hold EXTEND more, again and again
@@ -56,6 +57,7 @@ TIGHT_STOP_PCT = 15.0      # the stop is this far below it
 MAX_FINDS = 50             # stocks read in a day, every search together
 READS_WANTED = 10          # reads waiting for a decision; with fewer, the finder searches wider
 PICKS_WANTED = 2           # stocks to buy in a day, one of them a spare in case code refuses the other
+LAST_CALL_MIN = 10         # minutes before the close when a weak pick stops waiting for reads nobody judged
 LOOK_AGAIN = 6             # passes a reader looks at again, one reader's worth
 SEEN_SESSIONS = 3          # how far back the wider search goes, and skips what was already read
 MAX_PER_SECTOR = 5
@@ -115,7 +117,7 @@ class Look:
 
 
 def load(name: str, at: Places | None = None) -> list[dict]:
-    """Every row of one of the strategy's logs ("finds", "facts", "answers", "decisions", "reviews", "stops", "refused", "account"), oldest first."""
+    """Every row of one of the strategy's logs ("finds", "research", "facts", "answers", "decisions", "reviews", "stops", "refused", "account"), oldest first."""
     f = (at or Places()).logs / f"{name}.jsonl"
     if not f.exists():
         return []
@@ -162,7 +164,19 @@ def find(form: dict, now: datetime, at: Places | None = None, wider: bool = Fals
     if sum(seen.values()) > MAX_FINDS:
         raise ValueError(f"{sum(seen.values())} stocks to read today; the most is {MAX_FINDS}")
     _append("finds", rows, at)
+    if wider:  # also when it found nothing: `best_left` needs to know that it was done
+        _research("searched", now, at)
     return {"to_read": [r["symbol"] for r in rows if r["picked"]], "left_out": sum(not r["picked"] for r in rows)}
+
+
+def _research(event: str, now: datetime, at: Places) -> None:
+    _append("research", [{"date": now.date().isoformat(), "at": now.isoformat(timespec="seconds"), "event": event}], at)
+
+
+def _researched(now: datetime, at: Places) -> bool:
+    """Whether a wider search was saved today after `more_research` asked for one."""
+    events = [r["event"] for r in load("research", at) if r["date"] == now.date().isoformat()]
+    return "asked" in events and "searched" in events[events.index("asked"):]
 
 
 def seen(now: datetime, at: Places | None = None) -> dict:
@@ -468,11 +482,12 @@ def _day(now: datetime, at: Places) -> tuple[int, int, list[str], list[dict]]:
 def more_research(now: datetime, at: Places | None = None) -> dict | None:
     """What to look into when today's picks are fewer than PICKS_WANTED (or the free slots), else None: the passes a reader
     should read deeper, the closest first, with the fact the decider was missing. It says nothing about what the
-    decider thought of them."""
+    decider thought of them. None too once the search it asked for was done: one extra round a day."""
     at = at or Places()
     free, bought, ready, passes = _day(now, at)
-    if bought + len(ready) >= min(PICKS_WANTED, bought + free):
+    if bought + len(ready) >= min(PICKS_WANTED, bought + free) or _researched(now, at):
         return None
+    _research("asked", now, at)
     return {"can_be_bought": ready, "wanted": PICKS_WANTED,
             "read_deeper": [{"symbol": d["symbol"], "question": d.get("open_question")} for d in
                             sorted(passes, key=_chance, reverse=True)[:LOOK_AGAIN]]}
@@ -484,8 +499,10 @@ def _chance(d: dict) -> tuple[float, int]:
 
 
 def best_left(now: datetime, at: Places | None = None) -> dict:
-    """The day's buy when buying is open, nothing was bought and no pick is left: the pass with the highest chance, logged
-    as a buy with `weak`. Every check in `buy` still applies to it. After a refusal the next call gives the next one.
+    """The day's buy when buying is open, nothing was bought, no pick is left and the extra research was done (if it wasn't,
+    this asks for it) and judged: the pass with the highest chance, logged as a buy with `weak`. Every check in `buy`
+    still applies to it. After a refusal the next call gives the next one. What wasn't judged LAST_CALL_MIN before the
+    close no longer holds it up.
     Nothing when every slot is in use, no pass is left, or an account limit stopped the last buy."""
     at = at or Places()
     ok, why = guardrails.window({"side": "buy"}, now)
@@ -495,8 +512,12 @@ def best_left(now: datetime, at: Places | None = None) -> dict:
     why = ("bought today already" if bought else f"buy these first: {', '.join(ready)}" if ready else
            "every slot is in use" if free <= 0 else
            "an account limit refused a buy today" if any(r.get("account") for r in _refused_today(now, at)) else
-           "nothing that was judged today is left to buy" if not passes else None)
-    if why:
+           None)
+    if not why and not _researched(now, at):
+        return {"weak_pick": None, "why": "the extra research comes first", "more_research": more_research(now, at)}
+    if not why and (waiting := decidable(now, at)) and sessions.minutes_to_close(now) > LAST_CALL_MIN:
+        why = f"judge these first: {', '.join(waiting)}"
+    if why := why or (None if passes else "nothing that was judged today is left to buy"):
         return {"weak_pick": None, "why": why}
     d = max(passes, key=_chance)
     _append("decisions", [{**d, "at": now.isoformat(timespec="seconds"), "verdict": "buy", "weak": True}], at)

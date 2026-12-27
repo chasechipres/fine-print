@@ -52,7 +52,8 @@ cost of trading it, and the market and what's already held. Most of these used t
 2. **A second round** when the decider leaves fewer than 2 picks that code will let through: another wider search, and a reader goes
    deeper into the closest passes. The decider can leave a question for that reader. A stock is judged again only if new facts
    turned up, by an agent that starts fresh.
-3. **A weak pick** when there's still nothing to buy at 15:00 ET: the pass with the highest chance is bought, at the normal size and
+3. **A weak pick** when there's still nothing to buy after that, from 15:00 ET. Code refuses one until the second round's search was
+   done. The pass with the highest chance is bought, at the normal size and
    with every check below. The decider's answer stays a pass in the log, with its reason and its case against.
 
 The afternoon run starts at 13:00 ET, two hours before buying opens, to leave time for this. One buy a day is also the pace that keeps

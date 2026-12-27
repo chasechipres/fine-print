@@ -52,7 +52,8 @@ chosen lately (don't bring those again), what was left out today, and how many c
   industrials, health care, software, energy, financials, consumer.
 - **Recent reporters:** companies that raised guidance in their report in the last week.
 
-It still has to be real, company-specific good news that you can name. Save these with `uv run fp find --wider`.
+It still has to be real, company-specific good news that you can name. Save these with `uv run fp find --wider`, also
+when there are none: an empty answer says that you looked.
 
 Save your answer:
 

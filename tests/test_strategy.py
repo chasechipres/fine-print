@@ -276,6 +276,11 @@ class Buying(Case):
 class MoreResearch(Case):
     """Too little to buy sends the agents back; when that isn't enough either, the best pass is bought as a weak pick."""
 
+    def search(self, *symbols):
+        """The extra research: it's asked for, and the finder answers, with these or with nothing."""
+        self.assertIsNotNone(strategy.more_research(self.now, self.at))
+        strategy.find({"candidates": [{"symbol": s, "source": "search", "why": "x"} for s in symbols]}, self.now, self.at, wider=True)
+
     def test_the_wider_search_knows_what_was_chosen_and_whats_left_out(self):
         row = lambda s: {"symbol": s, "source": "scan", "why": "small move"}
         strategy.find({"candidates": [row("OLD")]}, self.now, self.at)
@@ -346,6 +351,7 @@ class MoreResearch(Case):
         self.go(DAY)
         self.assertIn("no decision", self.buy("B")["refused"][0])
         self.at.logs.joinpath("refused.jsonl").unlink()
+        self.search()
         self.assertEqual(strategy.best_left(self.now, self.at)["weak_pick"], "B")
         self.assertIn("buy these first: B", strategy.best_left(self.now, self.at)["why"])
         got = self.buy("B")
@@ -363,7 +369,31 @@ class MoreResearch(Case):
         self.decide("B", verdict="pass")
         self.assertIn("buy these first: A", strategy.best_left(self.now, self.at)["why"])
         self.assertIn("refused", self.buy("A", (90.0, 100.0)))
+        self.search()
         self.assertEqual(strategy.best_left(self.now, self.at)["weak_pick"], "B")
+
+    def test_what_the_research_found_is_judged_first(self):
+        self.decide("A", verdict="pass")
+        self.search("NEW")
+        self.read("NEW")
+        self.assertEqual(strategy.best_left(self.now, self.at)["why"], "judge these first: 2026-12-08/NEW")
+        self.go(DAY, "15:51")  # nobody judged it in time: a trade doesn't wait for it any longer
+        self.assertEqual(strategy.best_left(self.now, self.at)["weak_pick"], "A")
+
+    def test_never_a_weak_pick_before_the_extra_research(self):
+        strategy.find({"candidates": []}, self.now, self.at, wider=True)  # the morning's wider search isn't it
+        self.decide("A", verdict="pass", p_beats_spy=0.49)
+        got = strategy.best_left(self.now, self.at)
+        self.assertEqual((got["weak_pick"], got["why"]), (None, "the extra research comes first"))
+        self.assertEqual(got["more_research"]["read_deeper"][0]["symbol"], "A")
+        self.assertIn("no decision", self.buy("A")["refused"][0])
+        self.search("NEW")
+        self.assertIsNone(strategy.more_research(self.now, self.at))  # one extra round a day
+        self.decide("NEW", p_beats_spy=0.56)  # it found a real buy, so there's no weak pick
+        self.assertIn("buy these first: NEW", strategy.best_left(self.now, self.at)["why"])
+        self.go(sessions.after(DAY, 1))
+        self.decide("B", verdict="pass")
+        self.assertIsNotNone(strategy.more_research(self.now, self.at))  # NEW is one pick left over, and two are wanted
 
     def test_every_check_still_holds_for_a_weak_pick_and_a_refusal_gives_the_next(self):
         self.decide("A", verdict="pass", p_beats_spy=0.49)
@@ -372,6 +402,7 @@ class MoreResearch(Case):
         strategy.facts(rid, self.now, self.at, self.look)
         strategy.decide(self.decision(rid, verdict="pass", p_beats_spy=0.6), self.now, self.at)
         strategy.settle(self.now, self.at)
+        self.search()
         self.assertEqual(strategy.best_left(self.now, self.at)["weak_pick"], "A")  # never the halted one
         self.assertIn("apart", self.buy("A", (90.0, 100.0))["refused"][0])
         self.assertEqual(strategy.best_left(self.now, self.at)["weak_pick"], "B")
@@ -384,12 +415,14 @@ class MoreResearch(Case):
         self.decide("A", verdict="pass", p_beats_spy=0.49)
         self.decide("B", verdict="pass")
         self.cfg["limits"]["max_new_positions_per_day"] = 0
+        self.search()
         strategy.best_left(self.now, self.at)
         self.assertIn("already opened", self.buy(strategy.settle(self.now, self.at)[0]["symbol"])["refused"][0])
         self.assertEqual(strategy.best_left(self.now, self.at)["weak_pick"], None)
         self.assertIn("account limit", strategy.best_left(self.now, self.at)["why"])
 
     def test_a_weak_pick_counts_only_on_its_day_and_nothing_judged_means_no_buy(self):
+        self.search()
         self.assertIn("nothing that was judged", strategy.best_left(self.now, self.at)["why"])
         self.decide("A", verdict="pass")
         strategy.best_left(self.now, self.at)
@@ -402,6 +435,7 @@ class MoreResearch(Case):
         self.buy("A")
         self.go(sessions.after(DAY, 1))
         self.decide("B", verdict="pass")
+        self.search()
         strategy.best_left(self.now, self.at)
         self.assertIn("bought", self.buy("B"))
         end = sessions.after(DAY, 21)
