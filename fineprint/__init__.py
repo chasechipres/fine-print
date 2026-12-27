@@ -172,7 +172,7 @@ def cmd_scan(args) -> None:
 
 
 def cmd_rank(args) -> None:
-    """`fp rank`: rank the gappers by this morning's volume against a normal day."""
+    """`fp rank`: rank the movers by today's volume against a normal day."""
     from . import scanrank
 
     try:
@@ -412,7 +412,7 @@ def main() -> None:
     sc.add_argument("--not-in", action="append",
                     help="another scan's saved answers (repeat): its names are skipped as in_first_scan")
 
-    rk = sub.add_parser("rank", help="rank the pre-market gappers by this morning's volume against a normal day")
+    rk = sub.add_parser("rank", help="rank the movers by today's volume against a normal day")
     rk.add_argument("--file", help="JSON rows {symbol, gap_pct, volume, market_date, average_volume_30_days, "
                                    "average_volume}, or a raw get_equity_fundamentals answer (default: stdin)")
     rk.add_argument("--top", type=int, default=15, help="how many to read (default 15)")

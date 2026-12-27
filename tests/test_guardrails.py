@@ -233,8 +233,8 @@ class Ledger(unittest.TestCase):
 class Hook(unittest.TestCase):
     def test_classify(self):
         c = lambda n: hook.classify(f"mcp__robinhood-trading__{n}")
-        self.assertEqual(c("get_option_positions"), "read")
-        self.assertEqual(c("review_option_order"), "read")
+        self.assertEqual(c("get_equity_positions"), "read")
+        self.assertEqual(c("review_equity_order"), "read")
         self.assertEqual(c("place_equity_order"), "order")
         self.assertEqual(c("cancel_equity_order"), "cancel")
         self.assertEqual(c("add_to_watchlist"), "harmless")
@@ -242,6 +242,7 @@ class Hook(unittest.TestCase):
         self.assertEqual(c("place_crypto_order"), "deny")
         self.assertEqual(c("place_option_order"), "deny")
         self.assertEqual(c("replace_option_order"), "unknown")
+        self.assertEqual(c("add_option_to_watchlist"), "unknown")  # refused
 
     def test_unparseable(self):
         with self.assertRaises(ValueError):

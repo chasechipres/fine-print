@@ -10,7 +10,7 @@ from unittest import mock
 from fineprint import main, scanrank
 
 DAY = date(2026, 12, 16)
-# The 20 gappers' get_equity_fundamentals (bounds extended) at 9:00 ET on 2026-12-16, as the API gave them (strings).
+# 20 movers' get_equity_fundamentals (bounds extended) at 9:00 ET on 2026-12-16, as the API gave them (strings).
 # Gaps from that morning's reads and scan; ALKS, UMC and CBRS weren't recorded, so theirs are placeholders over 4%.
 DEC16 = [
     ("SNDK", 4.2, "7105836.000000", "116311471.785000", "114537191.118788"),

@@ -7,8 +7,8 @@ Every number is in R: a closed trade's P/L per $1 put in (the journal's `pnl_pct
     luck     rank the setup's total R among RUNS simulated traders with no edge and the same per-trade volatility
              (each one's total over the same number of trades); pass above the 95th percentile
     tries    the bar the best of N no-edge ideas reaches 95% of the time, Phi^-1(0.95^(1/N)), where N counts every
-             idea tested: graveyard setups, tagged paper setups, the ideas dropped before Drift (DROPPED), plus
-             --extra-tries; pass if the setup's t-stat beats it
+             idea tested: graveyard setups, tagged paper setups, EARLIER_IDEAS, plus --extra-tries; pass
+             if the setup's t-stat beats it
     edge     win rate, average win, average loss, and the edge per trade after COST_PCT (or --cost-pct) a round trip.
              Pass if it's above 0
     size     RUNS runs of TRADES trades drawn from the setup's own R after costs, at each size in RISKS (% of the
@@ -37,8 +37,7 @@ COST_PCT = 0.25      # assumed round trip, % of the position: slippage past the 
 MIN_TRADES = 100
 SEED = 7
 BOT_SIZE = 5.0       # % of the account in one position (drift.SLOTS)
-# Ideas tried and dropped on 2026-12-26, when the bot moved to Drift alone. They still count as tries.
-DROPPED = ("ah", "bounce", "fades", "gamma", "inplay", "shadow", "steady", "vwap")
+EARLIER_IDEAS = 8    # tried before Drift, in no graveyard; they still count as tries
 CHECKS = ("luck", "tries", "edge", "size", "sealed")
 
 
@@ -48,12 +47,13 @@ def tries_bar(n: int) -> float:
 
 
 def ideas(journal: list[dict], rows: list[dict], extra: int = 0) -> dict:
-    """Every idea tested, by name: graveyard setups, tags on paper trades, the dropped ones, plus extra
-    (ideas tested off the books, such as replays never logged)."""
-    names = {r["setup"] for r in rows} | set(DROPPED)
+    """Every idea tested, by name: graveyard setups and tags on paper trades, plus EARLIER_IDEAS and extra (ideas
+    no log holds, such as a replay)."""
+    names = {r["setup"] for r in rows}
     names |= {graveyard.name(t) for e in journal if e.get("action") == "trade" and e.get("paper")
               for t in record.tags(e)}
-    return {"n": len(names) + max(0, extra), "names": sorted(names), "extra": max(0, extra)}
+    unnamed = EARLIER_IDEAS + max(0, extra)
+    return {"n": len(names) + unnamed, "names": sorted(names), "unnamed": unnamed}
 
 
 def trade_r(e: dict, risk_usd: float) -> float:
@@ -216,9 +216,7 @@ def report(journal: list[dict], rows: list[dict], starting_cash: float, max_dd_p
 def render(rep: dict) -> str:
     """The report as text: the inputs, then one table per setup (check, result, why)."""
     tried = rep["ideas_tested"]
-    names = ", ".join(tried["names"]) or "none logged"
-    if tried["extra"]:
-        names += f", plus {tried['extra']} off the books"
+    names = ", ".join([*tried["names"], f"{tried['unnamed']} earlier or unlogged"])
     lines = ["Quant checks (read-only; changes no trades)", "",
              f"Data: closed paper trades{' from ' + rep['since'] if rep['since'] else ''}. R = P/L per $1 put in.",
              f"Ideas tested (N): {tried['n']} ({names}).",

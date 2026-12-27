@@ -32,7 +32,7 @@ def _entry_trade(exit_entry: dict, entries: list[dict]) -> dict | None:
     return trades[-1] if trades else None
 
 
-TAG_RE = re.compile(r"\[([a-z][a-z -]*)\]\s*")  # leading tags: "[inplay] [trial] ..." has both
+TAG_RE = re.compile(r"\[([a-z][a-z -]*)\]\s*")  # leading tags: "[drift] [trial] ..." has both
 
 
 def tags(entry: dict | None) -> list[str]:

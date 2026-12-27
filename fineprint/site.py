@@ -128,10 +128,6 @@ def push(paper_path: Path | None = None, sent_path: Path = SENT, post=_post, lim
     todo = [f for f in fills if f["key"] not in done]
     res: dict = {"sent": 0, "rejected": 0, "pending": len(todo), "held_open": held}
     for f in todo[:limit]:
-        if f["trade"]["price"] < 0:  # a spread can fill at a negative net; the API takes prices from 0
-            sent["rejected"][f["key"]] = "negative fill price"
-            res["rejected"] += 1
-            continue
         try:
             code, body = post(url, token, f["key"], f["trade"])
         except (OSError, ValueError) as e:  # URLError, timeouts and connection resets are OSErrors

@@ -1,7 +1,7 @@
 [project]
 name = "fine-print"
 version = "0.2.0"
-description = "Claude Code trading agent: reads the news and filings behind stocks in play, code decides, Robinhood MCP executes behind hard guardrails"
+description = "Autonomous paper trading agent: AI agents find, read and judge company news, tested code buys the shares, limits the risk and keeps score"
 readme = "README.md"
 authors = [
     { name = "Chase Chipres" }

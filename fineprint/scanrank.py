@@ -1,9 +1,9 @@
-"""Rank the pre-market gappers by this morning's activity, for the reads.
+"""Rank a scan's movers by today's activity against a normal day, so the busiest are looked at first.
 
 The scanner's `dayVolume(session="all")` column still shows yesterday's volume at 9:00 ET, so sorting by it ranks
-the gappers by how busy they were yesterday, and a stock gapping on fresh news can fall out of the 15 that get read
-(on 2026-12-16 JBL, up 19% on earnings, came 17th). `get_equity_fundamentals` with bounds "extended" gives this
-morning's volume (pre-market included) and its date, so the rank comes from there instead:
+them by how busy they were yesterday, and a stock moving on fresh news can fall below the cut (on 2026-12-16 JBL, up 19%
+on earnings, came 17th). `get_equity_fundamentals` with bounds "extended" gives today's volume so far (pre-market
+included) and its date, so the rank comes from there instead:
 
     rel_volume_pct  today's volume / the 30-day average volume x 100 (the plain average when there's no 30-day
                     one), to one decimal: how active the stock is this morning against a normal day. None, with a
@@ -57,7 +57,7 @@ def score(row: dict, day: date) -> dict:
 
 
 def rank(rows: list[dict], day: date, top: int = 15) -> dict:
-    """The gappers in reading order: {date, read: the top N, ranked_out, same_company, no_volume_today}."""
+    """The movers, busiest first: {date, read: the top N, ranked_out, same_company, no_volume_today}."""
     seen, scored = set(), []
     for row in rows:
         s = score(row, day)

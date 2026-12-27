@@ -191,9 +191,9 @@ class Paper(unittest.TestCase):
         self.assertNotIn("refused", self.order("NVDA", "buy", 1, limit=200, quotes=down))
 
     def test_setup_drawdown_stop_refuses_entries_but_never_exits(self):
-        stopped = lambda symbol, state, cfg, now: (False, f"setup drawdown stop: inplay retired ({symbol})")
+        stopped = lambda symbol, state, cfg, now: (False, f"setup drawdown stop: drift retired ({symbol})")
         r = self.order("NVDA", "buy", 1, limit=200, quotes={"NVDA": (199.9, 200)}, setup_stop=stopped)
-        self.assertEqual(r["refused"], "setup drawdown stop: inplay retired (NVDA)")
+        self.assertEqual(r["refused"], "setup drawdown stop: drift retired (NVDA)")
         self.order("CRWV", "buy", 10, limit=53.10, quotes={"CRWV": (53.00, 53.05)})
 
         def never(*a):

@@ -32,7 +32,7 @@ FUNDS = {  # fund -> (underlying, daily leverage)
     "CIFU": ("CIFR", 2),   # T-REX 2X Long CIFR Daily Target
     "CRWU": ("CRWV", 2),   # T-REX 2X Long CRWV Daily Target
     "ONDL": ("ONDS", 2),   # Defiance Daily Target 2X Long ONDS
-    # inverse: a bearish read on the stock without shorting (the account can't short)
+    # inverse
     "NVD": ("NVDA", -2),   # GraniteShares 2x Short NVDA Daily
     "NVDQ": ("NVDA", -2),  # T-Rex 2X Inverse NVIDIA Daily Target
     "TSLQ": ("TSLA", -2),  # Tradr 2X Short TSLA Daily

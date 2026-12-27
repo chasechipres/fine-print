@@ -141,8 +141,8 @@ Ideas that were dropped are in a graveyard with the reason (`fp graveyard`), so 
 
 ## Design decisions
 
-- **One strategy.** Breakouts, options, shadow trades and four simulated books came first. They made the repo hard to
-  follow and none had shown an edge, so they're gone from the code. Their logs are kept.
+- **One strategy.** Every agent, limit and log serves the same question: do shares bought on good news beat the market over
+  the next weeks? A second idea running beside it would blur the answer.
 - **Separate agents, so nobody grades their own work.** The one that found a stock doesn't read it, the one that read it doesn't
   decide, and the one that decided doesn't review it.
 - **Judgment is loose, protection is fixed.** What makes a good buy used to be a list of cutoffs. Now an agent weighs those things and

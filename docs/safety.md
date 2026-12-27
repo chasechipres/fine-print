@@ -71,9 +71,8 @@ would have had, and a sale that was due happens a day late.
 ## Wash sales and taxes
 
 Not tax advice. Robinhood's 1099 doesn't see buys in your other accounts: a loss on SPY within 30 days of a VOO
-buy in a 401k may be permanently disallowed, so block those funds. It also misses wash sales through options on the same stock.
-For those, Claude logs every losing exit with `fp wash add`; `fp blocks` shows the open windows, and
-`fp wash list --all` is the record to check at tax time.
+buy in a 401k may be permanently disallowed, so block those funds. For everything else, Claude logs every losing exit with
+`fp wash add`; `fp blocks` shows the open windows, and `fp wash list --all` is the record to check at tax time.
 
 **Block the lookalikes too.** The hook matches exact symbols, so a block on one ticker doesn't cover funds that
 track the same thing. When you block a fund or stock, list its other share classes and issuers and the
