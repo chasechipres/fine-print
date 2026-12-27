@@ -1,29 +1,25 @@
 """Claude Code hooks for the Robinhood MCP server (robinhood-trading).
 
-pre:  PreToolUse. Read/preview tools, cancels and watchlist/alert/scan tools pass. place_equity_order and
-      place_option_order are normalized and run through guardrails.window (regular session only, entries until the
-      entry cutoff) and guardrails.check. Everything else is denied or sent
-      to the user (fail closed): an unknown tool, an unparseable order, or a crashing hook never gets through.
+pre:  PreToolUse. Read/preview tools, cancels and watchlist/alert/scan tools pass. place_equity_order is normalized and
+      run through guardrails.window (regular session only, entries in the last hour) and guardrails.check. Everything
+      else is denied or sent to the user (fail closed): an option order, an unknown tool, an unparseable order, or a
+      crashing hook never gets through.
 post: PostToolUse. Records placed orders in private/state/ledger.jsonl, which the daily limits read, and each
       account's value from get_portfolio in private/state/account.json, which the percentage limits read.
-      When get_equity_orders / get_option_orders shows one of today's opening orders cancelled (or rejected)
+      When get_equity_orders shows one of today's opening orders cancelled (or rejected)
       unfilled, it appends a release row, so the daily caps stop counting money that was never spent.
 """
 
 import json
-import re
 import sys
-import urllib.request
 from datetime import date, datetime
-from pathlib import Path
 
 from . import dailyloss, exits, guardrails, paper, paths
 
 LEDGER = paths.STATE / "ledger.jsonl"
 ACCOUNT = paths.STATE / "account.json"
-INSTRUMENT_URL = "https://api.robinhood.com/options/instruments/{}/"
 
-ORDER_TOOLS = {"place_equity_order", "place_option_order"}
+ORDER_TOOLS = {"place_equity_order"}
 READ_PREFIXES = ("get_", "search", "review_", "preview_")
 HARMLESS = {
     "add_to_watchlist", "remove_from_watchlist", "add_option_to_watchlist", "remove_option_from_watchlist",
@@ -33,7 +29,8 @@ HARMLESS = {
     "add_legend_indicator", "update_legend_indicator", "remove_legend_indicator", "set_legend_chart_settings",
 }
 ASK = {"exercise_option": "exercising an option moves real cash or shares; the user approves each one"}
-DENY = {"place_crypto_order": "crypto is out of scope for this agent"}
+DENY = {"place_crypto_order": "crypto is out of scope for this agent",
+        "place_option_order": "options are out of scope: the strategy buys shares only"}
 
 
 def classify(tool_name: str) -> str:
@@ -58,61 +55,18 @@ def _num(v):
     return float(v) if v not in (None, "") else None
 
 
-def instrument(option_id: str) -> dict:
-    """Resolve an option_id via Robinhood's public instrument endpoint."""
-    if not re.fullmatch(r"[0-9a-fA-F-]{36}", option_id or ""):
-        raise ValueError(f"bad option_id {option_id!r}")
-    req = urllib.request.Request(INSTRUMENT_URL.format(option_id), headers={"User-Agent": "Mozilla/5.0"})
-    with urllib.request.urlopen(req, timeout=15) as r:
-        return json.load(r)
-
-
-def underlying(chain_symbol: str) -> str:
-    """The stock behind an option chain symbol."""
-    # Adjusted chains get a digit suffix (XYZ1); weekly SPX is SPXW.
-    s = re.sub(r"\d+$", "", chain_symbol.upper())
-    return "SPX" if s == "SPXW" else s
-
-
-def normalize(tool: str, d: dict, lookup=instrument) -> dict:
-    """Map place_equity_order / place_option_order arguments onto guardrails' normalized order."""
+def normalize(tool: str, d: dict) -> dict:
+    """Map place_equity_order's arguments onto guardrails' normalized order."""
     name = tool.rsplit("__", 1)[-1]
-    if name == "place_equity_order":
-        side = str(d.get("side", "")).lower()
-        if side not in ("buy", "sell") or not d.get("symbol"):
-            raise ValueError("equity order needs symbol and side buy/sell")
-        typ = str(d.get("type", "")).lower()
-        return {"symbol": d["symbol"].upper(), "asset": "stock", "side": side, "type": typ,
-                "quantity": _num(d.get("quantity")),
-                "limit_price": _num(d.get("limit_price")) if typ in ("limit", "stop_limit") else None,
-                "dollar_amount": _num(d.get("dollar_amount")), "debit_or_credit": None, "legs": []}
-
-    if name == "place_option_order":
-        legs_in = d.get("legs") or []
-        if not legs_in:
-            raise ValueError("option order has no legs")
-        legs, symbols = [], set()
-        for x in legs_in:
-            inst = lookup(x.get("option_id", ""))
-            symbols.add(underlying(inst["chain_symbol"]))
-            side, effect = str(x.get("side", "")).lower(), str(x.get("position_effect", "")).lower()
-            if side not in ("buy", "sell") or effect not in ("open", "close"):
-                raise ValueError(f"leg needs side buy/sell and position_effect open/close: {x}")
-            legs.append({"option_type": inst["type"], "strike": float(inst["strike_price"]),
-                         "expiration": inst["expiration_date"], "side": side, "position_effect": effect,
-                         "ratio": int(x.get("ratio_quantity") or 1)})
-        if len(symbols) != 1:
-            raise ValueError(f"legs span several underlyings: {symbols}")
-        typ = str(d.get("type") or "limit").lower()
-        direction = str(d.get("direction") or "").lower() or None
-        if len(legs) == 1:
-            direction = "debit" if legs[0]["side"] == "buy" else "credit"
-        return {"symbol": symbols.pop(), "asset": "option", "side": legs[0]["side"], "type": typ,
-                "quantity": _num(d.get("quantity")),
-                "limit_price": _num(d.get("price")) if typ in ("limit", "stop_limit") else None,
-                "dollar_amount": None, "debit_or_credit": direction, "legs": legs}
-
-    raise ValueError(f"{name} is not an order tool")
+    if name != "place_equity_order":
+        raise ValueError(f"{name} is not an order tool")
+    side = str(d.get("side", "")).lower()
+    if side not in ("buy", "sell") or not d.get("symbol"):
+        raise ValueError("an order needs symbol and side buy/sell")
+    typ = str(d.get("type", "")).lower()
+    return {"symbol": d["symbol"].upper(), "side": side, "type": typ, "quantity": _num(d.get("quantity")),
+            "limit_price": _num(d.get("limit_price")) if typ in ("limit", "stop_limit") else None,
+            "dollar_amount": _num(d.get("dollar_amount"))}
 
 
 def _rows_today() -> list[dict]:
@@ -163,7 +117,7 @@ def releases(resp, rows: list[dict]) -> list[dict]:
             continue
         oid = str(o.get("id") or "")
         qty = _num(o.get("quantity"))
-        got = _num(o.get("cumulative_quantity", o.get("processed_quantity")))
+        got = _num(o.get("cumulative_quantity"))
         if oid not in opened or oid in done or not qty or got is None:
             continue
         out.append({"time": datetime.now().isoformat(timespec="seconds"), "date": date.today().isoformat(),
@@ -252,8 +206,8 @@ def pre(event: dict) -> None:
     if kind == "unknown":
         return _decide("deny", f"unrecognized Robinhood tool {tool}; map it in fineprint/hook.py first")
     if paper.active():
-        return _decide("deny", "paper trading is on (private/state/paper_account.json): place it with `fp paper order` "
-                               "instead; real orders stay off until the owner ends paper trading")
+        return _decide("deny", "paper trading is on (private/state/paper_account.json): the strategy "
+                               "buys with `fp drift buy`; real orders stay off until the owner ends paper trading")
     try:
         order = normalize(tool, args)
     except Exception as e:
@@ -265,8 +219,7 @@ def pre(event: dict) -> None:
     ok, reason = guardrails.check(cfg, order, ledger_today(),
                                   account_value=account_value(args.get("account_number")))
     if ok and guardrails.is_opening(order) and not exits.has_entry_plan(order["symbol"]):
-        ok, reason = False, (f"no exit plan for {order['symbol']}; record one first with `fp plan add` "
-                             "(a plan added with --existing covers a held position, not a new entry)")
+        ok, reason = False, (f"no exit plan for {order['symbol']}; nothing is bought without one")
     if ok and guardrails.is_opening(order):
         ok, why = dailyloss.check(account_record(args.get("account_number")), date.today().isoformat(),
                                   cfg["limits"].get("max_daily_loss_pct", dailyloss.DEFAULT_PCT))
@@ -281,7 +234,7 @@ def post(event: dict) -> None:
     name = tool.rsplit("__", 1)[-1]
     if name == "get_portfolio":
         return record_portfolio(args, event.get("tool_response"))
-    if name in ("get_equity_orders", "get_option_orders"):
+    if name == "get_equity_orders":
         if not paths.ready(LEDGER):
             return
         rows = releases(event.get("tool_response"), _rows_today())

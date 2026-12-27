@@ -12,18 +12,12 @@ and screens the rows:
     complete    the last page returned every match, and the pages hold at least the first page's total_items
     skipped     by reason, in this order: blocked (`fp blocks`, or a leveraged fund on a blocked stock), a
                 leveraged or inverse fund (leveraged.is_fund: some carry a market cap, so a blank cap doesn't catch
-                them), in the first scan (the large-cap scan), stale gap (the live-quote check), under the
-                market-cap floor, no market cap (blank in the scan and in get_equity_fundamentals: most funds)
+                them), in the first scan (the large-cap scan), under the market-cap floor, no
+                market cap (blank in the scan and in get_equity_fundamentals: most funds)
     needs_cap   blank caps that get_equity_fundamentals hasn't answered for yet: look them up, then run again
                 with --caps
 
 `screen()` returns the names to rank (`keep`), the ones still waiting on a market cap, and the skipped ones.
-
-The evening cycle's scan (`--after-hours`) screens on the after-hours move, not the scanner's "% Change": after the
-close, `changeFromCloseAllDayRatio` measures the whole day from the previous close (on 2026-12-17 it matched 396
-names on a broad rally, none of them after-hours movers). That scan filters on `tradeAllDay.price > price * 1.04`
-and carries an `AH chg` column (`tradeAllDay.price / price - 1`): the last trade, after hours included, against
-today's official close. With `after_hours`, a row's `gap_pct` comes from that column, and paging uses it too.
 """
 
 import math
@@ -32,13 +26,10 @@ from . import leveraged
 
 MAX_ROWS = 200          # preview_scan's page size
 MIN_CAP_B = 0.3         # the first scan's floor, $ billions
-LARGE_CAP_B = 10.0      # the large-cap scan's floor
 
-REASONS = ("blocked", "leveraged_fund", "in_first_scan", "stale_gap", "under_min_cap", "no_market_cap")
+REASONS = ("blocked", "leveraged_fund", "in_first_scan", "under_min_cap", "no_market_cap")
 SYMBOL_KEYS = ("Symbol", "symbol")
 CHANGE_KEYS = ("% Change", "change_from_close_ratio")
-AH_KEYS = ("AH chg", "tradeAllDay.price / price - 1")   # the evening scan's after-hours move column
-AH_COLUMN = {"display_name": "AH chg", "expression": "tradeAllDay.price / price - 1"}
 LAST_KEYS = ("Last", "last")
 PRICE_KEYS = ("price", "Price")
 CAP_KEYS = ("Market cap", "Cap", "fundamental.marketCap", "market_cap")
@@ -61,10 +52,8 @@ def _first(cols: dict, keys) -> object:
     return None
 
 
-def page(answer, after_hours: bool = False) -> dict:
-    """One preview_scan answer ({"data": {"result": ...}}, or the result itself) as {total_items, sorted_by, rows}.
-
-    after_hours: `gap_pct` is the `AH chg` column (the move since today's close), not "% Change"."""
+def page(answer) -> dict:
+    """One preview_scan answer ({"data": {"result": ...}}, or the result itself) as {total_items, sorted_by, rows}."""
     res = answer
     if isinstance(res, dict) and isinstance(res.get("data"), dict):
         res = res["data"].get("result", res["data"])
@@ -76,14 +65,14 @@ def page(answer, after_hours: bool = False) -> dict:
         sym = str(_first(cols, SYMBOL_KEYS) or "").strip().upper()
         if not sym:
             continue
-        change = _num(_first(cols, AH_KEYS if after_hours else CHANGE_KEYS))
+        change = _num(_first(cols, CHANGE_KEYS))
         cap = _num(_first(cols, CAP_KEYS))
         rows.append({"symbol": sym, "gap_pct": None if change is None else round(change * 100, 2),
                      "last": _num(_first(cols, LAST_KEYS)), "close": _num(_first(cols, PRICE_KEYS)),
                      "cap_b": None if cap is None else round(cap / 1e9, 3)})
     total = _num(res.get("total_items"))
     return {"total_items": int(total) if total is not None else len(rows), "sorted_by": res.get("sorted_by"),
-            "rows": rows, "after_hours": after_hours}
+            "rows": rows}
 
 
 def _sort(sorted_by) -> tuple[str, bool]:
@@ -153,10 +142,9 @@ def caps_from(rows: list[dict]) -> dict[str, float | None]:
 
 
 def screen(rows: list[dict], *, min_cap_b: float = MIN_CAP_B, blocked: dict[str, str] | None = None,
-           caps: dict[str, float | None] | None = None, exclude: set[str] | None = None,
-           stale: set[str] | None = None) -> dict:
+           caps: dict[str, float | None] | None = None, exclude: set[str] | None = None) -> dict:
     """{keep, needs_cap, skipped: {reason: [symbols]}, skipped_counts} for the merged rows."""
-    blocked, caps, exclude, stale = blocked or {}, caps or {}, exclude or set(), stale or set()
+    blocked, caps, exclude = blocked or {}, caps or {}, exclude or set()
     keep, needs_cap = [], []
     skipped = {k: [] for k in REASONS}
     for r in rows:
@@ -170,8 +158,6 @@ def screen(rows: list[dict], *, min_cap_b: float = MIN_CAP_B, blocked: dict[str,
             skipped["leveraged_fund"].append(s)
         elif s in exclude:
             skipped["in_first_scan"].append(s)
-        elif s in stale:
-            skipped["stale_gap"].append(s)
         elif cap is None and s not in caps:
             needs_cap.append(s)
         elif cap is None:
@@ -199,16 +185,6 @@ def run(pages: list[dict], **kw) -> dict:
     m = merge(pages)
     rows = m.pop("rows")
     out = {**m, **screen(rows, **kw)}
-    warnings = []
     if not m["complete"]:
-        warnings.append("the scan is short: run the next page before ranking, or names go unread")
-    if any(p.get("after_hours") for p in pages):
-        out["gap"] = "after_hours"
-        missing = [r["symbol"] for r in rows if r["gap_pct"] is None]
-        if missing:
-            out["no_after_hours_change"] = missing
-            warnings.append(f"{len(missing)} rows have no after-hours move: run the scan again with the column "
-                            f"{AH_COLUMN['display_name']!r} = {AH_COLUMN['expression']}")
-    if warnings:
-        out["warning"] = "; ".join(warnings)
+        out["warning"] = "the scan is short: run the next page before ranking, or names go unread"
     return out

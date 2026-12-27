@@ -11,8 +11,7 @@ from fineprint import guardrails, hook, paper
 from tests import template_guardrails
 
 ET = guardrails.ET
-BUY = {"symbol": "NKE", "asset": "stock", "side": "buy", "type": "stop_limit", "quantity": 1, "limit_price": 34.0,
-       "dollar_amount": None, "debit_or_credit": None, "legs": []}
+BUY = {"symbol": "NKE", "side": "buy", "type": "limit", "quantity": 1, "limit_price": 34.0, "dollar_amount": None}
 SELL = {**BUY, "side": "sell", "type": "stop_market", "limit_price": None}
 
 
@@ -100,7 +99,7 @@ class PaperWindow(unittest.TestCase):
             path = Path(d) / "paper.json"
             paper.start(1500, path, now="2026-12-07T06:00:00")
             with mock.patch.object(guardrails, "now_et", lambda: at(7, 4, 30)):
-                res = paper.order("NKE", "buy", 1, "limit", 34, None, {}, path=path, cfg=template_guardrails(),
+                res = paper.order("NKE", "buy", 1, "limit", 34, None, {"NKE": (33.9, 34)}, path=path, cfg=template_guardrails(),
                                   has_plan=lambda s: True, now="2026-12-07T01:30:00")
         self.assertIn("outside the trading window", res["refused"])
 

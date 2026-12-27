@@ -1,11 +1,8 @@
-"""Hard limits for Robinhood orders. Pure functions over a normalized order; the hook supplies the order.
+"""Hard limits for Robinhood orders. Pure functions over a normalized order; the hook supplies the order. Shares only.
 
 Normalized order:
-    {"symbol": "NVDA", "asset": "stock" | "option", "side": "buy" | "sell",
-     "quantity": 2, "limit_price": 101.5 | None, "dollar_amount": None | 250.0,
-     "debit_or_credit": "debit" | "credit" | None,          # multi-leg net price direction
-     "legs": [{"option_type": "call" | "put", "strike": 110.0, "expiration": "2026-11-20",
-               "side": "buy" | "sell", "position_effect": "open" | "close" | None, "ratio": 1}]}
+    {"symbol": "NVDA", "side": "buy" | "sell", "type": "limit", "quantity": 2, "limit_price": 101.5 | None,
+     "dollar_amount": None | 250.0}
 """
 
 import tomllib
@@ -16,7 +13,6 @@ from zoneinfo import ZoneInfo
 from . import leveraged, paths, sessions
 
 CONFIG = paths.GUARDRAILS
-CONTRACT = 100
 
 # The trading window, in ET. Orders are placed only during the regular session, and entries only in its last hour,
 # once the day's news is priced and spreads are at their tightest; exits any time in it. Nothing in the pre-market,
@@ -50,41 +46,18 @@ def active_blocks(cfg: dict, today: date) -> dict[str, str]:
 
 
 def is_opening(order: dict) -> bool:
-    """Whether an order opens or adds to a position (a stock buy, or any option leg that isn't a close)."""
-    if order["asset"] == "stock":
-        return order["side"] == "buy"
-    return any(leg.get("position_effect") != "close" for leg in order["legs"])
+    """Whether an order opens or adds to a position."""
+    return order["side"] == "buy"
 
 
 def cost(order: dict) -> float:
-    """Max loss / capital committed by an opening order. Raises ValueError when it can't be bounded."""
+    """Capital committed by an opening order. Raises ValueError when it can't be bounded."""
     qty, px = order.get("quantity"), order.get("limit_price")
-    if order["asset"] == "stock":
-        if order.get("dollar_amount"):
-            return float(order["dollar_amount"])
-        if not (qty and px):
-            raise ValueError("stock order needs a quantity and a limit price (or a dollar amount)")
-        return qty * px
-
-    legs = order["legs"]
+    if order.get("dollar_amount"):
+        return float(order["dollar_amount"])
     if not (qty and px):
-        raise ValueError("option order needs a quantity and a limit price")
-    if len(legs) == 1:
-        if legs[0]["side"] != "buy":
-            raise ValueError("selling to open a single option is undefined risk; only buy-to-open is allowed")
-        return qty * px * CONTRACT
-    if len(legs) == 2:
-        a, b = legs
-        if not (a["option_type"] == b["option_type"] and a["expiration"] == b["expiration"]
-                and {a["side"], b["side"]} == {"buy", "sell"} and a.get("ratio", 1) == b.get("ratio", 1)):
-            raise ValueError("only same-expiry 1:1 vertical spreads are allowed as multi-leg orders")
-        if order.get("debit_or_credit") == "debit":
-            return qty * px * CONTRACT
-        if order.get("debit_or_credit") == "credit":
-            width = abs(a["strike"] - b["strike"])
-            return qty * (width - px) * CONTRACT
-        raise ValueError("spread order must say whether its price is a debit or a credit")
-    raise ValueError("orders with more than 2 legs are not allowed")
+        raise ValueError("an order needs a quantity and a limit price (or a dollar amount)")
+    return qty * px
 
 
 def window(order: dict, now: datetime, market_hours: str | None = None) -> tuple[bool, str]:
@@ -123,8 +96,8 @@ def check(cfg: dict, order: dict, ledger_today: list[dict], today: date | None =
     """Whether an order passes the hard limits, and why not.
 
     Blocked symbols are refused both ways; any other exit is allowed. An opening order must be a limit order whose
-    risk can be bounded, fit the per-order limit (and, for an option, the minimum days to expiry), and stay within
-    today's count of new positions and total deployed."""
+    risk can be bounded, fit the per-order limit, and stay within today's count of new positions and
+    total deployed."""
     today = today or date.today()
     lim = cfg["limits"]
     symbol = (order.get("symbol") or "").upper()
@@ -143,8 +116,7 @@ def check(cfg: dict, order: dict, ledger_today: list[dict], today: date | None =
         # Robinhood cash/agentic accounts can't short stock, so a stock sell is an exit.
         return True, "exit order: always allowed"
 
-    if lim.get("require_limit_orders") and not order.get("limit_price") and not (
-            order["asset"] == "stock" and order.get("dollar_amount")):
+    if lim.get("require_limit_orders") and not order.get("limit_price") and not order.get("dollar_amount"):
         return False, "opening orders must be limit orders"
 
     try:
@@ -154,20 +126,12 @@ def check(cfg: dict, order: dict, ledger_today: list[dict], today: date | None =
     if c <= 0:
         return False, f"could not bound the order's risk (computed {c})"
     try:
-        caps = {n: limit(lim, n, account_value) for n in ("order", "option_premium", "daily_deployed")}
+        caps = {n: limit(lim, n, account_value) for n in ("order", "daily_deployed")}
     except ValueError as e:
         return False, str(e)
 
-    if order["asset"] == "stock":
-        if c > caps["order"]:
-            return False, f"order ${c:.2f} exceeds the stock order limit ${caps['order']:.2f}"
-    else:
-        if c > caps["option_premium"]:
-            return False, f"option max loss ${c:.2f} exceeds the option limit ${caps['option_premium']:.2f}"
-        for leg in order["legs"]:
-            dte = (date.fromisoformat(leg["expiration"]) - today).days
-            if dte < lim["min_option_dte"]:
-                return False, f"expiry {leg['expiration']} is {dte} days out; minimum is {lim['min_option_dte']}"
+    if c > caps["order"]:
+        return False, f"order ${c:.2f} exceeds the stock order limit ${caps['order']:.2f}"
 
     opens = [e for e in ledger_today if e.get("opening")]
     if len(opens) >= lim["max_new_positions_per_day"]:

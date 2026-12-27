@@ -4,8 +4,8 @@ Off unless INGEST_TOKEN is set, in the shell or in the repo's git-ignored .env. 
 `fp site push`) sends each fill of every **closed** paper position, buy and sell, to FP_INGEST_URL (default
 https://chasechipres.com/api/ingest/trades) as one JSON object per fill:
 
-    {"instrument": "NVDA 2026-12-24 200C", "symbol": "NVDA", "asset": "option", "side": "buy", "quantity": 2,
-     "price": 3.45, "multiplier": 100, "filled_at": "2026-12-18T14:31:00Z", "mode": "paper"}
+    {"instrument": "NVDA", "symbol": "NVDA", "asset": "stock", "side": "buy", "quantity": 2,
+     "price": 203.45, "multiplier": 1, "filled_at": "2026-12-18T14:31:00Z", "mode": "paper"}
 
 with `Authorization: Bearer <INGEST_TOKEN>` and an `Idempotency-Key` that's unique per fill
 (fp-paper-<paper run start>-<order id>), so a resend is stored once. Fills of a position that's still open are
@@ -63,7 +63,6 @@ def closed_fills(state: dict) -> tuple[list[dict], int]:
         by_key.setdefault(o["key"], []).append(o)
     out, held = [], 0
     for key, orders in by_key.items():
-        k = paper.parse_key(key)
         lot, qty = [], 0.0
         for o in orders:
             lot.append(o)
@@ -71,8 +70,8 @@ def closed_fills(state: dict) -> tuple[list[dict], int]:
             if qty <= 1e-9:
                 for f in lot:
                     out.append({"key": f"fp-paper-{run}-{f['id']}", "trade": {
-                        "instrument": k["key"], "symbol": k["symbol"], "asset": k["asset"], "side": f["side"],
-                        "quantity": f["qty"], "price": f["fill_price"], "multiplier": k["mult"],
+                        "instrument": key, "symbol": key, "asset": "stock", "side": f["side"],
+                        "quantity": f["qty"], "price": f["fill_price"], "multiplier": 1,
                         "filled_at": _utc(f["filled"]), "mode": "paper"}})
                 lot, qty = [], 0.0
         held += len(lot)

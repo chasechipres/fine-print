@@ -38,11 +38,9 @@ class Drawdown(unittest.TestCase):
 
     def test_entry_setups_come_from_the_open_entry_plan(self):
         plans = [{"symbol": "NVDA", "status": "open", "thesis": "[inplay] [trial] guidance raise"},
-                 {"symbol": "AMD", "status": "open", "thesis": "no tag"},
-                 {"symbol": "MU", "status": "open", "existing": True, "thesis": "[inplay] rebuilt"}]
+                 {"symbol": "AMD", "status": "open", "thesis": "no tag"}]
         self.assertEqual(setupstop.entry_setups("nvda", plans), ["inplay", "trial"])
         self.assertEqual(setupstop.entry_setups("AMD", plans), [])
-        self.assertEqual(setupstop.entry_setups("MU", plans), [])
 
 
 class Limit(unittest.TestCase):

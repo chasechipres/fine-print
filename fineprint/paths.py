@@ -22,7 +22,6 @@ PRIVATE = ROOT / "private"
 
 GUARDRAILS = PRIVATE / "guardrails.toml"
 README = PRIVATE / "README.md"
-NOTES = PRIVATE / "notes"
 READS = PRIVATE / "reads"
 LOGS = PRIVATE / "logs"
 STATE = PRIVATE / "state"

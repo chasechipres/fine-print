@@ -352,10 +352,6 @@ def _pct(a: float, b: float) -> float:
     return round((a / b - 1) * 100, 2)
 
 
-def _stock(symbol: str, side: str) -> dict:
-    return {"symbol": symbol, "asset": "stock", "side": side, "legs": []}
-
-
 def _paper_on(at: Places) -> None:
     if not paper.active(at.paper):
         raise ValueError("paper trading isn't on, and Drift never places live orders")
@@ -467,7 +463,7 @@ def buy(symbol: str, quote: tuple[float, float], now: datetime, at: Places | Non
     _paper_on(at)
     last = [d for d in load("decisions", at) if d["symbol"] == sym]
     d = last[-1] if last and last[-1]["verdict"] == "buy" else None
-    ok, why = guardrails.window(_stock(sym, "buy"), now)
+    ok, why = guardrails.window({"side": "buy"}, now)
     refused = [] if ok else [why]
     refused = refused or _refusals(sym, d, quote, now, at, look)
     if not refused:
@@ -537,7 +533,7 @@ def sell(symbol: str, quote: tuple[float, float], now: datetime, at: Places | No
             return {"refused": ["today's review didn't say to sell it"]}
         why = (f"swapped for {r['for']}: " if r["verdict"] == "swap" else "not extended: " if (r["sessions_left"] is not None and r["sessions_left"] <= 0)
                else "reason broken: ") + r["why"]
-    ok, reason = guardrails.window(_stock(sym, "sell"), now)
+    ok, reason = guardrails.window({"side": "sell"}, now)
     if not ok or (reason := _check_quote(sym, quote, now, look)):  # with no second source, an exit still goes
         return {"refused": [reason]}
     if blocked := guardrails.active_blocks(cfg or guardrails.load(), now.date()).get(sym):
@@ -559,7 +555,7 @@ def run_exits(quotes: dict[str, tuple[float, float]], now: datetime, at: Places 
     _paper_on(at)
     today, did, sell_now, held, marks = now.date(), [], {}, [], {}
     opened_today = not sessions.is_session(today) or now.strftime("%H:%M") >= guardrails.SESSION_OPEN
-    can_sell = guardrails.window(_stock("X", "sell"), now)[0]
+    can_sell = guardrails.window({"side": "sell"}, now)[0]
     for plan in _plans(at):
         sym, since = plan["symbol"], date.fromisoformat(plan["opened"][:10])
         if sym not in paper.load(at.paper)["positions"]:

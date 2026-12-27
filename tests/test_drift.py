@@ -182,7 +182,7 @@ class Buying(Case):
         self.assertEqual((got["shares"], got["price"], got["stop"], got["cost"]), (5.0, 100.0, 75.0, 500.0))
         self.assertEqual(got["sells_on"], "2027-01-07")  # 20 sessions, over Christmas and New Year
         plan = exits.open_plans(exits.load(self.at.plans))[0]
-        self.assertEqual((plan["hold"], plan["earnings"], plan["target"]), (20, "sell_before", None))
+        self.assertEqual((plan["hold"], plan["earnings"]), (20, "sell_before"))
         stop = [o for o in paper.load(self.at.paper)["orders"] if o["state"] == "open"]
         self.assertEqual([(o["side"], o["type"], o["stop"], o["qty"]) for o in stop], [("sell", "stop_market", 75.0, 5.0)])
         entry = json.loads(self.at.journal.read_text().splitlines()[0])
@@ -259,7 +259,7 @@ class Buying(Case):
         for s in ("A", "B", "C"):
             self.assertIn("bought", self.buy(s))
         self.assertIn("already opened 3 positions today", self.buy("D")["refused"][0])
-        self.assertFalse(exits.has_open_plan("D", self.at.plans))
+        self.assertFalse(exits.has_entry_plan("D", self.at.plans))
 
     def test_a_missed_run_is_made_up_the_next_session_and_no_later(self):
         self.decide()

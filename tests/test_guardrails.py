@@ -5,8 +5,8 @@ from fineprint import guardrails, hook
 
 TODAY = date(2026, 10, 7)
 CFG = {
-    "limits": {"max_order_usd": 500, "max_option_premium_usd": 300, "min_option_dte": 7,
-               "max_new_positions_per_day": 3, "max_daily_deployed_usd": 1500, "require_limit_orders": True},
+    "limits": {"max_order_usd": 500, "max_new_positions_per_day": 3, "max_daily_deployed_usd": 1500,
+               "require_limit_orders": True},
     "blocked": [
         {"name": "S&P 500", "symbols": ["SPY", "VOO"], "until": ""},
         {"name": "ABC loss", "symbols": ["ABC"], "until": "2026-10-20"},
@@ -14,33 +14,10 @@ CFG = {
     ],
 }
 
-# Fake instrument store: option_id -> (chain_symbol, type, strike, expiration)
-INSTRUMENTS = {
-    "nvda-c110": ("NVDA", "call", 110, "2026-11-20"),
-    "nvda-c115": ("NVDA", "call", 115, "2026-11-20"),
-    "nvda-c110-dec": ("NVDA", "call", 110, "2026-12-18"),
-    "nvda-c110-soon": ("NVDA", "call", 110, "2026-10-10"),
-    "voo-c600": ("VOO", "call", 600, "2026-11-20"),
-    "abc1-c40": ("ABC1", "call", 40, "2026-11-20"),
-    "spxw-c7900": ("SPXW", "call", 7900, "2026-11-20"),
-}
-
-
-def lookup(option_id):
-    sym, typ, strike, exp = INSTRUMENTS[option_id]
-    return {"chain_symbol": sym, "type": typ, "strike_price": str(strike), "expiration_date": exp}
-
 
 def stock(ledger=(), today=TODAY, **args):
     order = hook.normalize("mcp__robinhood-trading__place_equity_order", {"account_number": "X", **args})
     return guardrails.check(CFG, order, list(ledger), today)
-
-
-def option(legs, ledger=(), **args):
-    legs = [{"option_id": i, "side": s, "position_effect": e} for i, s, e in legs]
-    order = hook.normalize("mcp__robinhood-trading__place_option_order",
-                           {"account_number": "X", "legs": legs, **args}, lookup)
-    return guardrails.check(CFG, order, list(ledger), TODAY)
 
 
 class Stock(unittest.TestCase):
@@ -76,13 +53,6 @@ class WashSale(unittest.TestCase):
 
     def test_blocked_holdings_cant_be_sold(self):
         self.assertFalse(stock(symbol="ABC", side="sell", type="limit", quantity="10", limit_price="40")[0])
-        self.assertFalse(option([("abc1-c40", "sell", "close")], quantity="1", price="1")[0])
-
-    def test_block_covers_options(self):
-        self.assertFalse(option([("voo-c600", "buy", "open")], quantity="1", price="1")[0])
-
-    def test_adjusted_chain_still_blocked(self):
-        self.assertFalse(option([("abc1-c40", "buy", "open")], quantity="1", price="1")[0])
 
     def test_dated_block_active_through_until(self):
         args = dict(symbol="ABC", side="buy", type="limit", quantity="1", limit_price="10")
@@ -91,47 +61,6 @@ class WashSale(unittest.TestCase):
 
     def test_expired_block(self):
         self.assertTrue(stock(symbol="OLD", side="buy", type="limit", quantity="1", limit_price="10")[0])
-
-    def test_spx_allowed(self):
-        self.assertTrue(option([("spxw-c7900", "buy", "open")], quantity="1", price="2.5")[0])
-
-
-class Options(unittest.TestCase):
-    def test_long_call(self):
-        self.assertTrue(option([("nvda-c110", "buy", "open")], quantity="1", price="2.5")[0])
-
-    def test_premium_cap(self):
-        self.assertFalse(option([("nvda-c110", "buy", "open")], quantity="2", price="2.0")[0])
-
-    def test_market_refused(self):
-        self.assertFalse(option([("nvda-c110", "buy", "open")], quantity="1", type="market")[0])
-
-    def test_short_single_refused(self):
-        self.assertFalse(option([("nvda-c110", "sell", "open")], quantity="1", price="1")[0])
-
-    def test_close_allowed(self):
-        self.assertTrue(option([("nvda-c110", "sell", "close")], quantity="5", price="9")[0])
-
-    def test_dte(self):
-        self.assertFalse(option([("nvda-c110-soon", "buy", "open")], quantity="1", price="1")[0])
-
-    def test_credit_spread_max_loss(self):
-        legs = [("nvda-c110", "sell", "open"), ("nvda-c115", "buy", "open")]
-        # width 5 - credit 1 = 4 -> $400 per spread > $300
-        self.assertFalse(option(legs, quantity="1", price="1", direction="credit")[0])
-        self.assertTrue(option(legs, quantity="1", price="2.5", direction="credit")[0])
-
-    def test_debit_spread(self):
-        legs = [("nvda-c110", "buy", "open"), ("nvda-c115", "sell", "open")]
-        self.assertTrue(option(legs, quantity="1", price="2", direction="debit")[0])
-
-    def test_spread_needs_direction(self):
-        legs = [("nvda-c110", "sell", "open"), ("nvda-c115", "buy", "open")]
-        self.assertFalse(option(legs, quantity="1", price="1")[0])
-
-    def test_calendar_refused(self):
-        legs = [("nvda-c110", "sell", "open"), ("nvda-c110-dec", "buy", "open")]
-        self.assertFalse(option(legs, quantity="1", price="1", direction="debit")[0])
 
 
 class Daily(unittest.TestCase):
@@ -144,8 +73,8 @@ class Daily(unittest.TestCase):
         self.assertFalse(stock(ledger, symbol="NVDA", side="buy", type="limit", quantity="1", limit_price="200")[0])
 
 
-PCT = {**CFG, "limits": {"max_order_pct": 100, "max_option_premium_pct": 25, "max_daily_deployed_pct": 100,
-                         "min_option_dte": 7, "max_new_positions_per_day": 3, "require_limit_orders": True}}
+PCT = {**CFG, "limits": {"max_order_pct": 100, "max_daily_deployed_pct": 100, "max_new_positions_per_day": 3,
+                         "require_limit_orders": True}}
 
 
 def pct_stock(value, ledger=(), **args):
@@ -155,7 +84,7 @@ def pct_stock(value, ledger=(), **args):
 
 class Percent(unittest.TestCase):
     def test_limit(self):
-        self.assertEqual(guardrails.limit(PCT["limits"], "option_premium", 115.22), 28.8)
+        self.assertEqual(guardrails.limit({"max_order_pct": 25}, "order", 115.22), 28.8)
         self.assertEqual(guardrails.limit({"max_order_pct": 50, "max_order_usd": 40}, "order", 200), 40)
         self.assertEqual(guardrails.limit(CFG["limits"], "order", None), 500)  # dollars only
         with self.assertRaises(ValueError):
@@ -248,9 +177,9 @@ class Ledger(unittest.TestCase):
                                   "limit_price": px},
                    "tool_response": json.dumps({"data": {"order": {"id": oid, "state": "unconfirmed"}}})})
 
-    def orders(self, *orders, tool="get_equity_orders"):
+    def orders(self, *orders):
         import json
-        hook.post({"tool_name": f"mcp__robinhood-trading__{tool}", "tool_input": {},
+        hook.post({"tool_name": "mcp__robinhood-trading__get_equity_orders", "tool_input": {},
                    "tool_response": json.dumps({"data": {"orders": list(orders)}})})
 
     def test_cancelled_unfilled_order_frees_the_cap(self):
@@ -270,15 +199,6 @@ class Ledger(unittest.TestCase):
                      "cumulative_quantity": "4"})
         [row] = hook.ledger_today()
         self.assertEqual(row["cost_usd"], 80.0)
-
-    def test_option_order_uses_processed_quantity(self):
-        import json
-        hook.post({"tool_name": "mcp__robinhood-trading__place_option_order",
-                   "tool_input": {"quantity": "2", "price": "1.5", "type": "limit", "legs": []},
-                   "tool_response": json.dumps({"data": {"id": "opt-1"}})})  # unparseable: counted anyway
-        self.orders({"id": "opt-1", "state": "cancelled", "quantity": "2", "processed_quantity": "0"},
-                    tool="get_option_orders")
-        self.assertEqual(hook.ledger_today(), [])
 
     def test_filled_and_unknown_orders_are_not_released(self):
         self.place("ord-3")
@@ -320,14 +240,14 @@ class Hook(unittest.TestCase):
         self.assertEqual(c("add_to_watchlist"), "harmless")
         self.assertEqual(c("exercise_option"), "ask")
         self.assertEqual(c("place_crypto_order"), "deny")
+        self.assertEqual(c("place_option_order"), "deny")
         self.assertEqual(c("replace_option_order"), "unknown")
 
     def test_unparseable(self):
         with self.assertRaises(ValueError):
             hook.normalize("place_equity_order", {"foo": 1})
         with self.assertRaises(ValueError):
-            hook.normalize("place_option_order", {"legs": [{"option_id": "not-a-uuid", "side": "buy",
-                                                            "position_effect": "open"}], "quantity": "1"})
+            hook.normalize("place_option_order", {"symbol": "NKE", "side": "buy", "quantity": "1"})
 
 
 if __name__ == "__main__":

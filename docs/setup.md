@@ -105,7 +105,7 @@ max_order_pct = 50              # max stock order, % of the account
 max_order_usd = 1000            # also cap in dollars (any max_<name>_pct takes a _usd partner)
 max_new_positions_per_day = 2
 
-[[blocked]]                     # never trade these (or their options) in either direction
+[[blocked]]                     # never trade these in either direction
 name = "held in my IRA"
 symbols = ["AAPL", "MSFT"]
 until = ""                      # or "YYYY-MM-DD" for a block that expires

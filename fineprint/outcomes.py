@@ -23,12 +23,10 @@ MIN_WEEKS weeks. Everything else is a look around: with this many lines, one or 
 resamples whole weeks, because stocks bought days apart live through the same market.
 """
 
-import json
 import math
 import random
 import statistics
 from datetime import date, datetime, timedelta
-from pathlib import Path
 
 from . import drift, exits, paper, reads, sessions
 

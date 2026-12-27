@@ -155,7 +155,7 @@ Ideas that were dropped are in a graveyard with the reason (`fp graveyard`), so 
 | Brokerage | Robinhood's MCP server (`robinhood-trading`) for scans, quotes and the earnings calendar; a built-in paper account for the fills |
 | Code | Python 3.12, the standard library plus `yfinance`; managed with [uv](https://docs.astral.sh/uv/) |
 | Data | SEC EDGAR, Alpaca news, GlobeNewswire and PR Newswire feeds, Yahoo Finance prices; all free |
-| Testing and CI | `unittest` (pytest also runs it), GitHub Actions on Linux and Windows, a pre-commit hook that scans for secrets (gitleaks) and runs the tests |
+| Testing and CI | `unittest`, GitHub Actions on Linux and Windows, a pre-commit hook that scans for secrets (gitleaks) and runs the tests |
 | Publishing | optional: closed paper trades to a website's ingest API on each `fp sync` ([setup](docs/setup.md#publish-paper-trades-to-a-website-optional)) |
 | Hosting | an always-free Oracle Cloud VM with `tmux`, optionally Tailscale ([guide](docs/cloud.md)) |
 
@@ -195,7 +195,7 @@ The repo is shared; your account isn't. Your limits, reads, journal and exit pla
 
 ```sh
 uv sync
-uv run python -m unittest discover -s tests -t .     # or: uv run pytest
+uv run python -m unittest discover -s tests -t .
 ```
 
 The tests need no brokerage account or API keys. They cover Drift from the agents' answers to
@@ -232,9 +232,3 @@ Runs also pull and `uv sync` on their own, but a running session keeps the `CLAU
 pull changes `CLAUDE.md` or `.claude/`, Claude does the exits, skips new entries and asks you to restart.
 `init` lists `new_limits_to_add`, settings your `guardrails.toml` doesn't have yet; copy them from
 `templates/private/guardrails.toml` (the code's defaults apply until you do).
-
-This project was rh-gex-trader, which traded on a paid X account's gamma posts. Its history is still in git.
-**Moving a machine from rh-gex-trader:** pull, `uv sync`, then run `uv run fp init --fresh` once, before any
-session starts there. It removes the old strategy's files and track record from `private/` (git history keeps
-them; the wash-sale log stays) and starts the fine-print paper account. Add `--cash` with your starting paper cash
-on the first machine only; the others pick the account up from the private repo.
