@@ -25,7 +25,7 @@ The tools work on their own too:
 
 ```sh
 uv run fp summary                               # is it working? each agent against what it turned down (--all: earlier rules too)
-uv run fp exits                                 # what's held, and what's due (sells nothing without a quote)
+uv run fp exits                                 # what's held, and what's due (sells it only with --sell)
 uv run fp facts                                 # the reads waiting for a decision
 uv run fp feed --hours 6                        # the market's news by stock, and which sources failed
 uv run fp news ORCL --hours 36                  # one stock's filings and headlines
@@ -58,7 +58,7 @@ flowchart TD
     D -->|"still none"| W["the best pass, if it's close<br/>logged as a weak pick"]
     W --> B
     W -->|"nothing close"| C
-    D -->|buy| B["buy in the last hour<br/>fp settle · buy"]
+    D -->|buy| B["the swap, then buys,<br/>in the last hour<br/>fp swap · settle · buy"]
     B --> C["16:10 record run<br/>raise stops · log the account · fp sync"]
     K --> C
 ```
@@ -71,6 +71,9 @@ The full rules are in [CLAUDE.md](../CLAUDE.md).
 active the hook refuses every real order. Shares are bought at the live ask and sold at the bid. A stop fills at its level, or at the
 day's open when the stock opened below it. Splits are carried over. The paper account syncs through your private repo, so every
 machine sees the same one: a command that changes it pulls first, and refuses while another machine holds the session lock.
+
+Claude never types the prices. A hook records the bid and ask of every quote Robinhood gives, in `private/state/quotes.json` on that
+machine only, and an order fills at the one from the last 2 minutes or not at all.
 
 To start over with a different amount, run `fp paper start --cash 10000 --restart` yourself (Claude doesn't). It refuses while the
 account holds a position or an open order. The old run's start, final value and number of closed trades stay in the file under
@@ -139,7 +142,7 @@ uv run fp lock release && uv run fp sync -m "handoff"
 
 Every find, answer, decision and review also says which version of the rules (`rules`) and which commit (`code`) it came from.
 
-`quote_sample.jsonl` is one of Robinhood's quote answers as it came, kept once to build on. Any other file in `private/logs/` is an older record. It stays there and keeps syncing.
+Any other file in `private/logs/` is an older record. It stays there and keeps syncing.
 
 Only exits logged with a P/L count, so skipped ideas and open positions can't inflate the record. Refresh it any
 time with `uv run fp record --readme --account-value 1000`, or ask Claude "how am I doing this week?"
@@ -150,6 +153,7 @@ time with `uv run fp record --readme --account-value 1000`, or ask Claude "how a
 |---|---|
 | Every order is denied: "private/guardrails.toml is missing" | Set up your private folder: `/setup` (or `uv run fp init`). |
 | Every real order is denied: "paper trading is on" | Working as intended: the bot trades only on paper. |
+| `fp buy` says there's no quote from the last 2 minutes, right after Robinhood gave one | The hook couldn't read the answer: Robinhood changed its format. Nothing is bought or sold on a guess; ask Claude to fix `quotes` in `fineprint/hook.py`. The safety stops still work. |
 | `fp buy` says there's no price to check the quote against | Yahoo is down or behind. It won't buy without a second price; try again before the close, or tomorrow. |
 | `fp sync` says "pull failed" | Two machines changed the same private file, or a second one changed `state/` during a run. Resolve it in `private/` by hand (ask Claude to explain the conflict, not to merge `state/`). |
 | Every Robinhood call says "guardrail hook failed to run" | The venv is missing: run `uv sync` in the repo folder. |

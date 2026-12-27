@@ -24,6 +24,7 @@
       "Bash(uv run fp buy*)",
       "Bash(uv run fp review*)",
       "Bash(uv run fp sell*)",
+      "Bash(uv run fp swap*)",
       "Bash(uv run fp exits*)",
       "Bash(uv run fp day*)",
       "Bash(uv run fp summary*)",

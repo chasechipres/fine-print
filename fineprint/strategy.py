@@ -28,7 +28,9 @@ Code keeps what protects the account. `buy` places the order only when:
     the owner doesn't hold it, and neither they nor the bot sold it at a loss in the last 30 days (mine.py)
     fewer than SLOTS positions are open, and fewer than MAX_PER_SECTOR in its sector
     price MIN_PRICE or more, MIN_DOLLAR_VOLUME or more traded a day, a bid/ask spread of MAX_SPREAD_PCT or less
-    the quote agrees with a second source's price from the last FRESH_MIN minutes
+    the quote is one the hook recorded in the last paper.QUOTE_MIN minutes, and it agrees with a second source's price
+        from the last FRESH_MIN minutes
+    no pick with a higher chance can still be bought
     no report before the next close, unless the decider chose to hold through it
     and the paper account's own checks pass: blocked symbols, the daily count, the order limits, the entry window, the
     loss stops and the cash (paper.py, guardrails.py)
@@ -37,9 +39,10 @@ Each buy is 1/SLOTS of the account. It's sold HOLD sessions later unless the rev
 earnings report (unless the decider chose to hold through it), when the reviewer says to, or at its safety stop: STOP_PCT
 below the highest close since the buy, and TIGHT_STOP_PCT below it once that close is TIGHT_AFTER_PCT above the entry.
 The stop rests as an order and only moves up. It's meant to be hit rarely: drift is slow, and a tight stop would sell on
-noise. `exits` does the selling, and `day` raises the stops and logs the account after the close (logs/stops.jsonl).
+noise. `exits` does the selling, `swap` sells one holding and buys another or does neither, and `day` raises the stops and logs the account after the close (logs/stops.jsonl).
 """
 
+import contextlib
 import functools
 import json
 import math
@@ -376,7 +379,7 @@ def review(form: dict, now: datetime, at: Places | None = None) -> dict:
                          earnings=r.get("earnings_plan", "sell_before"))
         if r.get("raise_stop") and r["verdict"] in ("keep", "extend"):
             _raise(r["symbol"], r["raise_stop"], "reviewer: " + r["why"], now, at)
-    return {"sell": [r["symbol"] for r in rows if r["verdict"] in ("sell", "swap")],
+    return {"sell": [r["symbol"] for r in rows if r["verdict"] == "sell"], "swap": s or None,
             "kept": sum(r["verdict"] in ("keep", "extend") for r in rows)}
 
 
@@ -576,6 +579,9 @@ def best_left(now: datetime, at: Places | None = None) -> dict:
 
 # ---- orders (paper only)
 
+NO_QUOTE = f"no quote from the last {paper.QUOTE_MIN} minutes: call get_equity_quotes for it, then try again"
+
+
 def _pct(a: float, b: float) -> float:
     return round((a / b - 1) * 100, 2)
 
@@ -653,10 +659,12 @@ def _never(d: dict, held: list[dict], at: Places) -> list[str]:
     return out
 
 
-def _refusals(sym: str, d: dict | None, quote: tuple[float, float], now: datetime, at: Places, look: Look) -> list[str]:
+def _refusals(sym: str, d: dict | None, quote: tuple[float, float] | None, now: datetime, at: Places, look: Look) -> list[str]:
     today = now.date()
     if not d or not _open(d, today):
         return ["no decision to buy it from today or the session before"]
+    if not quote:
+        return [NO_QUOTE]
     bid, ask = quote
     held = holdings(at)
     out = _never(d, held, at)
@@ -686,15 +694,21 @@ def _already_out(rid: str, er: date, at: Places) -> bool:
     return er.isoformat() <= rid[:10] and reads.load(rid, at.reads)["catalyst_type"] in ("earnings", "guidance")
 
 
-def buy(symbol: str, quote: tuple[float, float], now: datetime, at: Places | None = None, look: Look | None = None,
-        cfg: dict | None = None) -> dict:
-    """Buy one of the decider's picks at the ask, with its exit plan and its resting safety stop."""
+def buy(symbol: str, quote: tuple[float, float] | None, now: datetime, at: Places | None = None, look: Look | None = None,
+        cfg: dict | None = None, swapped: bool = False) -> dict:
+    """Buy one of the decider's picks at the ask, with its exit plan and its resting safety stop. A pick with a higher
+    chance goes first, unless code refused it today; asking out of order isn't logged as a refusal. swapped: the reviewer
+    chose this one for a swap, so the order doesn't matter."""
     at, look, sym = at or Places(), look or Look(), symbol.upper()
     _paper_on(at)
     last = [d for d in load("decisions", at) if d["symbol"] == sym]
     d = last[-1] if last and last[-1]["verdict"] == "buy" else None
     thesis = d and f"{TAG} {_reason(d)}"
     ok, why = guardrails.window({"side": "buy"}, now)
+    if ok and d and not swapped:
+        ready, latest = _day(now, at)[2], _latest(at)
+        if better := [s for s in ready if latest[s]["p_beats_spy"] > d["p_beats_spy"]]:
+            raise ValueError(f"buy {max(better, key=lambda s: latest[s]['p_beats_spy'])} first: its chance is higher than {sym}'s")
     refused, account = [] if ok else [why], False
     refused = refused or _refusals(sym, d, quote, now, at, look)
     if not refused:
@@ -753,10 +767,10 @@ def _sold(sym: str, fill: dict, why: str, at: Places, on: date | None = None) ->
     return {"sold": sym, "price": fill["price"], "why": why, **done}
 
 
-def sell(symbol: str, quote: tuple[float, float], now: datetime, at: Places | None = None, look: Look | None = None,
-         cfg: dict | None = None, why: str | None = None) -> dict:
-    """Sell a whole position at the bid and close its plan. why: run_exits passes its reason; without one, today's
-    review has to have said to sell it."""
+def sell(symbol: str, quote: tuple[float, float] | None, now: datetime, at: Places | None = None, look: Look | None = None,
+         cfg: dict | None = None, why: str | None = None, price: float | None = None) -> dict:
+    """Sell a whole position at the bid and close its plan. why: run_exits and swap pass their reason; without one, today's
+    review has to have said to sell it. price: what a stock that stopped trading is worth, in place of a quote."""
     at, look, sym = at or Places(), look or Look(), symbol.upper()
     _paper_on(at)
     pos = paper.load(at.paper)["positions"].get(sym)
@@ -767,8 +781,16 @@ def sell(symbol: str, quote: tuple[float, float], now: datetime, at: Places | No
                   and r["verdict"] in ("sell", "swap")), None)
         if not r:
             return {"refused": ["today's review didn't say to sell it"]}
-        why = (f"swapped for {r['for']}: " if r["verdict"] == "swap" else "not extended: " if (r["sessions_left"] is not None and r["sessions_left"] <= 0)
-               else "reason broken: ") + r["why"]
+        if r["verdict"] == "swap":
+            return {"refused": [f"it's to be swapped for {r['for']}: `fp swap` does both once buying opens"]}
+        why = ("not extended: " if r["sessions_left"] is not None and r["sessions_left"] <= 0 else "reason broken: ") + r["why"]
+    if price is not None:
+        opened = next((p["opened"][:10] for p in _plans(at) if p["symbol"] == sym), now.date().isoformat())
+        if price <= 0 or not _silent(look.daily(sym, now.date() - timedelta(days=14)), opened, now.date()):
+            return {"refused": ["a price is only for a stock that stopped trading; this one needs a live quote"]}
+        quote = (price, price)
+    if not quote:
+        return {"refused": [NO_QUOTE]}
     ok, reason = guardrails.window({"side": "sell"}, now)
     if not ok or (reason := _check_quote(sym, quote, now, look)):  # with no second source, an exit still goes
         return {"refused": [reason]}
@@ -780,6 +802,61 @@ def sell(symbol: str, quote: tuple[float, float], now: datetime, at: Places | No
     if "fill" not in res:  # still held: the next `exits` puts the stop back
         return {"refused": [res["refused"]]}
     return _sold(sym, res["fill"], why, at)
+
+
+@contextlib.contextmanager
+def _all_or_nothing(at: Places):
+    """Puts the paper account, the plans and the logs of a trade back as they were when anything in here raises."""
+    files = [at.paper, at.plans, at.journal, *(at.logs / f"{n}.jsonl" for n in ("wash_sales", "graveyard"))]
+    before = {f: f.read_bytes() if f.exists() else None for f in files}
+    try:
+        yield
+    except BaseException:
+        for f, was in before.items():
+            f.unlink(missing_ok=True) if was is None else f.write_bytes(was)
+        raise
+
+
+class _Refused(Exception):
+    pass
+
+
+def swap(quotes: dict[str, tuple[float, float]], now: datetime, at: Places | None = None, look: Look | None = None,
+         cfg: dict | None = None) -> dict:
+    """Do today's swap in one step: sell the holding, then buy the pick the reviewer chose for it, with every check a buy
+    has. When either is refused, nothing happened and the holding stays."""
+    at, look = at or Places(), look or Look()
+    _paper_on(at)
+    r = next((r for r in load("reviews", at) if r["date"] == now.date().isoformat() and r["verdict"] == "swap"), None)
+    if not r:
+        raise ValueError("today's review asked for no swap")
+    old, new, held = r["symbol"], r["for"], paper.load(at.paper)["positions"]
+    if new in held:
+        raise ValueError(f"{new} is held already")
+    if old not in held:
+        raise ValueError(f"{old} was sold already, so there's room: `fp buy {new}`")
+    ok, why = guardrails.window({"side": "buy"}, now)
+    if not ok:
+        raise ValueError(why)
+    if missing := [s for s in (old, new) if s not in quotes]:
+        raise ValueError(f"{', '.join(missing)}: {NO_QUOTE}")
+    try:
+        with _all_or_nothing(at):
+            sold = sell(old, quotes[old], now, at, look, cfg, f"swapped for {new}: {r['why']}")
+            if "refused" in sold:
+                raise _Refused(old, sold["refused"])
+            bought = buy(new, quotes[new], now, at, look, cfg, swapped=True)
+            if "refused" in bought:
+                raise _Refused(new, bought["refused"])
+    except _Refused as e:
+        return {"refused": e.args[1], "by": e.args[0], "still_held": old}
+    return {**sold, **bought}
+
+
+def _silent(bars: dict, since: str, today: date) -> str | None:
+    """The last day a held stock had a price, when that's too long ago: halted, bought out or delisted. Else None."""
+    seen = max([since, *bars])
+    return seen if sessions.between(date.fromisoformat(seen), today) > 2 else None
 
 
 def run_exits(quotes: dict[str, tuple[float, float]], now: datetime, at: Places | None = None,
@@ -834,8 +911,7 @@ def run_exits(quotes: dict[str, tuple[float, float]], now: datetime, at: Places 
             if stop > plan["stop"]:
                 _raise(sym, stop, f"{TIGHT_STOP_PCT if tight else STOP_PCT:g}% below the highest close, {highest:g}", now, at)
                 did.append(f"{sym}: raised its stop to {stop:g}")
-        seen = max(bars, default=since.isoformat())
-        if opened_today and sessions.between(date.fromisoformat(seen), today) > 2:
+        if opened_today and (seen := _silent(bars, since.isoformat(), today)):
             row.setdefault("no_prices", f"none since {seen}: halted, bought out or delisted?")
         er = _report(plan, look, at)
         why = exits.due(plan, today, None if er and plan.get("read") and _already_out(plan["read"], er, at) else er)

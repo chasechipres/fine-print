@@ -100,7 +100,7 @@ sequenceDiagram
     C->>A: decider and second opinion, apart: which are good buys for 20 days?
     C->>F: settle: enough to buy?
     C->>A: if not: search wider, read the closest ones deeper, decide again
-    C->>F: buy the best picks before the close
+    C->>F: the swap, then the best picks, before the close
     S->>C: 16:10 ET record run
     C->>F: raise the stops, log the account, follow every read
 ```
@@ -123,12 +123,14 @@ A missed run loses that day's reading, not the positions: the next run fills the
    market and what's already held. No single one is an automatic no.
 2. **Code then checks** what an agent shouldn't decide: at most 20 positions of a twentieth of the account each, at most 5 in one
    sector and 3 new ones a day, a price of $5 or more, $5 million or more traded a day, a tight spread, and a quote that a second
-   source agrees with.
+   source agrees with. The quote is the one Robinhood gave in the last 2 minutes, recorded by a hook, so Claude never types a price.
+   The pick with the highest chance goes first.
 3. **The stop** starts 25% below the buy and follows the highest close up, 15% below it once the stock is up 20%. It never moves
    down. It rests as an order, and a stock that opens below it is filled at that open, not at the stop.
 4. **A sale** comes after 20 trading days, before an earnings report (unless the decider chose to hold through it), at the stop, or
    when the reviewer finds that the reason for buying is broken. At day 20 the reviewer can hold 10 more days, again and again, if it
-   would still buy the stock that day. With every slot in use it may swap one holding for a clearly better pick.
+   would still buy the stock that day. With every slot in use it may swap one holding for a clearly better pick: in one step, and
+   if the new one can't be bought, the old one stays.
 
 The numbers, the evidence behind them and what was left out are in [Strategy](docs/strategy.md).
 

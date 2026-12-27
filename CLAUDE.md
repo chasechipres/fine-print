@@ -43,10 +43,11 @@ uv run fp read add SYMBOL | read show SYMBOL | read list   # a reader saves its 
 uv run fp facts [ID ...]                     # which reads wait for a decision | the facts for those reads
 uv run fp decide [--second]                  # the decider, or the second opinion, saves its answers (JSON on stdin)
 uv run fp settle [--final]                   # today's decisions, best first, and what to research when they're too few | the weak pick
-uv run fp buy SYMBOL --quote SYMBOL=BID,ASK    # buy a pick: a twentieth of the account, with its plan and its stop
-uv run fp exits [--quote SYM=BID,ASK ...]      # splits, stops hit, what's due to be sold; sells what has a quote
+uv run fp buy SYMBOL                         # buy a pick: a twentieth of the account, with its plan and its stop
+uv run fp exits [--sell]                     # splits, stops hit, what's due to be sold | and sell it
 uv run fp review | reviewed                  # what the reviewer gets | it saves its answer (JSON on stdin)
-uv run fp sell SYMBOL --quote SYMBOL=BID,ASK   # sell what today's review said to sell
+uv run fp sell SYMBOL                        # sell what today's review said to sell
+uv run fp swap                               # today's swap: sells the one and buys the other, or does neither
 uv run fp day                                # after the close: raise the stops, log the account, follow every read
 uv run fp summary                            # is it working? each agent's choices against the ones it didn't make
 uv run fp scan --file P1.json ... | rank --file F.json     # a Robinhood scan's pages, screened | the busiest first
@@ -59,6 +60,10 @@ uv run fp graveyard check NAME | graveyard add NAME --kind rejected --rule "..."
 uv run fp lock acquire|release|status    # one machine at a time
 uv run fp sync [-m "msg"] [--pull] | init --check
 ```
+
+**Quotes:** `buy`, `sell`, `swap` and `exits --sell` trade at the bid and ask from your last `get_equity_quotes` call, which a hook
+records. They must be under 2 minutes old, so ask for every symbol you're about to trade, then run the commands right away. You
+never type a price.
 
 The settings (how long to hold, how many positions, the stops, how many to read) are at the top of `fineprint/strategy.py`.
 The account's hard limits are in `private/guardrails.toml`.
@@ -92,14 +97,14 @@ It starts two hours before buying opens, so there's time for a second round of r
 
 Everything that protects or sells comes first, so nothing that goes wrong with a new pick can hold it up.
 
-1. **Exits:** `fp exits` without quotes. It applies splits, fills the safety stops that were hit, and lists what's due in
+1. **Exits:** `fp exits`. It applies splits, fills the safety stops that were hit, and lists what's due in
    `sell_now`.
 2. **Review:** if anything is held, start `reviewer`: "today's review".
-3. **Sell:** get live quotes (`get_equity_quotes`), then `fp exits --quote ...` for everything it still lists as due
-   (a holding the reviewer extended is no longer due), and `fp sell` for what the review says to sell or swap out. Then
-   `fp sync -m "orders YYYY-MM-DD"`.
+3. **Sell:** get live quotes, then `fp exits --sell` for everything that's still due (a holding the reviewer extended no longer
+   is), and `fp sell` for what the review says to sell. Then `fp sync -m "orders YYYY-MM-DD"`. A swap waits for step 7.
    **A holding with `no_prices`** (halted, bought out, delisted): when the reviewer says to sell it because a buyout closed or
-   trading ended, there's no live quote. Pass the price its source gives, twice: the deal price, or 0.01 if it's worthless.
+   trading ended, there's no live quote. Pass the price its source gives: `fp sell SYMBOL --price`, the deal price, or
+   0.01 if it's worthless.
 4. **Second look:** start `finder`: "the afternoon run: what's new since this morning", then readers for what it returns.
    If the morning run didn't happen, this is the full search. If `fp facts` still lists fewer than its `wanted`, ask for "the
    wider search" too. If it's past 15:15 ET, skip this step.
@@ -121,9 +126,11 @@ Everything that protects or sells comes first, so nothing that goes wrong with a
    - `finder`: "the wider search", then readers for what it returns.
    - Then step 5 again. Only new reads and the ones with new facts are waiting, and each agent starts fresh. If Fable failed
      the first time, start only `second-opinion`.
-7. **Buy**, from 15:00 ET until 5 minutes before the close: the buys `fp settle` lists without a `cant_buy`, best first, each with a
-   quote from the last minute: `fp buy`. A refusal is final for today, except for a stale or odd quote: get a new one and try once
-   more. A pick with no room today can still be bought tomorrow, not later, and `settle` lists it then.
+7. **Buy**, from 15:00 ET until 5 minutes before the close: a swap first, if the review asked for one: quotes for both, then
+   `fp swap`. If it's refused, the holding stays, and that's it for today. Then the buys `fp settle` lists without a `cant_buy`, best
+   first: get quotes, then `fp buy` for each. Code holds you to that order. A refusal is final for today, except for a missing, stale
+   or odd quote: get a new one and try once more, before the next pick. A pick with no room today can still be bought tomorrow, not later,
+   and `settle` lists it then.
 8. **Nothing bought and no pick left?** `fp settle --final` names the day's `weak_pick`: the stock with the highest chance among
    the passes, if that's 45% or more and its read has no serious red flag. When it answers with `more_research` instead, that comes first: step 6, then `--final` again. Buy the weak pick
    the same way. If it's refused, run `--final` again for the next one, until one is bought, it names none, or buying closes. When you

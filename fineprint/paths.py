@@ -10,7 +10,7 @@ private/
     logs/              journal.jsonl, wash_sales.jsonl, my_stocks.jsonl, graveyard.jsonl; what each agent answered (finds,
                        facts, decisions, reviews), what code refused, the account's days, and what every stock did next
                        (followed)
-    state/             plans.json, ledger.jsonl, session.lock, paper_account.json (synced); account.json and
+    state/             plans.json, ledger.jsonl, session.lock, paper_account.json (synced); account.json, quotes.json and
                        site_sent.json (local only)
 """
 
