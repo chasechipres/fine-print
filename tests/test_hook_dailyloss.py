@@ -1,8 +1,10 @@
 import io
 import json
+import tempfile
 import unittest
 from contextlib import redirect_stdout
 from datetime import date
+from pathlib import Path
 from unittest import mock
 
 from fineprint import guardrails, hook
@@ -32,6 +34,15 @@ class HookDailyLoss(unittest.TestCase):
         out = self.decide("buy", 1000, 800)
         self.assertEqual(out["permissionDecision"], "deny")
         self.assertIn("daily loss stop", out["permissionDecisionReason"])
+
+    def test_keeps_the_first_quote_answer_as_it_came_and_no_other(self):
+        f = Path(tempfile.mkdtemp()) / "logs" / "quote_sample.jsonl"
+        with mock.patch.object(hook, "QUOTE_SAMPLE", f), mock.patch.object(hook.paths, "ready", lambda p: True):
+            for sym in ("NKE", "MU"):
+                hook.post({"tool_name": "mcp__robinhood-trading__get_equity_quotes", "tool_input": {"symbols": [sym]},
+                           "tool_response": [{"type": "text", "text": sym}]})
+        [row] = f.read_text().splitlines()
+        self.assertEqual((json.loads(row)["asked"], json.loads(row)["answer"]), ({"symbols": ["NKE"]}, [{"type": "text", "text": "NKE"}]))
 
     def test_exit_still_allowed_when_down(self):
         self.assertEqual(self.decide("sell", 1000, 500)["permissionDecision"], "allow")

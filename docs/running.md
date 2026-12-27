@@ -24,12 +24,13 @@ open and the computer awake. To run it around the clock without leaving your own
 The tools work on their own too:
 
 ```sh
-uv run fp summary                               # is it working? each agent against what it turned down
+uv run fp summary                               # is it working? each agent against what it turned down (--all: earlier rules too)
 uv run fp exits                                 # what's held, and what's due (sells nothing without a quote)
 uv run fp facts                                 # the reads waiting for a decision
 uv run fp feed --hours 6                        # the market's news by stock, and which sources failed
 uv run fp news ORCL --hours 36                  # one stock's filings and headlines
 uv run fp read list                             # today's reads
+uv run fp read show ORCL                        # a stock's newest read
 uv run fp paper status                          # the paper account
 uv run fp paper costs                           # what the fills cost
 uv run fp quant                                 # is the paper record more than luck?
@@ -135,7 +136,9 @@ uv run fp lock release && uv run fp sync -m "handoff"
 | `private/logs/my_stocks.jsonl`, `wash_sales.jsonl` | what you hold and sold (symbols and dates only); the bot's losing sales |
 | `private/notes/reviews/` | weekly reviews, and the rule changes Claude proposes |
 
-Any other file in `private/logs/` is an older record. It stays there and keeps syncing.
+Every find, answer, decision and review also says which version of the rules (`rules`) and which commit (`code`) it came from.
+
+`quote_sample.jsonl` is one of Robinhood's quote answers as it came, kept once to build on. Any other file in `private/logs/` is an older record. It stays there and keeps syncing.
 
 Only exits logged with a P/L count, so skipped ideas and open positions can't inflate the record. Refresh it any
 time with `uv run fp record --readme --account-value 1000`, or ask Claude "how am I doing this week?"

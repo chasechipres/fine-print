@@ -40,13 +40,14 @@ The stop rests as an order and only moves up. It's meant to be hit rarely: drift
 noise. `exits` does the selling, and `day` raises the stops and logs the account after the close (logs/stops.jsonl).
 """
 
+import functools
 import json
 import math
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from . import exits, guardrails, leveraged, mine, paper, paths, reads, record, sessions, washlog
+from . import exits, guardrails, init, leveraged, mine, paper, paths, reads, record, sessions, washlog
 
 # The settings, all in one place.
 HOLD = 20                  # sessions, then the reviewer decides
@@ -77,6 +78,7 @@ ASPECTS = ("news_lasts", "not_priced_in", "earnings", "dilution", "trading_cost"
 LEANS = ("for", "neutral", "against")
 UNTRADABLE = {"halt", "delisting"}
 TAG = "[fine-print]"
+LABELLED = ("finds", "answers", "decisions", "reviews")  # their rows say which version of the bot wrote them
 
 
 @dataclass
@@ -126,8 +128,20 @@ def load(name: str, at: Places | None = None) -> list[dict]:
     return [{**r, "agent": RENAMED.get(r["agent"], r["agent"])} if "agent" in r else r for r in rows]
 
 
+@functools.cache
+def _version() -> dict:
+    """{"rules": what the agents are asked (reads.RULES), "code": the commit}, the commit left out when git can't say."""
+    try:
+        code = init.git("rev-parse", "--short", "HEAD", check=False).stdout.strip()
+    except OSError:
+        code = ""
+    return {"rules": reads.RULES, **({"code": code} if code else {})}
+
+
 def _append(name: str, rows: list[dict], at: Places) -> None:
     paths.ensure(at.logs)
+    if name in LABELLED:
+        rows = [{**r, **_version()} for r in rows]
     with (at.logs / f"{name}.jsonl").open("a", encoding="utf-8") as f:
         f.writelines(json.dumps(r) + "\n" for r in rows)
 
@@ -373,12 +387,37 @@ def _raise(sym: str, stop: float, why: str, now: datetime, at: Places) -> None:
     _append("stops", [{"date": now.date().isoformat(), "symbol": sym, "from": old, "to": stop, "why": why}], at)
 
 
+def decide_all(forms: list[dict], now: datetime, at: Places | None = None, agent: str = AGENTS[0]) -> list[dict]:
+    """Save one agent's answers, all of them or none, so an agent that got one wrong can fix it and send the same list
+    again. The error names everything that's wrong. An answer on one read, given once: {"read", "case_against",
+    "aspects": {name: {"lean", "why"}}, "p_beats_spy", "earnings_plan", "verdict", "why", "open_question"}. The question is
+    optional: the one fact that could change a pass. It needs the facts to have been looked up for that read first.
+    One given after `more_research` asked for more is marked `second_look`. Nothing can be bought on them until `settle`."""
+    at, rows, wrong = at or Places(), [], []
+    asked = any(r["event"] == "asked" and r["date"] == now.date().isoformat() for r in load("research", at))
+    for form in forms:
+        try:
+            if not isinstance(form, dict):
+                raise ValueError(f"an answer is a JSON object, not {form!r:.60}")
+            row = _answer(form, now, at, agent)
+            if any(r["read"] == row["read"] for r in rows):
+                raise ValueError(f"{row['symbol']}: it's in the list twice")
+            rows.append({"agent": agent, **row, **({"second_look": True} if asked else {})})
+        except ValueError as e:
+            wrong.append(str(e))
+    if wrong:
+        raise ValueError(("nothing was saved. Fix this and send the whole list again: " if len(forms) > 1 else "") + "; ".join(wrong))
+    _append("answers", rows, at)
+    return rows
+
+
 def decide(form: dict, now: datetime, at: Places | None = None, agent: str = AGENTS[0]) -> dict:
-    """Save one agent's answer on one read, once: {"read", "case_against", "aspects": {name: {"lean", "why"}},
-    "p_beats_spy", "earnings_plan", "verdict", "why", "open_question"}. The question is optional: the one fact that could
-    change a pass. It needs the facts to have been looked up for that read first.
-    Nothing can be bought on it until `settle`."""
-    at = at or Places()
+    """`decide_all` for a single answer."""
+    return decide_all([form], now, at, agent)[0]
+
+
+def _answer(form: dict, now: datetime, at: Places, agent: str) -> dict:
+    """One answer as it's logged; raises ValueError for what's wrong with it."""
     rid = form.get("read") or ""
     read = reads.load(rid, at.reads)
     sym = read["ticker"]
@@ -394,6 +433,9 @@ def decide(form: dict, now: datetime, at: Places | None = None, agent: str = AGE
     p = form.get("p_beats_spy")
     if isinstance(p, bool) or not isinstance(p, (int, float)) or not 0 <= p <= 1:
         raise ValueError(f"{sym}: p_beats_spy is a chance from 0 to 1")
+    if (form["verdict"] == "buy") != (p > 0.5):
+        raise ValueError(f"{sym}: {form['verdict']} at {p:g} doesn't fit. p_beats_spy is the chance after costs, so a buy is above "
+                         "0.5 and a pass is 0.5 or less; correct the one you don't mean")
     if form.get("earnings_plan") not in ("sell_before", "hold_through"):
         raise ValueError(f"{sym}: earnings_plan is sell_before or hold_through")
     aspects = form.get("aspects") or {}
@@ -407,7 +449,6 @@ def decide(form: dict, now: datetime, at: Places | None = None, agent: str = AGE
            "earnings_plan": form["earnings_plan"], "why": form.get("why"), "open_question": form.get("open_question"),
            "sector": (known[-1].get("company") or {}).get("sector")}
     _text(row, "case_against", "why")
-    _append("answers", [{"agent": agent, **row}], at)
     return row
 
 
@@ -493,7 +534,7 @@ def more_research(now: datetime, at: Places | None = None) -> dict | None:
         return None
     _research("asked", now, at)
     return {"can_be_bought": ready, "wanted": PICKS_WANTED,
-            "read_deeper": [{"symbol": d["symbol"], "question": d.get("open_question")} for d in
+            "read_deeper": [{"symbol": d["symbol"], "read": d["read"], "question": d.get("open_question")} for d in
                             sorted(passes, key=_chance, reverse=True)[:LOOK_AGAIN]]}
 
 

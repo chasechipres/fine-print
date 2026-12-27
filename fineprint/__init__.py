@@ -55,8 +55,9 @@ def out(obj) -> None:
 
 def cmd_read(args) -> None:
     """`fp read`: save a read, show one, or list a day's."""
-    from . import reads
+    from . import guardrails, reads
 
+    today = guardrails.now_et().date()
     try:
         if args.action == "add":
             text = Path(args.file).read_text(encoding="utf-8") if args.file else sys.stdin.read()
@@ -65,13 +66,12 @@ def cmd_read(args) -> None:
                 sys.exit("refused: the read must be one JSON object (the form), not a list or a value")
             if args.symbol and str(form.get("ticker", "")).upper() != args.symbol.upper():
                 sys.exit(f"refused: the form's ticker {form.get('ticker')!r} isn't {args.symbol.upper()}")
-            day = date.fromisoformat(args.date) if args.date else None
+            day = date.fromisoformat(args.date) if args.date else today
             out(reads.save(form, day, replace=args.replace))
         elif args.action == "show":
-            day = args.date or date.today().isoformat()
-            out(reads.load(f"{day}/{args.symbol.upper()}"))
+            out(reads.load(f"{args.date}/{args.symbol.upper()}" if args.date else reads.latest(args.symbol)))
         else:
-            day = args.date or date.today().isoformat()
+            day = args.date or today.isoformat()
             out([{k: r[k] for k in ("id", "catalyst_type", "materiality", "gap_fits_news")}
                  for r in reads.all_reads(since=day) if r["id"].startswith(day)])
     except (ValueError, json.JSONDecodeError) as e:
@@ -116,7 +116,7 @@ def cmd_strategy(args) -> None:
             form = _form(args)
             agent = strategy.AGENTS[args.second]
             out([{k: d[k] for k in ("symbol", "verdict", "p_beats_spy")}
-                 for d in [strategy.decide(f, now, agent=agent) for f in (form if isinstance(form, list) else [form])]])
+                 for d in strategy.decide_all(form if isinstance(form, list) else [form], now, agent=agent)])
         elif args.cmd == "settle":
             rows, final = strategy.settle(now), strategy.best_left(now) if args.final else {}
             if final.get("weak_pick"):
@@ -139,7 +139,7 @@ def cmd_strategy(args) -> None:
             out({**strategy.log_day(now), "followed": outcomes.run(now), "trades": outcomes.trades(now),
                  "your_stocks": mine.state(now.date())["warnings"]})
         else:
-            out(outcomes.summary())
+            out(outcomes.summary(every=args.all))
     except (ValueError, FileNotFoundError) as e:
         sys.exit(f"refused: {e}")
 
@@ -191,23 +191,24 @@ def cmd_scan(args) -> None:
         caps = {}
         for f in args.caps or []:
             caps.update(scan.caps_from(scanrank.rows_from(json.loads(Path(f).read_text(encoding="utf-8")))))
-        active = guardrails.active_blocks(guardrails.load(), date.today())
+        today = guardrails.now_et().date()
+        active = guardrails.active_blocks(guardrails.load(), today)
     except (ValueError, OSError) as e:
         sys.exit(f"refused: {e}")
     syms = [r["symbol"] for p in pages for r in p["rows"]]
     out(scan.run(pages, min_cap_b=args.min_cap_b, caps=caps,
-                 blocked={**mine.among(syms, date.today()), **scan.blocked_symbols(active, syms)},
+                 blocked={**mine.among(syms, today), **scan.blocked_symbols(active, syms)},
                  exclude=exclude))
 
 
 def cmd_rank(args) -> None:
     """`fp rank`: rank the movers by today's volume against a normal day."""
-    from . import scanrank
+    from . import guardrails, scanrank
 
     try:
         text = Path(args.file).read_text(encoding="utf-8") if args.file else sys.stdin.read()
         rows = scanrank.rows_from(json.loads(text))
-        day = date.fromisoformat(args.date) if args.date else date.today()
+        day = date.fromisoformat(args.date) if args.date else guardrails.now_et().date()
     except (ValueError, OSError) as e:
         sys.exit(f"refused: {e}")
     out(scanrank.rank(rows, day, args.top))
@@ -309,7 +310,8 @@ def cmd_blocks(args) -> None:
                              for n in ("order", "daily_deployed")}
         except ValueError as e:
             dollars[acct] = str(e)
-    out({"active_blocks": guardrails.active_blocks(cfg, date.today()), "your_stocks": mine.state(date.today()),
+    today = guardrails.now_et().date()
+    out({"active_blocks": guardrails.active_blocks(cfg, today), "your_stocks": mine.state(today),
          "wash_sale_windows": washlog.active(),
          "limits": cfg["limits"],
          "account_values": accounts, "dollar_limits_today": dollars, "today_ledger": hook.ledger_today()})
@@ -446,7 +448,8 @@ def main() -> None:
     sl.add_argument("symbol")
     sub.add_parser("exits", parents=[live], help="splits, stops hit and what's due; sells what has a quote")
     sub.add_parser("day", help="after the close: raise the stops, log the account, follow every read")
-    sub.add_parser("summary", help="is it working? each agent's choices against the ones it didn't make")
+    sm = sub.add_parser("summary", help="is it working? each agent's choices against the ones it didn't make")
+    sm.add_argument("--all", action="store_true", help="count the finds, reads and decisions made under earlier rules too")
 
     nw = sub.add_parser("news", help="recent SEC filings and headlines for a ticker, or one document as text")
     nw.add_argument("symbol", nargs="?", default="")
@@ -457,7 +460,7 @@ def main() -> None:
     rd.add_argument("action", choices=["add", "show", "list"])
     rd.add_argument("symbol", nargs="?", default="")
     rd.add_argument("--file", help="add: the form as a JSON file (default: stdin)")
-    rd.add_argument("--date", help="YYYY-MM-DD (default today)")
+    rd.add_argument("--date", help="YYYY-MM-DD (default: today; show: the stock's newest read)")
     rd.add_argument("--replace", action="store_true", help="add: overwrite today's read (new information came out)")
 
     sc = sub.add_parser("scan", help="merge a scan's pages, say when it's short (200 rows a page) and where the next "

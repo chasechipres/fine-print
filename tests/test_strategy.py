@@ -91,7 +91,7 @@ class Case(unittest.TestCase):
         return reads.save(form(ticker=sym, **kw), self.now.date(), self.at.reads)["id"]
 
     def decision(self, rid, **kw):
-        return {"read": rid, "case_against": "the raise is small", "p_beats_spy": 0.58, "earnings_plan": "sell_before",
+        return {"read": rid, "case_against": "the raise is small", "p_beats_spy": 0.42 if kw.get("verdict") == "pass" else 0.58, "earnings_plan": "sell_before",
                 "verdict": "buy", "why": "guidance raised 8%, stock up 3%",
                 "aspects": {a: {"lean": "for", "why": "looked"} for a in strategy.ASPECTS}, **kw}
 
@@ -175,6 +175,35 @@ class Decider(Case):
         strategy.settle(self.now, self.at)
         with self.assertRaisesRegex(ValueError, "isn't waiting"):
             strategy.decide(self.decision(rid), self.now, self.at)
+
+    def test_a_verdict_has_to_fit_its_chance(self):
+        rid = self.read()
+        strategy.facts(rid, self.now, self.at, self.look)
+        for verdict, p in (("buy", 0.5), ("buy", 0.3), ("pass", 0.51)):
+            with self.assertRaisesRegex(ValueError, f"{verdict} at {p} doesn't fit"):
+                strategy.decide(self.decision(rid, verdict=verdict, p_beats_spy=p), self.now, self.at)
+        self.assertEqual(strategy.decide(self.decision(rid, verdict="pass", p_beats_spy=0.5), self.now, self.at)["verdict"], "pass")
+
+    def test_a_list_is_saved_whole_or_not_at_all_and_can_be_fixed_and_sent_again(self):
+        rids = [self.read(s) for s in "ABC"]
+        for rid in rids:
+            strategy.facts(rid, self.now, self.at, self.look)
+        good = [self.decision(rid) for rid in rids]
+        with self.assertRaisesRegex(ValueError, "nothing was saved.*B: earnings_plan.*C: buy at 0.4"):  # both named at once
+            strategy.decide_all([good[0], {**good[1], "earnings_plan": "x"}, {**good[2], "p_beats_spy": 0.4}], self.now, self.at)
+        with self.assertRaisesRegex(ValueError, "twice"):
+            strategy.decide_all([good[0], good[0]], self.now, self.at)
+        with self.assertRaisesRegex(ValueError, "JSON object"):
+            strategy.decide_all([good[0], "B"], self.now, self.at)
+        self.assertEqual(strategy.load("answers", self.at), [])
+        self.assertEqual([r["symbol"] for r in strategy.decide_all(good, self.now, self.at)], ["A", "B", "C"])
+
+    def test_every_answer_says_which_rules_and_code_it_came_from(self):
+        with mock.patch.object(strategy, "_version", lambda: {"rules": "r1", "code": "abc1234"}):
+            strategy.find({"candidates": [{"symbol": "ORCL", "source": "sec", "why": "x"}]}, self.now, self.at)
+            self.decide()
+        for log in ("finds", "answers", "decisions"):
+            self.assertEqual([(r["rules"], r["code"]) for r in strategy.load(log, self.at)], [("r1", "abc1234")], log)
 
 
 class Buying(Case):
@@ -303,7 +332,8 @@ class MoreResearch(Case):
         self.decide("C")
         got = strategy.more_research(self.now, self.at)
         self.assertEqual(got["can_be_bought"], ["C"])
-        self.assertEqual(got["read_deeper"], [{"symbol": "B", "question": "is the order new?"}, {"symbol": "A", "question": None}])
+        self.assertEqual(got["read_deeper"], [
+            {"symbol": "B", "read": f"{DAY}/B", "question": "is the order new?"}, {"symbol": "A", "read": f"{DAY}/A", "question": None}])
         self.decide("D")
         self.assertIsNone(strategy.more_research(self.now, self.at))
 
@@ -401,7 +431,7 @@ class MoreResearch(Case):
         self.decide("B", verdict="pass", p_beats_spy=0.45)
         rid = self.read("C", red_flags=["halt"])
         strategy.facts(rid, self.now, self.at, self.look)
-        strategy.decide(self.decision(rid, verdict="pass", p_beats_spy=0.6), self.now, self.at)
+        strategy.decide(self.decision(rid, verdict="pass", p_beats_spy=0.5), self.now, self.at)
         strategy.settle(self.now, self.at)
         self.search()
         self.assertEqual(strategy.best_left(self.now, self.at)["weak_pick"], "A")  # never the halted one
@@ -827,7 +857,7 @@ class YourStocks(Case):
 
     def test_a_weak_pick_is_never_one_you_hold(self):
         self.save([("ORCL", None)])
-        for sym, p in (("ORCL", 0.6), ("CSCO", 0.4)):
+        for sym, p in (("ORCL", 0.5), ("CSCO", 0.4)):
             self.decide(sym, verdict="pass", p_beats_spy=p)
         strategy.more_research(self.now, self.at)
         strategy.find({"candidates": []}, self.now, self.at, wider=True)
@@ -879,8 +909,8 @@ class CommandLine(unittest.TestCase):
                          [{"candidates": []}, False])
         self.assertEqual(self.run_fp("find", "--wider", stdin='{"candidates": []}', find=lambda form, now, wider: wider), True)
         self.assertEqual(self.run_fp("find", "--seen", seen=lambda now: "seen"), "seen")
-        self.assertEqual(self.run_fp("decide", stdin='[{"symbol": "A"}]',
-                                     decide=lambda f, now, agent: {**f, "verdict": "buy", "p_beats_spy": 0.5})[0]["symbol"], "A")
+        self.assertEqual(self.run_fp("decide", stdin='[{"symbol": "A"}]', decide_all=lambda forms, now, agent: [
+            {**f, "verdict": "buy", "p_beats_spy": 0.6} for f in forms])[0]["symbol"], "A")
         self.assertEqual(self.run_fp("buy", "orcl", "--quote", "ORCL=1,2", buy=lambda s, q, now: [s, q]), ["ORCL", [1.0, 2.0]])
         self.assertEqual(self.run_fp("exits", "--quote", "A=1,2", run_exits=lambda q, now: q), {"A": [1.0, 2.0]})
         with self.assertRaisesRegex(SystemExit, "needs a live quote"):
@@ -908,6 +938,28 @@ class CommandLine(unittest.TestCase):
 
 
 class Outcomes(Case):
+    def test_the_summary_splits_the_buys_and_counts_only_the_current_rules(self):
+        self.decide("A")  # judged first, bought
+        self.buy("A")
+        self.decide("B")  # judged first, never bought
+        with mock.patch.object(strategy, "_version", lambda: {"rules": "older"}):
+            self.decide("OLD")
+        strategy._research("asked", self.now, self.at)
+        self.decide("C")  # judged after more research was asked for
+        self.assertEqual([d["symbol"] for d in strategy.load("decisions", self.at) if d.get("second_look")], ["C"])
+        old = reads.path_for(f"{DAY}/OLD", self.at.reads)
+        old.write_text(json.dumps({k: v for k, v in json.loads(old.read_text()).items() if k != "rules"}))  # as before Dec 26
+        self.look.bars = {"C": bar(sessions.after(DAY, 20), adj=105.0)}
+        self.go(sessions.after(DAY, 21))
+        outcomes.run(self.now, self.at, self.look)
+        s = outcomes.summary(self.at, self.look)
+        d = s["decider"]
+        self.assertEqual([d[k]["n"] for k in ("buys", "bought", "second_look")], [3, 1, 1])
+        self.assertEqual((d["second_look"]["vs_spy_pct"], d["under_earlier_rules"], s["reader"]["materiality 4"]["n"]), (5.0, 1, 3))
+        everything = outcomes.summary(self.at, self.look, every=True)
+        self.assertEqual((everything["decider"]["buys"]["n"], everything["reader"]["materiality 4"]["n"]), (4, 4))
+        self.assertEqual(s["still_running"], everything["still_running"])
+
     def test_follows_every_stock_for_5_and_20_sessions_less_spy(self):
         strategy.find({"left_out": [{"symbol": "MU", "source": "scan", "why": "no news"}]}, self.now, self.at)
         self.read()

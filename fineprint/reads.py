@@ -23,8 +23,8 @@ Optional: first_session (YYYY-MM-DD, the first trading day that could react to t
 gap_pct (the move since the last close before the news, %), market_cap_b ($ billions), summary (one line), and
 challenge ({"verdict": "holds" | "weakened" | "broken", "notes": "..."}, on reads from before the decider agent).
 
-The decider agent never sees the reader's opinions (OPINIONS), only its facts. Code stamps each read with `rules`, the
-version of the bot that saved it, so a result can be split by it.
+The decider agent never sees the reader's opinions (OPINIONS), only its facts. Code stamps each read with `rules` (RULES), so
+a result can be split by it. Reads from before 2026-12-26 have none.
 """
 
 import json
@@ -49,6 +49,8 @@ RED_FLAGS = ("dilution", "pending_offering", "going_concern", "reverse_split", "
 REQUIRED = ("ticker", "catalyst_type", "is_new", "materiality", "dollar_size_stated", "guidance_change_pct",
             "quality", "gap_fits_news", "red_flags", "quotes", "sources", "confidence")
 OPINIONS = ("materiality", "gap_fits_news", "confidence", "challenge", "summary")
+# The version of what the agents are asked and shown. Raise it with any change to that (their instructions, the read form,
+# the facts): `fp summary` scores only the current version, so the count to MIN_BUYS starts again.
 RULES = "fine-print-1"
 
 
@@ -170,6 +172,14 @@ def load(rid: str, root: Path | None = None) -> dict:
     if not p:
         raise ValueError(f"no read {rid}; save it first with `fp read add`")
     return json.loads(p.read_text(encoding="utf-8"))
+
+
+def latest(symbol: str, root: Path | None = None) -> str:
+    """The id of a stock's newest read; raises ValueError when it has none."""
+    ids = [d.name + "/" + symbol.upper() for d in (root or READS).glob("*-*-*")]
+    if not (saved := [i for i in ids if _existing(i, root)]):
+        raise ValueError(f"no read of {symbol.upper()}; save one with `fp read add`")
+    return max(saved)
 
 
 def all_reads(root: Path | None = None, since: str | None = None) -> list[dict]:

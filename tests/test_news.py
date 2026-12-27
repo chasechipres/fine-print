@@ -138,6 +138,11 @@ class Feed(unittest.TestCase):
         self.assertEqual(set(got["stocks"]), {"ORCL", "MU", "ACME"})
 
 
+    def test_a_source_that_doesnt_reach_back_far_enough_says_so(self):
+        with mock.patch.object(news, "MAX_PAGES", 1):
+            self.assertEqual(self.feed()["sources"]["alpaca"], "1, cut short: nothing from before 12-02 07:00 ET")
+
+
 class Env(unittest.TestCase):
     def test_env_file_never_overrides_the_shell(self):
         p = Path(tempfile.mkdtemp()) / ".env"

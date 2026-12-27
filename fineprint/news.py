@@ -158,8 +158,9 @@ def gather(symbol: str, hours: float = 36, get=_get) -> dict:
 
 # ---- the whole market
 
-def market_filings(since: datetime, get=_get) -> list[dict]:
-    """Every company's 8-Ks accepted after `since` that carry one of NEWS_ITEMS, newest first."""
+def market_filings(since: datetime, get=_get, cut: list | None = None) -> list[dict]:
+    """Every company's 8-Ks accepted after `since` that carry one of NEWS_ITEMS, newest first. When MAX_PAGES didn't reach
+    back to `since`, `cut` gets the time it did reach."""
     tickers: dict[int, str] = {}
     for sym, n in _ciks(get).items():
         tickers.setdefault(n, sym)  # EDGAR lists a company's main share class first
@@ -178,11 +179,19 @@ def market_filings(since: datetime, get=_get) -> list[dict]:
                             "headline": "8-K: " + "; ".join(t.strip() for i, t in items if i in NEWS_ITEMS)})
         if len(entries) < 100:
             break
+    else:
+        _cut(cut, at)
     return out
 
 
-def market_headlines(since: datetime, get=_get) -> list[dict]:
-    """Alpaca's headlines for every stock since `since`, one row per stock, newest first; roundups left out."""
+def _cut(cut: list | None, at: datetime) -> None:
+    if cut is not None:
+        cut.append(at)
+
+
+def market_headlines(since: datetime, get=_get, cut: list | None = None) -> list[dict]:
+    """Alpaca's headlines for every stock since `since`, one row per stock, newest first; roundups left out. `cut`: see
+    `market_filings`."""
     key, secret = os.environ.get("ALPACA_API_KEY_ID"), os.environ.get("ALPACA_API_SECRET_KEY")
     if not key or not secret:
         raise ValueError("set ALPACA_API_KEY_ID and ALPACA_API_SECRET_KEY (a free Alpaca account) for news")
@@ -192,13 +201,14 @@ def market_headlines(since: datetime, get=_get) -> list[dict]:
         data = json.loads(get(f"{ALPACA_NEWS_URL}?{urllib.parse.urlencode(q)}",
                               {"APCA-API-KEY-ID": key, "APCA-API-SECRET-KEY": secret}))
         for n in data.get("news") or []:
-            syms = n.get("symbols") or []
+            syms, at = n.get("symbols") or [], datetime.fromisoformat(n["created_at"].replace("Z", "+00:00"))
             if len(syms) <= MAX_STOCKS:
-                at = datetime.fromisoformat(n["created_at"].replace("Z", "+00:00"))
                 out += [{"symbol": s, "time": at, "headline": n["headline"], "url": n.get("url")} for s in syms]
         if not data.get("next_page_token"):
             break
         q["page_token"] = data["next_page_token"]
+    else:
+        _cut(cut, at)
     return out
 
 
@@ -216,22 +226,23 @@ def wire(url: str, since: datetime, get=_get) -> list[dict]:
 
 def feed(hours: float, now: datetime | None = None, get=_get) -> dict:
     """The market's news over the last `hours`, by stock: {"stocks": {symbol: [line, ...]}, "sources": {name: rows, or
-    why it failed}}. Each line is "source, time (ET), headline, link"."""
+    why it failed, or that it was cut short}}. Each line is "source, time (ET), headline, link"."""
     from zoneinfo import ZoneInfo
 
     since = (now or datetime.now(timezone.utc)) - timedelta(hours=hours)
-    calls = {"sec": lambda: market_filings(since, get), "alpaca": lambda: market_headlines(since, get),
-             **{name: functools.partial(wire, url, since, get) for name, url in WIRES.items()}}
+    eastern = lambda t: t.astimezone(ZoneInfo("America/New_York")).strftime("%m-%d %H:%M")
+    calls = {"sec": lambda cut: market_filings(since, get, cut), "alpaca": lambda cut: market_headlines(since, get, cut),
+             **{name: lambda _, url=url: wire(url, since, get) for name, url in WIRES.items()}}
     stocks: dict[str, list[str]] = {}
     sources: dict = {}
     for name, call in calls.items():
+        cut: list[datetime] = []
         try:
-            rows = call()
+            rows = call(cut)
         except Exception as e:  # one source down never stops the others
             sources[name] = f"failed: {type(e).__name__}: {e}"[:200]
             continue
-        sources[name] = len(rows)
+        sources[name] = f"{len(rows)}, cut short: nothing from before {eastern(cut[0])} ET" if cut else len(rows)
         for r in rows:
-            at = r["time"].astimezone(ZoneInfo("America/New_York")).strftime("%m-%d %H:%M")
-            stocks.setdefault(r["symbol"], []).append(f"{name}, {at}, {r['headline']}, {r['url']}")
+            stocks.setdefault(r["symbol"], []).append(f"{name}, {eastern(r['time'])}, {r['headline']}, {r['url']}")
     return {"stocks": dict(sorted(stocks.items())), "sources": sources}

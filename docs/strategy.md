@@ -43,7 +43,8 @@ Splitting the work this way keeps one mistake from carrying through. It isn't kn
 that argue with each other found lower risk, not more profit ([arXiv 2609.29701](https://arxiv.org/abs/2609.29701)).
 
 The decider weighs six things: whether the news lasts, how much is priced in, earnings inside the hold, share sales and cash, the
-cost of trading it, and the market and what's already held. Most of these used to be fixed cutoffs.
+cost of trading it, and the market and what's already held. Most of these used to be fixed cutoffs. Its answer has to agree with itself:
+a buy needs a chance above 50% to beat the market after costs, and a pass 50% or less.
 
 **It has to trade.** The bot is there to buy, so a thin day means more work, not no trade:
 
@@ -123,9 +124,15 @@ difference, drawn by whole weeks, is above zero and the buys beat SPY after cost
 finished buys over 12 weeks**. Even then only a large edge would show: with swings this big, 60 buys can tell a 5% edge from
 luck, not a 1% one.
 
+**The count belongs to one set of rules.** Every answer is logged with the version of the rules (`RULES` in `fineprint/reads.py`) and
+the commit it came from. When the agents' instructions or facts change, that version goes up and the count starts again, because
+answers to a different question are a different test. `fp summary --all` counts everything.
+
 **Everything else is a look around**, and with that many lines one or two will look good by luck:
 
 - the weak picks on their own (`weak_picks`). They count as passes in the question above, because that's what the decider said
+- the buys decided in the day's second round (`second_look`), when the first had left too few, and the buys the account really made
+  (`bought`): code refuses some, and those still count in the question above
 - the finder's picks against what it left out, the ones from the wider searches, and each news source
 - the reader's scores, and the fixed checklist the bot used before the agents
 - what the reviewer sold, extended and swapped did next. A pick is always scored at day 20, and an extension is scored on its own
