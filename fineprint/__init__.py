@@ -25,8 +25,9 @@ The rest:
   rank      rank the movers by today's volume against a normal day
   graveyard rejected and retired setups with the rule and reason, the setup drawdown stop's status, revive (owner)
   quant     the five quant checks on each setup's paper record: luck, tries, edge, size, sealed test (read-only)
-  blocks    blocked symbols, logged wash-sale windows, limits and today's orders
-  wash      log a loss exit and its 30-day wash-sale window (logging only), or list them
+  mine      your own stocks, which the bot doesn't buy: the list and why, or save what was read about your trades
+  blocks    blocked symbols, your own stocks, open wash-sale windows, limits and today's orders
+  wash      the bot's losing sales and their 30-day windows: list them, or log one by hand
   record    track record: realized P/L, win rate by confidence and tag (--readme updates private/README.md)
   lock      one machine at a time: acquire|release|status the session lock
   peak      drawdown baseline: show, or reset (owner only)
@@ -87,7 +88,7 @@ STEPS = ("feed", "find", "facts", "decide", "settle", "buy", "review", "reviewed
 
 def cmd_strategy(args) -> None:
     """The strategy's steps, `fp feed` to `fp summary`. Paper only."""
-    from . import guardrails, init, lock, news, outcomes, paper, strategy
+    from . import guardrails, init, lock, mine, news, outcomes, paper, strategy
 
     now, sym = guardrails.now_et(), getattr(args, "symbol", "").upper()
     try:
@@ -135,7 +136,8 @@ def cmd_strategy(args) -> None:
         elif args.cmd == "exits":
             out(strategy.run_exits(quotes, now))
         elif args.cmd == "day":
-            out({**strategy.log_day(now), "followed": outcomes.run(now), "trades": outcomes.trades(now)})
+            out({**strategy.log_day(now), "followed": outcomes.run(now), "trades": outcomes.trades(now),
+                 "your_stocks": mine.state(now.date())["warnings"]})
         else:
             out(outcomes.summary())
     except (ValueError, FileNotFoundError) as e:
@@ -177,7 +179,7 @@ def cmd_news(args) -> None:
 
 def cmd_scan(args) -> None:
     """`fp scan`: merge a scan's pages and report what's kept, what's missing and why names were skipped."""
-    from . import guardrails, scan, scanrank
+    from . import guardrails, mine, scan, scanrank
 
     def load(f):
         data = json.loads(Path(f).read_text(encoding="utf-8"))
@@ -193,7 +195,8 @@ def cmd_scan(args) -> None:
     except (ValueError, OSError) as e:
         sys.exit(f"refused: {e}")
     syms = [r["symbol"] for p in pages for r in p["rows"]]
-    out(scan.run(pages, min_cap_b=args.min_cap_b, blocked=scan.blocked_symbols(active, syms), caps=caps,
+    out(scan.run(pages, min_cap_b=args.min_cap_b, caps=caps,
+                 blocked={**mine.among(syms, date.today()), **scan.blocked_symbols(active, syms)},
                  exclude=exclude))
 
 
@@ -294,8 +297,8 @@ def cmd_peak(args) -> None:
 
 
 def cmd_blocks(args) -> None:
-    """`fp blocks`: blocked symbols, wash-sale windows, the limits and today's orders."""
-    from . import guardrails, hook, washlog
+    """`fp blocks`: blocked symbols, the owner's own stocks, wash-sale windows, the limits and today's orders."""
+    from . import guardrails, hook, mine, washlog
 
     cfg = guardrails.load()
     accounts = json.loads(hook.ACCOUNT.read_text()) if hook.ACCOUNT.exists() else {}
@@ -306,9 +309,24 @@ def cmd_blocks(args) -> None:
                              for n in ("order", "daily_deployed")}
         except ValueError as e:
             dollars[acct] = str(e)
-    out({"active_blocks": guardrails.active_blocks(cfg, date.today()), "wash_sale_windows": washlog.active(),
+    out({"active_blocks": guardrails.active_blocks(cfg, date.today()), "your_stocks": mine.state(date.today()),
+         "wash_sale_windows": washlog.active(),
          "limits": cfg["limits"],
          "account_values": accounts, "dollar_limits_today": dollars, "today_ledger": hook.ledger_today()})
+
+
+def cmd_mine(args) -> None:
+    """`fp mine`: the owner's own stocks and why each is skipped, or save what was read about their trades."""
+    from . import guardrails, mine
+
+    now = guardrails.now_et()
+    if args.action == "show":
+        return out(mine.state(now.date()))
+    try:
+        got = mine.save(_form(args), now)
+    except (ValueError, FileNotFoundError) as e:
+        sys.exit(f"refused: {e}")
+    out({**got, **mine.state(now.date())})
 
 
 def cmd_wash(args) -> None:
@@ -491,7 +509,12 @@ def main() -> None:
 
     sub.add_parser("blocks")
 
-    w = sub.add_parser("wash", help="log a loss exit's 30-day wash-sale window (logging only), or list them")
+    mn = sub.add_parser("mine", parents=[answer], help="your own stocks, which the bot doesn't buy: held, or sold in the "
+                                                       "last 30 days")
+    mn.add_argument("action", nargs="?", choices=["show", "save"], default="show",
+                    help="show: each one and why; save: what was read about your trades (JSON, see fineprint/mine.py)")
+
+    w = sub.add_parser("wash", help="the bot's losing sales and their 30-day windows: list them, or log one by hand")
     w.add_argument("action", choices=["add", "list"])
     w.add_argument("symbol", nargs="?", default="", help="the stock sold at a loss")
     w.add_argument("--loss", type=float, help="realized loss in dollars, as a positive number")
@@ -549,6 +572,6 @@ def main() -> None:
         p.error("wash add needs a symbol and --loss")
     {**dict.fromkeys(STEPS, cmd_strategy), "news": cmd_news, "read": cmd_read,
      "graveyard": cmd_graveyard, "quant": cmd_quant, "rank": cmd_rank, "scan": cmd_scan, "blocks": cmd_blocks,
-     "wash": cmd_wash, "record": cmd_record,
+     "mine": cmd_mine, "wash": cmd_wash, "record": cmd_record,
      "lock": cmd_lock, "peak": cmd_peak, "init": cmd_init,
      "sync": cmd_sync, "site": cmd_site, "paper": cmd_paper}[args.cmd](args)

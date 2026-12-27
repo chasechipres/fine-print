@@ -91,7 +91,7 @@ A buy needs the decider's yes from today or the trading day before (or to be tod
 | Spread | 1% or less |
 | Quote | within 3% of a second source's price from the last 10 minutes |
 | When | the last hour, until 5 minutes before the close |
-| Never | a halted or delisting stock, a blocked symbol, a leveraged fund, one already held, a report before the next close unless holding through it was chosen |
+| Never | a halted or delisting stock, a blocked symbol, [a stock you hold or just sold](safety.md#your-own-stocks), one the bot sold at a loss in the last 30 days, a leveraged fund, one already held, a report before the next close unless holding through it was chosen |
 
 It buys late in the day because the first hour after news has the widest spreads, and a day's trading shows whether the jump holds.
 

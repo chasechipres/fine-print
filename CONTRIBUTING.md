@@ -54,7 +54,8 @@ fine-print/                 shared (this repo)
 │   ├── quant.py            is the paper record more than luck? five checks
 │   ├── leveraged.py        leveraged and inverse funds, so a fund on a blocked stock is blocked too
 │   ├── record.py           track record
-│   ├── washlog.py          wash-sale log (logging only)
+│   ├── mine.py             the owner's own stocks, held or just sold, which the bot doesn't buy
+│   ├── washlog.py          the bot's losing sales and their 30 days
 │   ├── site.py             optional: closed paper trades to a website's ingest API, on `fp sync`
 │   ├── lock.py             one machine at a time
 │   ├── init.py             set up and sync private/

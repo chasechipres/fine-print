@@ -220,7 +220,7 @@ runs them on Linux and Windows for every pull request.
 | [Strategy](docs/strategy.md) | why it might work, what each agent does, every rule and its reason, how it's measured |
 | [Setup and settings](docs/setup.md) | installing, the news keys, what's in `private/`, changing limits or preferences |
 | [Running it](docs/running.md) | the commands, a normal day, the paper account, more than one machine, troubleshooting |
-| [Guardrails, exits and taxes](docs/safety.md) | what the hook blocks, how positions get out, wash sales |
+| [Guardrails, exits and taxes](docs/safety.md) | what the hook blocks, how positions get out, wash sales and keeping the bot off your own stocks |
 | [Run it 24/7 on a free cloud server](docs/cloud.md) | you don't want to leave your own computer on |
 | [Contributing](CONTRIBUTING.md) | changing the shared code or rules, and the repo layout |
 | [CLAUDE.md](CLAUDE.md) | the full playbook, step by step |

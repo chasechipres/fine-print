@@ -106,7 +106,7 @@ max_order_usd = 1000            # also cap in dollars (any max_<name>_pct takes 
 max_new_positions_per_day = 2
 
 [[blocked]]                     # never trade these in either direction
-name = "held in my IRA"
+name = "never here"
 symbols = ["AAPL", "MSFT"]
 until = ""                      # or "YYYY-MM-DD" for a block that expires
 ```
@@ -115,4 +115,5 @@ Examples for `private/CLAUDE.md`: "Ask me before every entry." · "No biotech." 
 "Tell me what you bought each day." · "My computer is on Central time." To change a rule for
 everyone, open a pull request (`main` is protected; see [CONTRIBUTING.md](../CONTRIBUTING.md)). Weekly reviews
 propose rule changes; you decide. Blocking a fund? Block its lookalikes too: see
-[Wash sales and taxes](safety.md#wash-sales-and-taxes).
+[Wash sales and taxes](safety.md#wash-sales-and-taxes). Stocks you hold or sell elsewhere don't need a block:
+[your own stocks](safety.md#your-own-stocks) keeps that list by itself.

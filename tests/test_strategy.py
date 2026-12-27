@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 import fineprint
-from fineprint import exits, guardrails, hook, outcomes, paper, reads, record, sessions, setupstop, strategy
+from fineprint import exits, guardrails, hook, mine, outcomes, paper, reads, record, sessions, setupstop, strategy, washlog
 from tests import template_guardrails
 from tests.test_reads import form
 
@@ -246,7 +246,8 @@ class Buying(Case):
         self.go(sessions.after(DAY, 1))
         self.look.bars = {"ORCL": bar(self.now.date(), low=70.0)}
         self.assertEqual(self.exits()["did"][0]["price"], 75.0)
-        self.assertEqual(self.buy()["refused"], ["sold since it was picked"])
+        self.assertEqual(self.buy()["refused"], ["the bot sold it at a loss on 2026-12-09, so not before 2027-01-09",
+                                                 "sold since it was picked"])
 
     def test_slots_and_sectors(self):
         with mock.patch.object(strategy, "MAX_PER_SECTOR", 1):
@@ -800,6 +801,69 @@ class OldName(Case):
         journal = record.load(self.at.journal)
         self.assertEqual(record.summarize(journal)["by_tag"], [{"tag": "fine-print", "entered": 1, "closed": 1, "wins": 0, "pnl": -125.0}])
         self.assertEqual(setupstop.drawdown("fine-print", journal, 10_000, "2026-12-08")["drawdown_usd"], 125.0)
+
+
+class YourStocks(Case):
+    """The stocks the owner holds or just sold (mine.py) are never bought, and never keep the bot from selling."""
+
+    def save(self, held=(), trades=()):
+        t = self.now.isoformat()
+        mine.save({"through": t, "list": {"as_of": t, "held": [{"symbol": s, "of": of} for s, of in held]}, "trades": list(trades)},
+                  self.now, self.at.logs / mine.LOG.name)
+
+    def test_the_finder_has_to_bring_others(self):
+        self.save([("AAAL", "AAA")])
+        rows = [{"symbol": s, "source": "sec", "why": "x"} for s in ("AAA", "BBB")]
+        with self.assertRaisesRegex(ValueError, r"bring others: AAA \(you hold it \(AAAL\)\)$"):
+            strategy.find({"candidates": rows}, self.now, self.at)
+        self.assertEqual(strategy.find({"candidates": rows[1:], "left_out": rows[:1]}, self.now, self.at)["to_read"], ["BBB"])
+
+    def test_a_pick_you_hold_is_refused_and_more_research_asked_for(self):
+        self.save([("ORCL", None)])
+        self.assertEqual(self.decide()[0]["cant_buy"], ["you hold it"])
+        self.assertEqual(strategy.more_research(self.now, self.at)["can_be_bought"], [])
+        self.assertEqual(self.buy()["refused"], ["you hold it"])
+        self.assertNotIn("account", strategy.load("refused", self.at)[-1])  # so the next pick, or a weak one, still gets its turn
+
+    def test_a_weak_pick_is_never_one_you_hold(self):
+        self.save([("ORCL", None)])
+        for sym, p in (("ORCL", 0.6), ("CSCO", 0.4)):
+            self.decide(sym, verdict="pass", p_beats_spy=p)
+        strategy.more_research(self.now, self.at)
+        strategy.find({"candidates": []}, self.now, self.at, wider=True)
+        self.assertEqual(strategy.best_left(self.now, self.at)["weak_pick"], "CSCO")
+
+    def test_a_stock_the_bot_has_already_can_still_be_sold(self):
+        self.decide()
+        self.buy()
+        self.save([("ORCL", None)])
+        self.go(sessions.after(DAY, 1))
+        self.assertEqual(self.exits()["held"][0]["symbol"], "ORCL")
+        strategy.review({"holdings": [{"symbol": "ORCL", "verdict": "sell", "why": "x", "source": "y"}]}, self.now, self.at)
+        self.assertEqual(strategy.sell("ORCL", QUOTE, self.now, self.at, self.look, self.cfg)["sold"], "ORCL")
+
+    def test_a_losing_sale_starts_its_30_days_and_says_when_you_bought_just_before(self):
+        self.decide()
+        self.buy()
+        self.save(trades=[{"id": "m1", "at": self.now.isoformat(), "side": "buy", "symbol": "ORCL", "of": None,
+                           "account": "ira", "result": "unknown", "none_left": None}])
+        hit = sessions.after(DAY, 1)
+        self.look.bars["ORCL"] = bar(hit, low=70.0)
+        self.go(sessions.after(DAY, 3))
+        self.exits()
+        [logged] = washlog.load(self.at.logs / washlog.LOG.name)
+        self.assertEqual((logged["symbol"], logged["sold"], logged["note"]),
+                         ("ORCL", hit.isoformat(), f"washed already: you bought it on {DAY}"))
+        self.assertIn("the bot sold it at a loss", mine.why("ORCL", self.now.date(), self.at.logs))
+
+    def test_a_gain_starts_nothing(self):
+        self.decide()
+        self.buy()
+        self.look.price = 120.0
+        self.go(sessions.after(DAY, 1))
+        strategy.review({"holdings": [{"symbol": "ORCL", "verdict": "sell", "why": "x", "source": "y"}]}, self.now, self.at)
+        strategy.sell("ORCL", (119.9, 120.0), self.now, self.at, self.look, self.cfg)
+        self.assertEqual(washlog.load(self.at.logs / washlog.LOG.name), [])
 
 
 class CommandLine(unittest.TestCase):

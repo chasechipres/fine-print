@@ -4,6 +4,7 @@ What stops a bad order, how every position gets out, and the wash-sale traps. Th
 Claude actually follows are in [CLAUDE.md](../CLAUDE.md), and the limits in your `private/guardrails.toml`.
 
 - [Guardrails](#guardrails) · [Exits](#exits) · [Wash sales and taxes](#wash-sales-and-taxes)
+  · [Your own stocks](#your-own-stocks)
 
 ## Guardrails
 
@@ -19,7 +20,7 @@ flowchart TD
     W -->|no| NO
     W -->|yes| E{Exit?}
     E -->|yes| OK
-    E -->|no| L{"Within limits?<br/>Exit plan on file?"}
+    E -->|no| L{"Within limits?<br/>Not your own stock?<br/>Exit plan on file?"}
     L -->|no| NO
     L -->|yes| OK
 ```
@@ -71,8 +72,8 @@ would have had, and a sale that was due happens a day late.
 ## Wash sales and taxes
 
 Not tax advice. Robinhood's 1099 doesn't see buys in your other accounts: a loss on SPY within 30 days of a VOO
-buy in a 401k may be permanently disallowed, so block those funds. For everything else, Claude logs every losing exit with
-`fp wash add`; `fp blocks` shows the open windows, and `fp wash list --all` is the record to check at tax time.
+buy in a 401k may be permanently disallowed, so block those funds. Every losing sale the bot makes is logged by itself, and the
+bot doesn't buy that stock back for 30 days. `fp wash list --all` is the record to check at tax time.
 
 **Block the lookalikes too.** The hook matches exact symbols, so a block on one ticker doesn't cover funds that
 track the same thing. When you block a fund or stock, list its other share classes and issuers and the
@@ -86,3 +87,35 @@ unsettled, and blocking them also closes a side door into exposure you've ruled 
 | A single stock | Its single-stock leveraged ETFs (Defiance, Tradr, Leverage Shares, GraniteShares and others list 2x long and short funds on popular names) |
 
 Single-stock funds launch often, so check again when you add a block (search "2x &lt;ticker&gt; ETF").
+
+## Your own stocks
+
+If you sell a stock at a loss and the bot buys it within 30 days, before or after, your loss is washed. So the bot doesn't buy:
+
+| Stock | Until |
+|---|---|
+| one you hold, in any account | you've sold it all |
+| one you sold | 30 days after the sale, unless it's known to have been a gain. An IRA sale doesn't count: its loss isn't deductible |
+| one the bot sold at a loss | 30 days after the sale |
+
+- **A leveraged fund counts as the stock behind it,** and two share classes of one company count as the same stock. The rules
+  don't settle whether those are "substantially identical", so this takes the careful side.
+- **Only buys are refused.** If you buy a stock the bot already has, the bot still sells it when its time comes, at a loss too. When
+  you bought it in the 30 days before, the log notes that the loss is washed already.
+- **A refused stock doesn't end the day's buying.** The finder is told what to leave out, and what gets through anyway makes room
+  for the next pick.
+
+**How the list stays current.** `private/logs/my_stocks.jsonl` holds your last full list of holdings and each buy and sale since, and
+`fp mine` works the rest out, so entries end by themselves. It's a data file: every run pulls the newest one, with no restart. It
+holds symbols and dates. `fp mine save` refuses amounts and account numbers.
+
+Something has to read your trades and save them, once a day before the afternoon run. A scheduled Claude task that can read your
+broker's order emails does it: it goes back 31 days each time, so a missed day fills itself, and a trade that's already saved isn't
+saved twice. The form is at the top of `save` in `fineprint/mine.py`.
+
+**What it can't know,** and says after the close (`fp day`) when it matters:
+
+- trades that weren't read since the last trading day. The last good list stays in use
+- whether a sale was a gain, or whether any shares are left, when the email doesn't say. It assumes a loss, and that you still hold some
+- splits, transfers and reinvested dividends, so save a new full list now and then. It asks after 45 days
+- accounts nobody reads: another broker, a spouse, a 401k. Block those stocks in `guardrails.toml`

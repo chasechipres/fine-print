@@ -7,8 +7,8 @@ private/
     README.md          your track record (`fp record --readme`)
     reads/             catalyst reads, one per ticker per day (`fp read add`)
     notes/             weekly reviews
-    logs/              journal.jsonl, wash_sales.jsonl, graveyard.jsonl; what each agent answered (finds, facts,
-                       decisions, reviews), what code refused, the account's days, and what every stock did next
+    logs/              journal.jsonl, wash_sales.jsonl, my_stocks.jsonl, graveyard.jsonl; what each agent answered (finds,
+                       facts, decisions, reviews), what code refused, the account's days, and what every stock did next
                        (followed)
     state/             plans.json, ledger.jsonl, session.lock, paper_account.json (synced); account.json and
                        site_sent.json (local only)
