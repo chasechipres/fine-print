@@ -77,6 +77,13 @@ class Store(unittest.TestCase):
             reads.save(form(), DAY, self.root)
         self.assertEqual(reads.save(form(materiality=5), DAY, self.root, replace=True)["revision"], 1)
 
+    def test_the_newest_read_of_a_stock(self):
+        for sym, day in (("ORCL", 2), ("ORCL", 4), ("CON", 3)):
+            reads.save(form(ticker=sym), date(2026, 12, day), self.root)
+        self.assertEqual((reads.latest("orcl", self.root), reads.latest("CON", self.root)), ("2026-12-04/ORCL", "2026-12-03/CON"))
+        with self.assertRaisesRegex(ValueError, "no read of MU"):
+            reads.latest("MU", self.root)
+
     def test_invalid_form_is_refused(self):
         with self.assertRaisesRegex(ValueError, "read refused"):
             reads.save(form(materiality=0), DAY, self.root)

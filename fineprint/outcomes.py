@@ -14,7 +14,9 @@ the first stop left where it was, and with no stop at all, both sold at 20 sessi
     finder    what it chose to have read against what it left out, and each news source
     reader    its materiality scores, and the fixed rule the bot used before the agents (`old_rule`)
     decider   its buys against the stocks it passed on, how its chances turned out, and how many decisions each model made.
-              `weak_picks` are the passes that were bought because a day had nothing better: they count as passes here
+              `weak_picks` are the passes that were bought because a day had nothing better: they count as passes here.
+              `second_look` are the buys decided after the day's first round left too few, and `bought` the buys the
+              account really made (code refuses some)
     second    the stocks where the decider and the second opinion agreed and where they didn't. Only the decider's
               answer was traded
     reviewer  what the stocks it sold or swapped out did next (below 0: selling helped), and the ones it extended
@@ -24,6 +26,9 @@ One question was fixed before the first result: do the decider's buys beat what 
 interval of the difference is above 0 and the buys beat SPY after COST_PCT a side, on MIN_BUYS finished buys over
 MIN_WEEKS weeks. Everything else is a look around: with this many lines, one or two look good by luck. The interval
 resamples whole weeks, because stocks bought days apart live through the same market.
+
+The finder, reader, decider and second lines count only what was done under the current rules (reads.RULES): answers to a
+different question, or to different facts, are another test. Everything is still followed, and `every` counts it all.
 """
 
 import math
@@ -218,18 +223,23 @@ def account(at: strategy.Places | None = None, look: strategy.Look | None = None
             "alpha_t": round(a / se, 2) if se > 1e-12 else None}
 
 
-def summary(at: strategy.Places | None = None, look: strategy.Look | None = None) -> dict:
-    """The account against SPY, then each agent's choices against the ones it didn't make."""
+def summary(at: strategy.Places | None = None, look: strategy.Look | None = None, every: bool = False) -> dict:
+    """The account against SPY, then each agent's choices against the ones it didn't make, under the current rules. every:
+    under earlier rules too."""
     at = at or strategy.Places()
-    by = {r["id"]: r for r in reads.all_reads(at.reads)}
-    finds = {f"{f['date']}/{f['symbol']}": f for f in strategy.load("finds", at)}
-    decided = {d["read"]: d for d in strategy.load("decisions", at)}
+    now = lambda rows: {i: r for i, r in rows.items() if every or r.get("rules") == reads.RULES}
+    by = now({r["id"]: r for r in reads.all_reads(at.reads)})
+    finds = now({f"{f['date']}/{f['symbol']}": f for f in strategy.load("finds", at)})
+    every_decision = {d["read"]: d for d in strategy.load("decisions", at)}
+    decided = now(every_decision)
     log = strategy.load("followed", at)
     rows = {(r["id"], r["sessions"]): r["vs_spy_pct"] for r in log if r["vs_spy_pct"] is not None}
     ret = {i: v for (i, h), v in rows.items() if h == strategy.HOLD and "#" not in i}
     table = lambda ids, test, of=ret: [(i[:10], test(i), of[i]) for i in ids]
     found, read = ([i for i in ret if i in d] for d in (finds, by))
-    judged = {i.removesuffix("#decided"): v for (i, _), v in rows.items() if i.endswith("#decided")}
+    scored = {i.removesuffix("#decided"): v for (i, _), v in rows.items() if i.endswith("#decided")}
+    judged = {i: v for i, v in scored.items() if i in decided}
+    bought = {p.get("read") for p in exits.load(at.plans) if not p.get("close_reason", "").startswith("never bought")}
     said = lambda i: "pass" if decided[i].get("weak") else decided[i]["verdict"]  # what the agent answered
     buys = _group(table(judged, lambda i: said(i) == "buy", judged))
     weeks = len({date.fromisoformat(i[:10]).isocalendar()[:2] for i in judged if said(i) == "buy"})
@@ -241,7 +251,11 @@ def summary(at: strategy.Places | None = None, look: strategy.Look | None = None
     picked = [i for i in found if finds[i]["picked"]]
     return {
         "account": account(at, look),
+        "rules": "all" if every else reads.RULES,
         "decider": {"verdict": _verdict(buys, weeks), "buys": buys,
+                    "second_look": _group(table(judged, lambda i: said(i) == "buy" and bool(decided[i].get("second_look")), judged)),
+                    "bought": _group(table(judged, lambda i: said(i) == "buy" and i in bought, judged)),
+                    "under_earlier_rules": len(every_decision) - len(decided),
                     "weak_picks": _group([(i[:10], bool(decided[i].get("weak")), v) for i, v in judged.items()]),
                     # 0.25 is what always saying 50% scores; lower is better
                     "chance_score": round(statistics.fmean((p - won) ** 2 for p, won in chances), 3) if chances else None,
@@ -261,5 +275,5 @@ def summary(at: strategy.Places | None = None, look: strategy.Look | None = None
                      for tag in ("sold", "in", "extended", "not_extended")},
         "exits": {"all": _ways_out(ways), "stopped_out": _ways_out([r for r in ways if r["why"].startswith("safety stop")]),
                   "held_past_20": _ways_out([r for r in ways if r["sessions"] > strategy.HOLD])},
-        "still_running": len(followed(at)) - len(ret) - len(judged) - len(ended),
+        "still_running": len(followed(at)) - len(ret) - len(scored) - len(ended),
         "never_priced": sum(r["vs_spy_pct"] is None for r in log)}

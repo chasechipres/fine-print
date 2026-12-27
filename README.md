@@ -142,7 +142,8 @@ The numbers, the evidence behind them and what was left out are in [Strategy](do
 - the account against SPY
 
 One question was fixed before the first result: do the decider's buys beat what it passed on? There's no verdict before 60
-finished buys over 12 weeks, and even then only a large edge would show. `fp quant` asks whether the paper record is more than luck.
+finished buys over 12 weeks, and even then only a large edge would show. The count covers one version of the rules: changing what the
+agents are asked starts it again. `fp quant` asks whether the paper record is more than luck.
 Ideas that were dropped are in a graveyard with the reason (`fp graveyard`), so they aren't quietly tried again.
 
 ## Design decisions
