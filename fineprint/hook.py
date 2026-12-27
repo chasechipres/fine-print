@@ -17,7 +17,7 @@ import sys
 from datetime import date, datetime
 from pathlib import Path
 
-from . import dailyloss, exits, guardrails, paper, paths
+from . import dailyloss, exits, guardrails, mine, paper, paths
 
 LEDGER = paths.STATE / "ledger.jsonl"
 ACCOUNT = paths.STATE / "account.json"
@@ -220,6 +220,8 @@ def pre(event: dict) -> None:
     cfg = guardrails.load()
     ok, reason = guardrails.check(cfg, order, ledger_today(),
                                   account_value=account_value(args.get("account_number")))
+    if ok and guardrails.is_opening(order) and (why := mine.why(order["symbol"], date.today())):
+        ok, reason = False, f"{order['symbol']} is skipped for now: {why}"
     if ok and guardrails.is_opening(order) and not exits.has_entry_plan(order["symbol"]):
         ok, reason = False, (f"no exit plan for {order['symbol']}; nothing is bought without one")
     if ok and guardrails.is_opening(order):

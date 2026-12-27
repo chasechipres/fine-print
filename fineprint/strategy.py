@@ -25,6 +25,7 @@ apart.
 Code keeps what protects the account. `buy` places the order only when:
     paper trading is on, and the decision to buy was made today or the session before (a weak pick: today)
     the stock isn't held already, isn't a leveraged fund, wasn't halted or facing delisting in its read
+    the owner doesn't hold it, and neither they nor the bot sold it at a loss in the last 30 days (mine.py)
     fewer than SLOTS positions are open, and fewer than MAX_PER_SECTOR in its sector
     price MIN_PRICE or more, MIN_DOLLAR_VOLUME or more traded a day, a bid/ask spread of MAX_SPREAD_PCT or less
     the quote agrees with a second source's price from the last FRESH_MIN minutes
@@ -45,7 +46,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from . import exits, guardrails, leveraged, paper, paths, reads, record, sessions
+from . import exits, guardrails, leveraged, mine, paper, paths, reads, record, sessions, washlog
 
 # The settings, all in one place.
 HOLD = 20                  # sessions, then the reviewer decides
@@ -161,6 +162,9 @@ def find(form: dict, now: datetime, at: Places | None = None, wider: bool = Fals
             seen[sym] = picked
             rows.append({"date": today, "at": now.isoformat(timespec="seconds"), "symbol": sym, "picked": picked,
                          "source": r["source"], "why": r["why"].strip(), **({"wider": True} if wider else {})})
+    if skip := mine.among([r["symbol"] for r in rows if r["picked"]], now.date(), at.logs):
+        raise ValueError("the bot can't buy these now, so leave them out and bring others: "
+                         + "; ".join(f"{s} ({why})" for s, why in skip.items()))
     if sum(seen.values()) > MAX_FINDS:
         raise ValueError(f"{sum(seen.values())} stocks to read today; the most is {MAX_FINDS}")
     _append("finds", rows, at)
@@ -591,6 +595,8 @@ def _never(d: dict, held: list[dict], at: Places) -> list[str]:
         out.append(", ".join(sorted(flags)))
     if leveraged.is_fund(d["symbol"]):
         out.append("a leveraged or inverse fund")
+    if skip := mine.why(d["symbol"], guardrails.now_et().date(), at.logs):
+        out.append(skip)
     volume = next((f.get("price", {}).get("dollar_volume_a_day") for f in reversed(load("facts", at))
                    if f["read"] == d["read"]), None)
     if volume is None or volume < MIN_DOLLAR_VOLUME:
@@ -689,8 +695,13 @@ def _journal(entry: dict, at: Places) -> None:
         f.write(json.dumps({"time": datetime.now().isoformat(timespec="seconds"), **entry, "paper": True}) + "\n")
 
 
-def _sold(sym: str, fill: dict, why: str, at: Places) -> dict:
-    done = fill["position_closed"]
+def _sold(sym: str, fill: dict, why: str, at: Places, on: date | None = None) -> dict:
+    """Log a finished sale. A loss starts its 30 days, and says so when the owner bought the stock in the 30 before."""
+    done, on = fill["position_closed"], on or guardrails.now_et().date()
+    if done["pnl"] < 0:
+        theirs = mine.bought_since(sym, on - timedelta(days=washlog.WINDOW_DAYS), at.logs)
+        washlog.add(sym, -done["pnl"], on.isoformat(), f"washed already: you bought it on {theirs}" if theirs else "",
+                    at.logs / washlog.LOG.name)
     _journal({"symbol": sym, "action": "exit", "confidence": 1, "thesis": why, "source": "", **done}, at)
     exits.close(sym, why, at.plans)
     return {"sold": sym, "price": fill["price"], "why": why, **done}
@@ -768,7 +779,7 @@ def run_exits(quotes: dict[str, tuple[float, float]], now: datetime, at: Places 
             did.append(f"{sym}: put its safety stop back" if resting else f"{sym}: no safety stop, {got['refused']}")
         if hit and resting:
             fill = paper.fill_stop(sym, min(level(hit), bars[hit]["open"]), at.paper)
-            did.append(_sold(sym, fill, f"safety stop on {hit}", at))
+            did.append(_sold(sym, fill, f"safety stop on {hit}", at, date.fromisoformat(hit)))
             held.remove(row)
             marks.pop(sym, None)
             continue

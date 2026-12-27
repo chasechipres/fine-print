@@ -52,7 +52,8 @@ uv run fp scan --file P1.json ... | rank --file F.json     # a Robinhood scan's 
 uv run fp quant                              # is the paper record more than luck?
 uv run fp paper status | paper costs         # the paper account | what the fills cost
 uv run fp blocks                             # blocked symbols, limits, today's orders
-uv run fp wash add SYMBOL --loss 12.34 | record --readme --account-value PX
+uv run fp mine                               # the user's own stocks, which are never bought: held, or sold in the last 30 days
+uv run fp record --readme --account-value PX
 uv run fp graveyard check NAME | graveyard add NAME --kind rejected --rule "..." --reason "..."   # ideas turned down
 uv run fp lock acquire|release|status    # one machine at a time
 uv run fp sync [-m "msg"] [--pull] | init --check
@@ -124,8 +125,7 @@ Everything that protects or sells comes first, so nothing that goes wrong with a
 8. **Nothing bought and no pick left?** `fp settle --final` names the day's `weak_pick`: the stock with the highest chance among
    the passes. When it answers with `more_research` instead, that comes first: step 6, then `--final` again. Buy the weak pick
    the same way. If it's refused, run `--final` again for the next one, until one is bought, it names none, or buying closes. When you tell the user, say it's a weak pick and that the decider had passed on it.
-9. For each losing sale, `fp wash add SYMBOL --loss <dollars>` (a tax record; it blocks nothing). Then
-   `fp sync -m "orders YYYY-MM-DD"`, and tell the user what was bought and sold and why, one line each.
+9. `fp sync -m "orders YYYY-MM-DD"`, and tell the user what was bought and sold and why, one line each.
 
 **Finishing it** (the one-shot job): if the second opinion hasn't answered, start `second-opinion` alone and give it 15 minutes,
 15:50 ET at the latest. Never start the decider again today. Then `fp settle` and steps 6 to 9.
@@ -135,7 +135,8 @@ every other time above.
 
 ## Record run (16:10 ET)
 
-1. `fp day`: a last exit check, the stops moved up, the day's account value, and every stock's 5- and 20-day result.
+1. `fp day`: a last exit check, the stops moved up, the day's account value, and every stock's 5- and 20-day result. Tell the
+   user every line in `your_stocks`: their holdings or trades weren't read lately, or something in them is unclear.
 2. `fp record --readme --account-value <its value>`.
 3. `fp lock release`, then `fp sync -m "day YYYY-MM-DD"` (keep the word "day" first: the server's missed-run check looks for it).
 4. Schedule the next session's runs. On Fridays, also write the weekly review.
@@ -175,6 +176,10 @@ signs in again).
 - Never edit `private/guardrails.toml`, `private/state/`, `.claude/settings.json`, or code to weaken the guardrails or the hook,
   unless the user explicitly asks in this session.
 - Never trade blocked symbols or their leveraged funds.
+- **Never buy what the user holds, or what they or the bot sold at a loss in the last 30 days** (`fp mine`; code refuses it).
+  Skipping one is never the end of the day's buying: look for another stock. Selling is never held back for it. The list
+  updates itself from what's saved about the user's trades. When it's old, keep using it and say so. Don't edit it or read the
+  user's mail or other accounts for it, unless they ask.
 - **Notify the user** with `PushNotification` (one line, no markdown) on real events only: a buy, a sale (with its P/L), a loss
   stop tripping, a missed or failed run, the session lock refused, Robinhood failing. Never for routine checks.
 - Commit `private/` only with `fp sync`. Nothing personal goes in the public repo. The pre-commit hook scans both repos for

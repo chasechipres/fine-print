@@ -1,8 +1,8 @@
-"""Wash-sale log (private/logs/wash_sales.jsonl): a record of loss exits and their 30-day windows. Logging only.
+"""Wash-sale log (private/logs/wash_sales.jsonl): the bot's losing sales and their 30-day windows.
 
-Robinhood's 1099-B flags wash sales only for the same security re-bought in the same account. This log covers
-what it misses: buys of the symbol in the user's other accounts. Nothing here refuses an order; `fp blocks` shows the open
-windows, and the entries are a record for tax time.
+Every losing sale is logged by itself (strategy.py). While its window is open the bot doesn't buy the stock back (mine.py), and
+the entries are a record for tax time. `note` says when the owner bought the same stock in the 30 days before: that already
+washes the loss. A sale is never held back for it.
 """
 
 import json
@@ -31,6 +31,8 @@ def add(symbol: str, loss: float, sold: str | None = None, note: str = "", path:
              "sold": sold_on.isoformat(), "window_start": (sold_on - timedelta(days=WINDOW_DAYS)).isoformat(),
              "window_end": (sold_on + timedelta(days=WINDOW_DAYS)).isoformat(), "note": note,
              "logged": datetime.now().isoformat(timespec="seconds")}
+    if same := next((e for e in load(path) if all(e[k] == entry[k] for k in ("symbol", "loss", "sold"))), None):
+        return same  # logged already
     paths.ensure(path.parent)
     with open(path, "a") as f:
         f.write(json.dumps(entry) + "\n")

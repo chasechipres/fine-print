@@ -35,7 +35,8 @@ uv run fp paper costs                           # what the fills cost
 uv run fp quant                                 # is the paper record more than luck?
 uv run fp graveyard check NAME                  # was this idea dropped before, and why?
 uv run fp graveyard setups                      # the strategy's drawdown against its stop
-uv run fp blocks                                # blocked symbols, limits, today's orders
+uv run fp mine                                  # your own stocks, which the bot doesn't buy, and why
+uv run fp blocks                                # blocked symbols, your own stocks, limits, today's orders
 uv run fp site status                           # closed paper trades waiting to publish (needs INGEST_TOKEN)
 ```
 
@@ -130,6 +131,7 @@ uv run fp lock release && uv run fp sync -m "handoff"
 | `private/logs/trades.jsonl` | each finished trade against a fixed stop and against just holding |
 | `private/logs/account.jsonl` | the account's value each day |
 | `private/logs/graveyard.jsonl` | ideas turned down or stopped, with the reason |
+| `private/logs/my_stocks.jsonl`, `wash_sales.jsonl` | what you hold and sold (symbols and dates only); the bot's losing sales |
 | `private/notes/reviews/` | weekly reviews, and the rule changes Claude proposes |
 
 Any other file in `private/logs/` is an older record. It stays there and keeps syncing.

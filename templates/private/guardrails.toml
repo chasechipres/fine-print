@@ -38,9 +38,10 @@ require_limit_orders = true      # opening orders must carry a limit price (stoc
 # symbols = ["SPY", "VOO", "IVV", "SPLG", "SPYM", "SSO", "UPRO", "SPXL", "SH", "SDS", "SPXU", "SPXS"]
 # until = ""
 
-# EDIT: stocks you hold in another account and don't want touched here. Uncomment and list yours, with their
+# EDIT: stocks you never want touched here, bought or sold. Uncomment and list yours, with their
 # single-stock leveraged and inverse ETFs (search "2x <ticker> ETF"): the hook matches exact symbols only.
+# Stocks you hold or just sold elsewhere don't need this once they're saved with `fp mine save` (docs/safety.md).
 # [[blocked]]
-# name = "held in another account"
+# name = "never here"
 # symbols = ["ABC", "XYZ"]
 # until = ""

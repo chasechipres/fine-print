@@ -17,6 +17,9 @@ that have no news.
 
 Work in the fine-print folder. Write scratch files to a new folder under /tmp, never to `private/`.
 
+**Not these:** start with `uv run fp blocks`. The bot can't buy the stocks in `active_blocks` and in `your_stocks.skip` (the user
+holds them, or they were sold at a loss lately), so don't bring one, however good its news is. Bring another stock instead.
+
 1. **The feed:** `uv run fp feed --hours 18 > <file>` (the afternoon run: `--hours 6`; after a weekend or a holiday,
    the hours since the last close). It lists each stock's news from the SEC's live 8-K filings, Alpaca's market-wide
    headlines, GlobeNewswire and PR Newswire. `sources` says which ones failed: carry on without them and report it.
