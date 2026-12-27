@@ -60,8 +60,11 @@ def split(symbol: str, ratio: float, day: str, path: Path = PLANS) -> dict:
     plan = next(p for p in open_plans(plans) if p["symbol"] == symbol.upper())
     plan.update(stop=round(plan["stop"] / ratio, 4), price=round(plan["price"] / ratio, 4),
                 splits=[*plan.get("splits", []), day])
-    if plan.get("stop_before"):
-        plan["stop_before"] = round(plan["stop_before"] / ratio, 4)
+    for k in ("stop_before", "initial_stop"):
+        if plan.get(k):
+            plan[k] = round(plan[k] / ratio, 4)
+    if plan.get("stops"):
+        plan["stops"] = [[d, round(level / ratio, 4)] for d, level in plan["stops"]]
     save(plans, path)
     return plan
 
@@ -88,12 +91,14 @@ def close(symbol: str, reason: str, path: Path = PLANS) -> dict:
 
 def raise_stop(symbol: str, stop: float, path: Path = PLANS, since: str | None = None) -> dict:
     """Raise an open plan's stop. Never lowers it. since: the first day (YYYY-MM-DD) whose prices count against the new
-    level; until then the old one (`stop_before`) holds."""
+    level. `stops` keeps every level with its first day, for `stop_on`. (`stop_since` and `stop_before` hold only the last
+    raise. Nothing here reads them once `stops` is there: they're for a version of the bot from before it.)"""
     plans = load(path)
     for p in open_plans(plans):
         if p["symbol"] == symbol.upper():
             if stop <= p["stop"]:
                 raise ValueError(f"new stop {stop} isn't above the current {p['stop']}; stops only move up")
+            p["stops"] = [*_stops(p), [since or "", stop]]
             p.setdefault("initial_stop", p["stop"])
             if since:
                 p.update(stop_since=since, stop_before=p["stop"])
@@ -101,6 +106,21 @@ def raise_stop(symbol: str, stop: float, path: Path = PLANS, since: str | None =
             save(plans, path)
             return p
     raise ValueError(f"no open plan for {symbol.upper()}")
+
+
+def _stops(plan: dict) -> list[list]:
+    """[[first day, level], ...], oldest first; the first one counts from the start ("")."""
+    if plan.get("stops"):
+        return plan["stops"]
+    if plan.get("stop_since"):  # raised before `stops` was kept: what came in between isn't known, so it isn't guessed
+        return [["", plan["initial_stop"]], [plan["stop_since"], plan["stop"]]]
+    return [["", plan["stop"]]]
+
+
+def stop_on(plan: dict, day: str) -> float:
+    """The stop that was in force on `day` (YYYY-MM-DD). A day's prices only ever count against its own stop: a stock that
+    climbed since would otherwise be sold for an early price that's below today's stop."""
+    return next(level for first, level in reversed(_stops(plan)) if first <= day)
 
 
 def due(plan: dict, today: date, earnings: date | None) -> list[str]:
