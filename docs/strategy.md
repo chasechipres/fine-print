@@ -105,7 +105,8 @@ below the buy**, then follows the **highest close** up at the same distance. Onc
 that catches almost no ordinary stocks, and about one in four of the wildest ones.
 
 A stop rests as an order. If the stock opens below it, the sale is at that open, not at the stop. The bot sees prices from the day's
-high and low, not every trade, so a stop raised today counts from tomorrow.
+high and low, not every trade, so a stop raised today counts from tomorrow. The plan keeps every level with its first day, and each
+day's prices count only against the stop that day had.
 
 It sells when the first of these happens:
 
