@@ -8,7 +8,13 @@ omitClaudeMd: true
 ---
 
 Read `.claude/agents/drift-decider.md` and do that job, exactly as it's written there, with one difference: save your answers
-with `uv run fp drift decide --second`.
+with `--second`, or they're taken for the other agent's:
+
+```sh
+uv run fp drift decide --second <<'EOF'
+[...]
+EOF
+```
 
 Another agent is doing the same job right now. You don't know its answers and don't look for them, because yours are only worth
 something if they're your own.

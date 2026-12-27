@@ -94,9 +94,10 @@ more with the error; if it fails again, go on without it and say so. A failed fi
    (a holding the reviewer extended is no longer due), and `fp drift sell` for what the review says to sell or swap out.
    **A holding with `no_prices`** (halted, bought out, delisted): when the reviewer says to sell it because a buyout closed or
    trading ended, there's no live quote. Pass the price its source gives, twice: the deal price, or 0.01 if it's worthless.
-6. **Buy**, from 15:00 ET until 5 minutes before the close: the buys `settle` listed, best first, each with a quote from the last
+6. **Buy**, from 15:00 ET until 5 minutes before the close: the buys `fp drift settle` lists (run it again if the
+   list is gone), best first, each with a quote from the last
    minute: `fp drift buy`. A refusal is final for today, except for a stale or odd quote: get a new one and try once more. A
-   pick with no room today can still be bought tomorrow, not later.
+   pick with no room today can still be bought tomorrow, not later, and `settle` lists it then.
 7. For each losing sale, `fp wash add SYMBOL --loss <dollars>` (a tax record; it blocks nothing). Then
    `fp sync -m "orders YYYY-MM-DD"`, and tell the user what was bought and sold and why, one line each.
 

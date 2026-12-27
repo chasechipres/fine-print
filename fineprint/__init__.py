@@ -95,7 +95,8 @@ def cmd_drift(args) -> None:
             out([{k: d[k] for k in ("symbol", "verdict", "p_beats_spy")}
                  for d in [drift.decide(f, now, agent=agent) for f in (form if isinstance(form, list) else [form])]])
         elif args.action == "settle":
-            out([{k: d.get(k) for k in ("symbol", "verdict", "p_beats_spy", "why", "agent", "models", "instead")}
+            out([{k: d.get(k) for k in ("date", "symbol", "verdict", "p_beats_spy", "why", "agent", "models",
+                                          "instead")}
                  for d in drift.settle(now)])
         elif args.action == "buy":
             out(drift.buy(sym, quotes[sym.upper()], now))

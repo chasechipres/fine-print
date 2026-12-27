@@ -229,10 +229,10 @@ def facts(rid: str, now: datetime, at: Places | None = None, look: Look | None =
 
 
 def same_facts(rid: str, now: datetime, at: Places | None = None, look: Look | None = None) -> dict:
-    """The facts already looked up for this read in the last SAME_FACTS_MIN minutes, else a new look."""
+    """The facts looked up for this read in the last SAME_FACTS_MIN minutes, if nothing was missing, else a new look."""
     at = at or Places()
     rev = reads.load(rid, at.reads)["revision"]
-    return next((f for f in reversed(load("facts", at)) if f["read"] == rid and f["revision"] == rev
+    return next((f for f in reversed(load("facts", at)) if f["read"] == rid and f["revision"] == rev and not f.get("missing")
                  and now - datetime.fromisoformat(f["at"]) < timedelta(minutes=SAME_FACTS_MIN)), None) or facts(rid, now, at, look)
 
 
@@ -335,7 +335,7 @@ def decide(form: dict, now: datetime, at: Places | None = None, agent: str = AGE
     sym = read["ticker"]
     if rid not in decidable(now, at):
         raise ValueError(f"{rid} isn't waiting for a decision (`fp drift facts` lists the ones that are)")
-    if agent in _answers(rid, read["revision"], at):
+    if agent in _answers(rid, read["revision"], now, at):
         raise ValueError(f"{sym}: already answered")
     known = [f for f in load("facts", at) if f["read"] == rid and f["revision"] == read["revision"]]
     if not known:
@@ -368,22 +368,23 @@ def ran_on(agent: str, models: list[str], now: datetime, at: Places | None = Non
     _append("answers", [{"agent": agent, "at": now.isoformat(timespec="seconds"), "models": models}], at or Places())
 
 
-def _answers(rid: str, revision: int, at: Places) -> dict[str, dict]:
-    """{agent: its answer on this read}, each with the models it ran on ([] when that isn't known)."""
+def _answers(rid: str, revision: int, now: datetime, at: Places) -> dict[str, dict]:
+    """{agent: today's answer on this read}, each with the models it ran on ([] when that isn't known)."""
     out, rows = {}, load("answers", at)
     for i, r in enumerate(rows):
-        if r.get("read") == rid and r["revision"] == revision:
+        if r.get("read") == rid and r["revision"] == revision and r["date"] == now.date().isoformat():
             out[r["agent"]] = {**r, "models": next((x["models"] for x in rows[i:] if "models" in x and x["agent"] == r["agent"]), [])}
     return out
 
 
 def settle(now: datetime, at: Places | None = None) -> list[dict]:
-    """Turn the answers into the day's decisions, the best first. The decider's counts, unless it gave none or any of it
+    """Turn today's answers into decisions, and list what can be bought today with today's passes, the best first: safe to
+    run again, and it still shows the last session's picks that aren't held. The decider's counts, unless it gave none or any of it
     came from another model than DECIDER_MODEL: then the second one does, and `instead` says why. The answer that wasn't
     used is kept beside it (`other`) and never affects a trade."""
     at, rows = at or Places(), []
     for rid in decidable(now, at):
-        got = _answers(rid, reads.load(rid, at.reads)["revision"], at)
+        got = _answers(rid, reads.load(rid, at.reads)["revision"], now, at)
         first, second = (got.get(a) for a in AGENTS)
         strays = [m for m in (first or {}).get("models", []) if not m.startswith(DECIDER_MODEL)]
         why = "the decider gave no answer" if not first else f"the decider ran on {', '.join(strays)}" if strays else None
@@ -394,6 +395,9 @@ def settle(now: datetime, at: Places | None = None) -> list[dict]:
                      **({"instead": why} if why else {}),
                      "other": other and {k: other[k] for k in ("agent", "models", "verdict", "p_beats_spy", "why")}})
     _append("decisions", rows, at)
+    today, held = now.date(), {h["symbol"] for h in holdings(at)}
+    rows = [d for d in load("decisions", at) if d["date"] == today.isoformat()
+            or d["date"] == sessions.before(today).isoformat() and d["verdict"] == "buy" and d["symbol"] not in held]
     return sorted(rows, key=lambda d: (d["verdict"] != "buy", -d["p_beats_spy"]))
 
 

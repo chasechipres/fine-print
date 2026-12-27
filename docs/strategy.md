@@ -114,8 +114,8 @@ luck, not a 1% one.
 - the reader's scores, and the fixed checklist Drift used before the agents
 - what the reviewer sold, extended and swapped did next. A pick is always scored at day 20, and an extension is scored on its own
 - each finished trade against two simpler ways out: the first stop never moved, and no stop at all
-- the decider and the second opinion where they agreed and where they didn't, and how many decisions each model made. They'll mostly
-  agree, so a difference takes longer to show than the main question
+- the decider and the second opinion where they agreed and where they didn't, and how many decisions each model made. The main
+  question counts every decision, whoever made it; this line is the one that compares the two. They'll mostly agree, so a difference takes longer to show than the main question
 - the account against SPY, and how well the decider's chances matched what happened
 
 `fp quant` runs five checks on the closed paper trades: luck, how many ideas were tried, what a trade earns, the size, and whether

@@ -490,7 +490,7 @@ class SecondOpinion(Case):
                 drift.decide(self.decision(rid, verdict=verdict), self.now, self.at, agent)
             if ran:
                 drift.ran_on(agent, ran, self.now, self.at)
-        return (drift.settle(self.now, self.at) or [None])[0]
+        return next((d for d in drift.settle(self.now, self.at) if d["symbol"] == sym), None)
 
     def test_the_decider_counts_and_the_second_is_only_logged(self):
         d = self.both()
@@ -523,6 +523,32 @@ class SecondOpinion(Case):
         with self.assertRaisesRegex(ValueError, "already answered"):
             drift.decide(self.decision(rid), self.now, self.at)
 
+    def test_a_late_answer_doesnt_count_the_next_day(self):
+        rid = self.read()
+        drift.facts(rid, self.now, self.at, self.look)
+        drift.decide(self.decision(rid), self.now, self.at)
+        self.go(sessions.after(DAY, 1))
+        self.assertEqual(drift.settle(self.now, self.at), [])
+        drift.decide(self.decision(rid, verdict="pass"), self.now, self.at)
+        self.assertEqual([d["verdict"] for d in drift.settle(self.now, self.at)], ["pass"])
+
+    def test_settle_still_lists_the_picks_when_its_run_again(self):
+        self.both(sym="A")
+        self.both(sym="B")
+        for day, left in ((DAY, ["A", "B"]), (sessions.after(DAY, 1), ["B"]), (sessions.after(DAY, 2), [])):
+            self.go(day)
+            self.assertEqual([d["symbol"] for d in drift.settle(self.now, self.at)], left)
+            if day == DAY:
+                self.buy("A")
+        self.assertEqual(len(drift.load("decisions", self.at)), 2)
+
+    def test_facts_with_a_gap_are_looked_up_again(self):
+        rid = self.read()
+        works, self.look.daily = self.look.daily, mock.Mock(side_effect=ConnectionError)
+        self.assertIn("missing", drift.same_facts(rid, self.now, self.at, self.look))
+        self.look.daily = works
+        self.assertNotIn("missing", drift.same_facts(rid, self.now, self.at, self.look))
+
     def test_both_see_the_same_facts(self):
         rid = self.read()
         first = drift.same_facts(rid, self.now, self.at, self.look)
@@ -535,11 +561,18 @@ class SecondOpinion(Case):
         self.at.logs.mkdir(parents=True, exist_ok=True)
         f.write_text("\n".join(json.dumps({"type": "assistant", "message": {"model": m}}) for m in
                                ("claude-fable-5-2", "<synthetic>", "claude-other-1")) + '\n{"type": "user", "message": {}}\n')
-        for event, models in (({"agent_transcript_path": str(f), "model": "claude-fable-5-2"}, ["claude-fable-5-2", "claude-other-1"]),
-                              ({"model": "claude-fable-5-2"}, ["claude-fable-5-2"]), ({}, [])):
-            with mock.patch.object(drift, "Places", lambda: self.at):
+        failed = self.at.logs / "session" / "subagents" / "agent-a1.jsonl"  # where one that ended on an error leaves it
+        failed.parent.mkdir(parents=True)
+        shutil.copy(f, failed)
+        both = ["claude-fable-5-2", "claude-other-1"]
+        with mock.patch.object(drift, "Places", lambda: self.at):
+            for event, models in (({"agent_transcript_path": str(f)}, both),
+                                  ({"transcript_path": str(self.at.logs / "session.jsonl"), "agent_id": "a1"}, both),
+                                  ({"model": "claude-fable-5-2"}, [])):  # the model asked for proves nothing
                 hook.ran({"agent_type": "drift-decider", **event})
-            self.assertEqual(drift.load("answers", self.at)[-1]["models"], models)
+                self.assertEqual(drift.load("answers", self.at)[-1]["models"], models)
+            hook.ran({"agent_type": "Explore", "agent_transcript_path": str(f)})
+        self.assertEqual(len(drift.load("answers", self.at)), 3)
 
     def test_the_summary_shows_where_they_agreed(self):
         self.both("buy", "pass", sym="A")
