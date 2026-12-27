@@ -120,7 +120,6 @@ class Conflicts(Base):
         init.sync("a", private=self.private)
         with self.assertRaises(ValueError) as e:
             init.sync("b", private=other / "private")
-        # git stops either on a conflict or, with no pull strategy configured, on divergent branches
         self.assertTrue(init.two_writers(str(e.exception), other / "private"))
         self.assertFalse(init.two_writers("pull failed: Could not resolve host: github.com", self.private))
 
@@ -145,6 +144,52 @@ class Sync(Base):
         self.addCleanup(shutil.rmtree, other, ignore_errors=True)
         init.init(clone=str(bare), root=other, private=other / "private", template=self.template)
         self.assertTrue((other / "private" / "reads" / "c.json").exists())
+
+    def test_a_push_from_elsewhere_in_the_middle_of_a_run(self):
+        bare, other = self.root / "remote.git", self.root / "elsewhere"
+        run("git", "init", "-q", "--bare", "-b", "main", str(bare), cwd=self.root)
+        self.init()
+        run("git", "remote", "add", "origin", str(bare), cwd=self.private)
+        run("git", "push", "-q", "-u", "origin", "main", cwd=self.private)
+        run("git", "clone", "-q", str(bare), str(other), cwd=self.root)
+        for key, value in (("user.name", "t"), ("user.email", "t@example.com")):
+            run("git", "config", key, value, cwd=other)
+
+        def save(where, rel, text):
+            (where / rel).parent.mkdir(parents=True, exist_ok=True)
+            (where / rel).write_text(text)
+
+        # The bot has unsaved work, and then a saved commit it hasn't pushed. Whatever git is told about pulling, both
+        # sides' work ends up in both places.
+        for n, strategy in enumerate(("", "true", "false")):
+            if strategy:
+                run("git", "config", "pull.rebase", strategy, cwd=self.private)
+            save(other, "logs/my_stocks.jsonl", f"{n}\n")
+            self.assertTrue(init.sync("their trades", private=other)["pushed"])
+            save(self.private, "logs/decisions.jsonl", f"{n}\n")
+            save(self.private, "state/paper_account.json", f"[{n}]")
+            self.assertTrue(init.sync(f"day {n}", private=self.private)["pushed"])
+            self.assertEqual((self.private / "logs/my_stocks.jsonl").read_text(), f"{n}\n")
+            init.sync("", pull_only=True, private=other)
+            self.assertEqual((other / "state/paper_account.json").read_text(), f"[{n}]")
+
+        # with uncommitted work, a plain pull (what an order does first) gets their file and keeps the bot's
+        save(other, "logs/my_stocks.jsonl", "new\n")
+        init.sync("their trades", private=other)
+        save(self.private, "state/paper_account.json", "[9]")
+        init.sync("", pull_only=True, private=self.private)
+        self.assertEqual((self.private / "logs/my_stocks.jsonl").read_text(), "new\n")
+        self.assertEqual((self.private / "state/paper_account.json").read_text(), "[9]")
+
+        # a second machine that runs the day still stops it, even in another file
+        init.sync("day", private=self.private)
+        init.sync("", pull_only=True, private=other)
+        save(other, "state/plans.json", "[1]")
+        init.sync("orders", private=other)
+        save(self.private, "logs/decisions.jsonl", "10\n")
+        with self.assertRaisesRegex(ValueError, "divergent state/plans.json") as e:
+            init.sync("orders", private=self.private)
+        self.assertTrue(init.two_writers(str(e.exception), self.private))
 
     def test_refuses_without_private(self):
         with self.assertRaises(ValueError):

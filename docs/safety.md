@@ -109,9 +109,10 @@ If you sell a stock at a loss and the bot buys it within 30 days, before or afte
 `fp mine` works the rest out, so entries end by themselves. It's a data file: every run pulls the newest one, with no restart. It
 holds symbols and dates. `fp mine save` refuses amounts and account numbers.
 
-Something has to read your trades and save them, once a day before the afternoon run. A scheduled Claude task that can read your
-broker's order emails does it: it goes back 31 days each time, so a missed day fills itself, and a trade that's already saved isn't
-saved twice. The form is at the top of `save` in `fineprint/mine.py`.
+Something has to read your trades and save them, twice each trading day: before the morning run, and just before buying opens. If you
+change the run times, move both readings with them. A scheduled Claude task that can read your broker's order emails does it: it
+goes back 31 days each time, so a missed day fills itself, and a trade that's already saved isn't saved twice. The form is at the
+top of `save` in `fineprint/mine.py`.
 
 **What it can't know,** and says after the close (`fp day`) when it matters:
 

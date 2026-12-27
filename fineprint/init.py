@@ -184,8 +184,22 @@ def unignore_synced(private: Path) -> list[str]:
     return added
 
 
+def pull(private: Path) -> subprocess.CompletedProcess:
+    """Get what's new, and merge it with commits made here that aren't pushed yet: a log saved from elsewhere (mine.py) may
+    arrive in the middle of a run. A change to state/ on the other side is a second machine running the day, so that still
+    stops for the user, as does a file both sides changed."""
+    res = git("fetch", "-q", cwd=private, check=False)
+    if res.returncode:
+        return res
+    unpushed = git("rev-list", "--count", "@{u}..HEAD", cwd=private, check=False).stdout.strip()
+    theirs = git("diff", "--name-only", "HEAD...@{u}", cwd=private, check=False).stdout.split("\n")
+    if unpushed not in ("", "0") and (both := [f for f in theirs if f.startswith("state/")]):
+        raise ValueError(f"pull failed; stop and ask the user, don't hand-merge state: divergent {', '.join(both)}")
+    return git("merge", "--no-edit", "-q", "@{u}", cwd=private, check=False)
+
+
 def sync(message: str, pull_only: bool = False, private: Path = paths.PRIVATE) -> dict:
-    """Commit private/, then pull and push it if it has a remote. A conflict stops here for the user."""
+    """Commit private/, then pull and push it if it has a remote. A conflict stops here for the user (see `pull`)."""
     if not (private / ".git").exists():
         raise ValueError("private/ isn't set up; run `uv run fp init` (see README)")
     out: dict = {"committed": False, "pulled": False, "pushed": False}
@@ -200,7 +214,7 @@ def sync(message: str, pull_only: bool = False, private: Path = paths.PRIVATE) -
             out["committed"] = True
     if not remote(private):
         return {**out, "remote": "none (local only)"}
-    res = git("pull", "--no-edit", "-q", cwd=private, check=False)
+    res = pull(private)
     if res.returncode:
         raise ValueError(f"pull failed; stop and ask the user, don't hand-merge state: {(res.stdout + res.stderr).strip()}")
     out["pulled"] = True

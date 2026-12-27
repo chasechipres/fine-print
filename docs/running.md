@@ -107,6 +107,7 @@ uv run fp lock release && uv run fp sync -m "handoff"
 - **Shared caps.** The order ledger syncs, so daily limits count orders from every machine (rows hold only time,
   symbol, side, cost and order id).
 - **Shared plans, reads and paper account.** Exit plans, today's reads and `state/paper_account.json` sync too.
+  What another program pushes during a run, like [your trades](safety.md#your-own-stocks), is merged with the run's own work.
   A private folder made before the paper account synced gets it added to its `.gitignore` allow-list by its next
   `fp sync`. So does every log in `private/logs/`.
 - **Local on purpose:** `private/state/account.json` (account values), so each machine keeps its own drawdown peak,
@@ -146,7 +147,7 @@ time with `uv run fp record --readme --account-value 1000`, or ask Claude "how a
 | Every order is denied: "private/guardrails.toml is missing" | Set up your private folder: `/setup` (or `uv run fp init`). |
 | Every real order is denied: "paper trading is on" | Working as intended: the bot trades only on paper. |
 | `fp buy` says there's no price to check the quote against | Yahoo is down or behind. It won't buy without a second price; try again before the close, or tomorrow. |
-| `fp sync` says "pull failed" | Two machines changed the same private file. Resolve it in `private/` by hand (ask Claude to explain the conflict, not to merge `state/`). |
+| `fp sync` says "pull failed" | Two machines changed the same private file, or a second one changed `state/` during a run. Resolve it in `private/` by hand (ask Claude to explain the conflict, not to merge `state/`). |
 | Every Robinhood call says "guardrail hook failed to run" | The venv is missing: run `uv sync` in the repo folder. |
 | `fp news` reports `filings_error` or `news_error` | A key is missing or wrong; the error names which ([News and filings](setup.md#news-and-filings)). |
 | `uv: command not found` (Windows) | Restart the terminal after installing, then restart `claude`. |
