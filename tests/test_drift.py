@@ -424,6 +424,13 @@ class Reviewer(Case):
         with self.assertRaisesRegex(ValueError, "already saved"):
             drift.review(self.answer(), self.now, self.at)
 
+    def test_the_review_can_swap_for_the_last_sessions_pick_and_no_older_one(self):
+        self.decide("MU")
+        with mock.patch.object(drift, "SLOTS", 1):
+            for n, left in ((6, ["MU"]), (7, [])):
+                self.go(sessions.after(DAY, n))
+                self.assertEqual([p["symbol"] for p in drift.review_facts(self.now, self.at, self.look)["no_room_for"]], left)
+
     def test_can_raise_a_stop_but_not_lower_it(self):
         for bad in (70.0, 75.0, 101.0):
             with self.assertRaisesRegex(ValueError, "raised stop"):

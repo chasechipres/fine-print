@@ -79,29 +79,38 @@ more with the error; if it fails again, go on without it and say so. A failed fi
 
 ## Afternoon run (14:30 ET): exits, decisions, orders
 
+Everything that protects or sells comes first, so nothing that goes wrong with a new pick can hold it up.
+
 1. **Exits:** `fp drift exits` without quotes. It applies splits, fills the safety stops that were hit, and lists what's due in
    `sell_now`.
-2. **Second look:** start `drift-finder`: "the afternoon run: what's new since this morning", then readers for what it returns.
-   If the morning run didn't happen, this is the full search. If it's past 15:15 ET, skip it.
-3. **Decide:** `fp drift facts` lists the reads that wait; skip this step when there are none. Run
-   `fp drift facts <every id> > /dev/null` once, so both agents judge the same numbers. Then start `drift-decider` and
-   `drift-second` side by side, each with only "decide every read that's waiting". When both are done, or at 15:20 ET with what's
-   there, `fp drift settle` makes the decisions and lists them, best first. The decider runs on Fable 5.2. If it fails, is
-   declined or was switched to another model, don't start it again: `settle` uses the second opinion and says so in `instead`.
-   Pass that on to the user, and say so too when `models` is empty. Never choose between the two answers yourself.
-4. **Review:** if anything is held, start `drift-reviewer`: "today's review". It comes after the decider, so it can weigh a swap.
-5. **Sell first:** get live quotes (`get_equity_quotes`), then `fp drift exits --quote ...` for everything it still lists as due
-   (a holding the reviewer extended is no longer due), and `fp drift sell` for what the review says to sell or swap out.
+2. **Review:** if anything is held, start `drift-reviewer`: "today's review".
+3. **Sell:** get live quotes (`get_equity_quotes`), then `fp drift exits --quote ...` for everything it still lists as due
+   (a holding the reviewer extended is no longer due), and `fp drift sell` for what the review says to sell or swap out. Then
+   `fp sync -m "orders YYYY-MM-DD"`.
    **A holding with `no_prices`** (halted, bought out, delisted): when the reviewer says to sell it because a buyout closed or
    trading ended, there's no live quote. Pass the price its source gives, twice: the deal price, or 0.01 if it's worthless.
-6. **Buy**, from 15:00 ET until 5 minutes before the close: the buys `fp drift settle` lists (run it again if the
-   list is gone), best first, each with a quote from the last
-   minute: `fp drift buy`. A refusal is final for today, except for a stale or odd quote: get a new one and try once more. A
-   pick with no room today can still be bought tomorrow, not later, and `settle` lists it then.
+4. **Second look:** start `drift-finder`: "the afternoon run: what's new since this morning", then readers for what it returns.
+   If the morning run didn't happen, this is the full search. If it's past 15:15 ET, skip it.
+5. **Decide:** `fp drift facts` lists the reads that wait; skip to step 6 when there are none. Run
+   `fp drift facts <every id> > /dev/null` once, so both agents judge the same numbers. Schedule a one-shot job for 15:30 ET,
+   `finish the afternoon run per CLAUDE.md`: if Fable's limit is used up, Claude Code can end the turn on a question nobody
+   answers. Then start `drift-decider` (it runs on Fable 5.2) and `drift-second` side by side in the background, each with only
+   "decide every read that's waiting". When both are done, or at 15:20 ET with what's there, `fp drift settle` makes the
+   decisions and lists them, best first. Delete the job.
+   If the decider fails, is declined or was switched to another model, don't start it again: `settle` uses the second opinion and
+   says so in `instead`. Pass that on to the user, and say so too when `models` is empty. Never choose between the two answers
+   yourself.
+6. **Buy**, from 15:00 ET until 5 minutes before the close: the buys `fp drift settle` lists, best first, each with a quote from
+   the last minute: `fp drift buy`. A refusal is final for today, except for a stale or odd quote: get a new one and try once
+   more. A pick with no room today can still be bought tomorrow, not later, and `settle` lists it then.
 7. For each losing sale, `fp wash add SYMBOL --loss <dollars>` (a tax record; it blocks nothing). Then
    `fp sync -m "orders YYYY-MM-DD"`, and tell the user what was bought and sold and why, one line each.
 
-On a day that closes at 13:00 ET, this run is at 11:30 ET, `settle` is due by 12:20 and buying starts at 12:00.
+**Finishing it** (the 15:30 job): if the second opinion hasn't answered, start `drift-second` alone and give it until 15:45. Never
+start the decider again. Then `fp drift settle` and steps 6 and 7.
+
+On a day that closes at 13:00 ET, this run is at 11:30 ET, buying starts at 12:00, `settle` is due by 12:20 and the
+finishing job is at 12:30.
 
 ## Record run (16:10 ET)
 

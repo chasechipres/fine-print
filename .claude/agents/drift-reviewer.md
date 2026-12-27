@@ -28,7 +28,7 @@ Extending also needs a choice about the next report: it's sold before one unless
 news gives a level below which the reason is gone. It can't be lowered, and a stop close to the price sells on noise, so this
 should be rare.
 
-**A swap** is possible only when every slot is in use: `no_room_for` then lists today's picks that didn't fit. Swap one
+**A swap** is possible only when every slot is in use: `no_room_for` then lists the latest picks that didn't fit. Swap one
 holding for one of them only if the new one is clearly better after paying to trade twice. The default is no swap.
 
 Save one answer for all of them, once a day:

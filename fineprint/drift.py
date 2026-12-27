@@ -239,7 +239,7 @@ def same_facts(rid: str, now: datetime, at: Places | None = None, look: Look | N
 def review_facts(now: datetime, at: Places | None = None, look: Look | None = None) -> dict:
     """What the reviewer gets: each holding's reason for buying, the facts from that day, its news since the last session,
     its stop and its next report; the facts as they are today for one whose hold is up (`decide_now`); and, when every
-    slot is in use, today's picks that found no room."""
+    slot is in use, the latest picks that found no room."""
     at, look = at or Places(), look or Look()
     held, bought = holdings(at), _bought(at)
     then = {f["read"]: f for f in reversed(load("facts", at))}  # the first look at each
@@ -262,10 +262,11 @@ def review_facts(now: datetime, at: Places | None = None, look: Look | None = No
 
 
 def _no_room(now: datetime, at: Places) -> list[dict]:
-    """Today's picks that weren't bought, less the ones code would refuse whatever the price."""
+    """The picks from today and the session before that weren't bought, less the ones code would refuse whatever the
+    price. The review comes before the day's decisions, so they're mostly the session before's."""
     held = {h["symbol"] for h in holdings(at)}
     return [{k: d[k] for k in ("symbol", "p_beats_spy", "why", "case_against", "sector")} for d in load("decisions", at)
-            if d["verdict"] == "buy" and d["date"] == now.date().isoformat() and d["symbol"] not in held
+            if d["verdict"] == "buy" and d["date"] >= sessions.before(now.date()).isoformat() and d["symbol"] not in held
             and not _never(d, holdings(at), at)]
 
 
@@ -299,7 +300,7 @@ def review(form: dict, now: datetime, at: Places | None = None) -> dict:
         raise ValueError(f"no verdict on {', '.join(left)}")
     if s := form.get("swap"):
         if len(held) < SLOTS or s.get("in") not in {p["symbol"] for p in _no_room(now, at)} or s.get("out") not in held:
-            raise ValueError("a swap needs every slot in use, a holding to sell, and one of today's picks with no room")
+            raise ValueError("a swap needs every slot in use, a holding to sell, and one of the latest picks with no room")
         _text({"symbol": s["out"], **s}, "why")
         rows = [r for r in rows if r["symbol"] != s["out"]]
         rows.append({"symbol": s["out"], "verdict": "swap", "for": s["in"], "why": s["why"]})

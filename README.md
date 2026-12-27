@@ -93,10 +93,11 @@ sequenceDiagram
     C->>A: readers, about 6 stocks each, side by side
     S->>C: 14:30 ET afternoon run
     C->>F: exits: stops hit, what's due
+    C->>A: reviewer: keep, sell, extend, raise a stop, swap?
+    C->>F: sell what's due
     C->>A: finder and readers: what's new since this morning
     C->>A: decider and second opinion, apart: which are good buys for 20 days?
-    C->>A: reviewer: keep, sell, extend, raise a stop, swap?
-    C->>F: sell first, then buy the best picks before the close
+    C->>F: settle, then buy the best picks before the close
     S->>C: 16:10 ET record run
     C->>F: raise the stops, log the account, follow every read
 ```
@@ -104,7 +105,7 @@ sequenceDiagram
 | Run | When (ET) | What happens |
 |---|---|---|
 | **Morning** | 9:00 | the finder goes through every source and picks up to 30 stocks a day; the readers open the filings and fill a fixed form for each |
-| **Afternoon** | 14:30 | stops and sales that are due, a second look for new news, then the decider and the reviewer; sales first, buys in the last hour |
+| **Afternoon** | 14:30 | stops, the reviewer and every sale first; then a second look for new news, the decider, and buys in the last hour |
 | **Record** | 16:10 | the stops move up, the account is logged against SPY, and every stock read gets its 5- and 20-day result |
 | **Weekly review** | Fridays | what was bought, sold and learned; rule changes are proposed, never made by Claude alone |
 

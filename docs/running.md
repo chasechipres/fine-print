@@ -14,7 +14,7 @@ problems.
 | `/setup` | Sets up this machine, or checks an existing setup |
 | `/trading-day` | Starts the day: runs whichever cycle is due and schedules the rest |
 | `run the morning run per CLAUDE.md` | Find and read the day's news (9:00 ET) |
-| `run the afternoon run per CLAUDE.md` | Exits, a second look, decisions, the review, then sales and buys (14:30 ET) |
+| `run the afternoon run per CLAUDE.md` | Exits, the review and sales, then a second look, decisions and buys (14:30 ET) |
 | `run the record run per CLAUDE.md` | Raise the stops, log the account, follow every read (16:10 ET) |
 
 **A day:** type `/trading-day` before 9:00am ET. It does the run that's due and schedules the rest, day after day. Leave the session
@@ -45,12 +45,13 @@ uv run fp site status                           # closed paper trades waiting to
 flowchart TD
     A["9:00 morning run<br/>finder: up to 30 stocks a day"] --> R["readers, side by side<br/>one form per stock"]
     R --> E["14:30 afternoon run<br/>stops hit, what's due"]
-    E --> N["what's new since this morning?<br/>finder + readers again"]
+    E --> V["reviewer: keep, sell,<br/>extend, raise a stop, swap"]
+    V --> S["sell<br/>fp drift exits · sell"]
+    S --> N["what's new since this morning?<br/>finder + readers again"]
     N --> D{"decider, and a second opinion<br/>a good buy for 20 days?"}
     D -->|pass| K["logged with its reason,<br/>followed like the buys"]
-    D -->|buy| V["reviewer: keep, sell,<br/>extend, raise a stop, swap"]
-    V --> S["sell first, then buy<br/>fp drift exits · sell · buy"]
-    S --> C["16:10 record run<br/>raise stops · log the account · fp sync"]
+    D -->|buy| B["buy in the last hour<br/>fp drift settle · buy"]
+    B --> C["16:10 record run<br/>raise stops · log the account · fp sync"]
     K --> C
 ```
 

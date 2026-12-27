@@ -96,7 +96,7 @@ It sells when the first of these happens:
 - 20 trading days are up, unless the reviewer extends it. Extending holds **10 more trading days**, then asks again, with no fixed limit
 - an earnings report is due before the next close, unless holding through it was chosen
 - the reviewer finds published news that broke the reason for buying, with its source. A lower price alone isn't one
-- every slot is in use and a new pick is clearly better: one swap a day at most, and the default is none
+- every slot is in use and a new pick is clearly better, going by the last session's picks that didn't fit: one swap a day at most, and the default is none
 
 ## How it's measured
 
@@ -133,4 +133,5 @@ once its paper losses go past a limit ([Guardrails](safety.md#guardrails)).
 - **A confident agent can be wrong the same way twice.** The passes are followed for that reason.
 - **Missed runs.** The schedule lives in an open session. A missed run costs a day's picks and moves the stops a day late.
 - **Usage.** Up to 30 reads a day plus the decider, the second opinion and the reviewer. Fable has its own share of a plan's weekly
-  limit. The weekly review tracks it.
+  limit (half of it on a Max plan). When that's used up, the second opinion decides until it resets, and selling is already done by
+  then: it comes first in the run. The weekly review tracks it.
