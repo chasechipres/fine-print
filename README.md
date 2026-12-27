@@ -91,21 +91,24 @@ sequenceDiagram
     S->>C: 9:00 ET morning run
     C->>A: finder: what has news worth reading?
     C->>A: readers, about 6 stocks each, side by side
-    S->>C: 14:30 ET afternoon run
+    C->>A: too few with real news? a wider search
+    S->>C: 13:00 ET afternoon run
     C->>F: exits: stops hit, what's due
     C->>A: reviewer: keep, sell, extend, raise a stop, swap?
     C->>F: sell what's due
     C->>A: finder and readers: what's new since this morning
     C->>A: decider and second opinion, apart: which are good buys for 20 days?
-    C->>F: settle, then buy the best picks before the close
+    C->>F: settle: enough to buy?
+    C->>A: if not: search wider, read the closest ones deeper, decide again
+    C->>F: buy the best picks before the close
     S->>C: 16:10 ET record run
     C->>F: raise the stops, log the account, follow every read
 ```
 
 | Run | When (ET) | What happens |
 |---|---|---|
-| **Morning** | 9:00 | the finder goes through every source and picks up to 30 stocks a day; the readers open the filings and fill a fixed form for each |
-| **Afternoon** | 14:30 | stops, the reviewer and every sale first; then a second look for new news, the decider, and buys in the last hour |
+| **Morning** | 9:00 | the finder goes through every source and picks up to 50 stocks a day; the readers open the filings and fill a fixed form for each. Too few with real news: it searches wider |
+| **Afternoon** | 13:00 | stops, the reviewer and every sale first; then a second look for new news, the decider, more research if there are fewer than two picks, and buys in the last hour |
 | **Record** | 16:10 | the stops move up, the account is logged against SPY, and every stock read gets its 5- and 20-day result |
 | **Weekly review** | Fridays | what was bought, sold and learned; rule changes are proposed, never made by Claude alone |
 
@@ -113,8 +116,10 @@ A missed run loses that day's reading, not the positions: the next run fills the
 
 ## What gets bought and sold
 
-1. **A buy** needs the decider's yes, from today or yesterday. It weighs whether the news lasts, how much is priced in, the next
-   earnings report, the odds of a share sale, trading costs, and the market and what's already held. No single one is an automatic no.
+1. **A buy** needs the decider's yes, from today or yesterday, with one exception: the bot has to trade, so on a day when even the
+   extra research leaves nothing to buy, it buys the pass with the highest chance and logs it as a **weak pick**. The decider
+   weighs whether the news lasts, how much is priced in, the next earnings report, the odds of a share sale, trading costs, and the
+   market and what's already held. No single one is an automatic no.
 2. **Code then checks** what an agent shouldn't decide: at most 20 positions of a twentieth of the account each, at most 5 in one
    sector and 3 new ones a day, a price of $5 or more, $5 million or more traded a day, a tight spread, and a quote that a second
    source agrees with.
@@ -131,6 +136,7 @@ The numbers, the evidence behind them and what was left out are in [Strategy](do
 `fp summary` compares every agent with what it turned down, over the same 20 days and less SPY's move:
 
 - the decider's buys against the stocks it passed on, and the finder's picks against the ones it left out
+- the weak picks on their own: in the decider's score they count as the passes they were
 - the decider against the second opinion: where they agreed, where they didn't, and how each side's picks did
 - the reviewer's sales and extensions, and what each trade would have made with the first stop left alone or with no stop
 - the account against SPY

@@ -10,13 +10,19 @@ Agents (.claude/agents/) do the judging, each with its own job, and each one's a
               agent answers the same question on the session's own model, unseen by the first. `settle` makes the
               decision: the decider's answer, or the second one when DECIDER_MODEL couldn't give it
                                                           -> logs/answers.jsonl, then logs/decisions.jsonl
+
+The account has to trade, so too little to choose from sends the agents back to look further: `find` keeps room for a wider
+search, `more_research` says when the day's picks are too few, and a read that was passed on can be read deeper and
+judged again. When that still leaves nothing to buy, `best_left` makes the pass with the highest chance the day's buy,
+marked `weak`: the decider's own answer stays a pass, and the scoring keeps the two apart.
+
     reviewer  a different agent from the one that bought: has anything broken the reason for holding (`review`)?
               A lower price alone hasn't. After HOLD sessions it decides whether to hold EXTEND more, again and again
               if it's still a buy today. It may raise a stop, and with every slot in use swap the weakest holding for
               a new pick that's clearly better after costs; the default is no swap     -> logs/reviews.jsonl
 
 Code keeps what protects the account. `buy` places the order only when:
-    paper trading is on, and the decision to buy was made today or the session before
+    paper trading is on, and the decision to buy was made today or the session before (a weak pick: today)
     the stock isn't held already, isn't a leveraged fund, wasn't halted or facing delisting in its read
     fewer than SLOTS positions are open, and fewer than MAX_PER_SECTOR in its sector
     price MIN_PRICE or more, MIN_DOLLAR_VOLUME or more traded a day, a bid/ask spread of MAX_SPREAD_PCT or less
@@ -47,7 +53,11 @@ SLOTS = 20                 # positions at once, each 1/SLOTS of the account
 STOP_PCT = 25.0            # the stop, below the highest close since the buy
 TIGHT_AFTER_PCT = 20.0     # once that close is this far above the entry,
 TIGHT_STOP_PCT = 15.0      # the stop is this far below it
-MAX_FINDS = 30             # stocks read in a day, both runs together
+MAX_FINDS = 50             # stocks read in a day, every search together
+READS_WANTED = 10          # reads waiting for a decision; with fewer, the finder searches wider
+PICKS_WANTED = 2           # stocks to buy in a day, one of them a spare in case code refuses the other
+LOOK_AGAIN = 6             # passes a reader looks at again, one reader's worth
+SEEN_SESSIONS = 3          # how far back the wider search goes, and skips what was already read
 MAX_PER_SECTOR = 5
 MIN_PRICE = 5.0
 MIN_DOLLAR_VOLUME = 5e6    # average traded a day, $
@@ -127,9 +137,10 @@ def _text(row: dict, *names: str) -> None:
 
 # ---- the agents' answers
 
-def find(form: dict, now: datetime, at: Places | None = None) -> dict:
+def find(form: dict, now: datetime, at: Places | None = None, wider: bool = False) -> dict:
     """Log what the finder chose to have read (`candidates`) and what it looked at and left out (`left_out`), each with
-    the source that turned it up and why. Leaving out is logged so the choice itself can be tested."""
+    the source that turned it up and why. Leaving out is logged so the choice itself can be tested. wider: it came from
+    the wider search, logged so those picks can be scored on their own."""
     at, today = at or Places(), now.date().isoformat()
     seen = {r["symbol"]: r["picked"] for r in load("finds", at) if r["date"] == today}
     rows = []
@@ -147,11 +158,26 @@ def find(form: dict, now: datetime, at: Places | None = None) -> dict:
                 continue
             seen[sym] = picked
             rows.append({"date": today, "at": now.isoformat(timespec="seconds"), "symbol": sym, "picked": picked,
-                         "source": r["source"], "why": r["why"].strip()})
+                         "source": r["source"], "why": r["why"].strip(), **({"wider": True} if wider else {})})
     if sum(seen.values()) > MAX_FINDS:
         raise ValueError(f"{sum(seen.values())} stocks to read today; the most is {MAX_FINDS}")
     _append("finds", rows, at)
     return {"to_read": [r["symbol"] for r in rows if r["picked"]], "left_out": sum(not r["picked"] for r in rows)}
+
+
+def seen(now: datetime, at: Places | None = None) -> dict:
+    """What the wider search needs to know: the stocks chosen in the last SEEN_SESSIONS sessions (don't bring them again),
+    the ones left out today (worth another look), and how many more can be read today."""
+    at, today = at or Places(), now.date()
+    first = today
+    for _ in range(SEEN_SESSIONS):
+        first = sessions.before(first)
+    rows = {(f["date"], f["symbol"]): f for f in load("finds", at) if f["date"] >= first.isoformat()}
+    chosen = {s for (_, s), f in rows.items() if f["picked"]}
+    mine = [f for (d, _), f in rows.items() if d == today.isoformat()]
+    return {"already_chosen": sorted(chosen), "left_out_today": [{k: f[k] for k in ("symbol", "source", "why")} for f in mine
+                                                                 if not f["picked"] and f["symbol"] not in chosen],
+            "can_still_be_read": MAX_FINDS - sum(f["picked"] for f in mine)}
 
 
 def decidable(now: datetime, at: Places | None = None) -> list[str]:
@@ -171,9 +197,11 @@ def facts(rid: str, now: datetime, at: Places | None = None, look: Look | None =
     about the next HOLD sessions. A lookup that fails is named in `missing`, never guessed."""
     at, look = at or Places(), look or Look()
     read = reads.load(rid, at.reads)
-    sym, day, today = read["ticker"], date.fromisoformat(rid[:10]), now.date()
+    sym, today = read["ticker"], now.date()
+    day = min(date.fromisoformat(d) for d in (rid[:10], read.get("first_session") or rid[:10]))  # when the news could first move it
     out: dict = {"read": rid, "revision": read["revision"], "symbol": sym, "at": now.isoformat(timespec="seconds"),
-                 "news": {k: read.get(k) for k in reads.REQUIRED if k not in reads.OPINIONS and k != "ticker"}}
+                 "news": {**{k: read.get(k) for k in reads.REQUIRED if k not in reads.OPINIONS and k != "ticker"},
+                     "first_session": day.isoformat()}}
     missing = []
 
     def part(name, fn):
@@ -252,7 +280,7 @@ def review_facts(now: datetime, at: Places | None = None, look: Look | None = No
         got, plan = look.news(h["symbol"], hours), plans.get(h["symbol"], {})
         er = _report(plan, look, at) if plan else None
         due = h["sessions_left"] is not None and h["sessions_left"] <= 0
-        out.append({**h, "bought_because": d.get("why"),
+        out.append({**h, "bought_because": d and _reason(d),
                     "case_against_then": d.get("case_against"), "facts_then": {
                         k: v for k, v in then.get(d.get("read"), {}).items() if k in ("news", "price", "earnings_report")},
                     "next_report": er.isoformat() if er else None, "earnings_plan": plan.get("earnings"),
@@ -267,9 +295,8 @@ def _no_room(now: datetime, at: Places) -> list[dict]:
     """The picks from today and the session before that weren't bought, less the ones code would refuse whatever the
     price. The review comes before the day's decisions, so they're mostly the session before's."""
     held = {h["symbol"] for h in holdings(at)}
-    return [{k: d[k] for k in ("symbol", "p_beats_spy", "why", "case_against", "sector")} for d in load("decisions", at)
-            if d["verdict"] == "buy" and d["date"] >= sessions.before(now.date()).isoformat() and d["symbol"] not in held
-            and not _never(d, holdings(at), at)]
+    return [{k: d[k] for k in ("symbol", "p_beats_spy", "why", "case_against", "sector")} for d in _latest(at).values()
+            if _open(d, now.date()) and d["symbol"] not in held and not _never(d, holdings(at), at)]
 
 
 def review(form: dict, now: datetime, at: Places | None = None) -> dict:
@@ -330,7 +357,8 @@ def _raise(sym: str, stop: float, why: str, now: datetime, at: Places) -> None:
 
 def decide(form: dict, now: datetime, at: Places | None = None, agent: str = AGENTS[0]) -> dict:
     """Save one agent's answer on one read, once: {"read", "case_against", "aspects": {name: {"lean", "why"}},
-    "p_beats_spy", "earnings_plan", "verdict", "why"}. It needs the facts to have been looked up for that read first.
+    "p_beats_spy", "earnings_plan", "verdict", "why", "open_question"}. The question is optional: the one fact that could
+    change a pass. It needs the facts to have been looked up for that read first.
     Nothing can be bought on it until `settle`."""
     at = at or Places()
     rid = form.get("read") or ""
@@ -358,7 +386,7 @@ def decide(form: dict, now: datetime, at: Places | None = None, agent: str = AGE
     row = {"date": now.date().isoformat(), "at": now.isoformat(timespec="seconds"), "symbol": sym, "read": rid,
            "revision": read["revision"], "verdict": form["verdict"], "p_beats_spy": p,
            "case_against": form.get("case_against"), "aspects": {a: aspects[a] for a in ASPECTS},
-           "earnings_plan": form["earnings_plan"], "why": form.get("why"),
+           "earnings_plan": form["earnings_plan"], "why": form.get("why"), "open_question": form.get("open_question"),
            "sector": (known[-1].get("company") or {}).get("sector")}
     _text(row, "case_against", "why")
     _append("answers", [{"agent": agent, **row}], at)
@@ -398,10 +426,81 @@ def settle(now: datetime, at: Places | None = None) -> list[dict]:
                      **({"instead": why} if why else {}),
                      "other": other and {k: other[k] for k in ("agent", "models", "verdict", "p_beats_spy", "why")}})
     _append("decisions", rows, at)
-    today, held = now.date(), {h["symbol"] for h in holdings(at)}
-    rows = [d for d in load("decisions", at) if d["date"] == today.isoformat()
-            or d["date"] == sessions.before(today).isoformat() and d["verdict"] == "buy" and d["symbol"] not in held]
+    today, held = now.date(), holdings(at)
+    names = {h["symbol"] for h in held}
+    rows = [d for d in _latest(at).values() if d["date"] == today.isoformat() or _open(d, today) and d["symbol"] not in names]
+    rows = [{**d, "cant_buy": no} if d["verdict"] == "buy" and d["symbol"] not in names and (no := _never(d, held, at)) else d
+            for d in rows]
     return sorted(rows, key=lambda d: (d["verdict"] != "buy", -d["p_beats_spy"]))
+
+
+def _latest(at: Places) -> dict[str, dict]:
+    """{symbol: the last decision on it}. A read that was looked at again has more than one."""
+    return {d["symbol"]: d for d in load("decisions", at)}
+
+
+def _reason(d: dict) -> str:
+    return ("weak pick, the decider passed: " if d.get("weak") else "") + d["why"]
+
+
+def _open(d: dict, today: date) -> bool:
+    """Whether a decision still says to buy: made today or the session before; a weak pick counts only on its day."""
+    return d["verdict"] == "buy" and d["date"] >= (today if d.get("weak") else sessions.before(today)).isoformat()
+
+
+def _refused_today(now: datetime, at: Places) -> list[dict]:
+    """Today's refusals from the time buying was open."""
+    return [r for r in load("refused", at) if r["at"][:10] == now.date().isoformat()
+            and guardrails.window({"side": "buy"}, datetime.fromisoformat(r["at"]))[0]]
+
+
+def _day(now: datetime, at: Places) -> tuple[int, int, list[str], list[dict]]:
+    """Today so far: slots free, stocks bought, the picks that can still be bought, and the passes that could be instead,
+    each less the ones code would refuse or has refused."""
+    held, latest = holdings(at), _latest(at)
+    out = {h["symbol"] for h in held} | {r["symbol"] for r in _refused_today(now, at)}
+    can = [d for d in latest.values() if d["symbol"] not in out and not _never(d, held, at)]
+    return (SLOTS - len(held), len(paper._ledger_today(paper.load(at.paper), now.date().isoformat())),
+            [d["symbol"] for d in can if _open(d, now.date())],
+            [d for d in can if d["verdict"] == "pass" and d["date"] == now.date().isoformat()])
+
+
+def more_research(now: datetime, at: Places | None = None) -> dict | None:
+    """What to look into when today's picks are fewer than PICKS_WANTED (or the free slots), else None: the passes a reader
+    should read deeper, the closest first, with the fact the decider was missing. It says nothing about what the
+    decider thought of them."""
+    at = at or Places()
+    free, bought, ready, passes = _day(now, at)
+    if bought + len(ready) >= min(PICKS_WANTED, bought + free):
+        return None
+    return {"can_be_bought": ready, "wanted": PICKS_WANTED,
+            "read_deeper": [{"symbol": d["symbol"], "question": d.get("open_question")} for d in
+                            sorted(passes, key=_chance, reverse=True)[:LOOK_AGAIN]]}
+
+
+def _chance(d: dict) -> tuple[float, int]:
+    leans = [x["lean"] for x in d["aspects"].values()]
+    return d["p_beats_spy"], leans.count("for") - leans.count("against")
+
+
+def best_left(now: datetime, at: Places | None = None) -> dict:
+    """The day's buy when buying is open, nothing was bought and no pick is left: the pass with the highest chance, logged
+    as a buy with `weak`. Every check in `buy` still applies to it. After a refusal the next call gives the next one.
+    Nothing when every slot is in use, no pass is left, or an account limit stopped the last buy."""
+    at = at or Places()
+    ok, why = guardrails.window({"side": "buy"}, now)
+    if not ok:
+        raise ValueError(why)
+    free, bought, ready, passes = _day(now, at)
+    why = ("bought today already" if bought else f"buy these first: {', '.join(ready)}" if ready else
+           "every slot is in use" if free <= 0 else
+           "an account limit refused a buy today" if any(r.get("account") for r in _refused_today(now, at)) else
+           "nothing that was judged today is left to buy" if not passes else None)
+    if why:
+        return {"weak_pick": None, "why": why}
+    d = max(passes, key=_chance)
+    _append("decisions", [{**d, "at": now.isoformat(timespec="seconds"), "verdict": "buy", "weak": True}], at)
+    return {"weak_pick": d["symbol"], "why": f"the highest chance of {len(passes)} passes, {d['p_beats_spy']:g}"}
 
 
 # ---- orders (paper only)
@@ -483,7 +582,7 @@ def _never(d: dict, held: list[dict], at: Places) -> list[str]:
 
 def _refusals(sym: str, d: dict | None, quote: tuple[float, float], now: datetime, at: Places, look: Look) -> list[str]:
     today = now.date()
-    if not d or d["date"] < sessions.before(today).isoformat():
+    if not d or not _open(d, today):
         return ["no decision to buy it from today or the session before"]
     bid, ask = quote
     held = holdings(at)
@@ -521,8 +620,9 @@ def buy(symbol: str, quote: tuple[float, float], now: datetime, at: Places | Non
     _paper_on(at)
     last = [d for d in load("decisions", at) if d["symbol"] == sym]
     d = last[-1] if last and last[-1]["verdict"] == "buy" else None
+    thesis = d and f"{TAG} {_reason(d)}"
     ok, why = guardrails.window({"side": "buy"}, now)
-    refused = [] if ok else [why]
+    refused, account = [] if ok else [why], False
     refused = refused or _refusals(sym, d, quote, now, at, look)
     if not refused:
         ask = quote[1]
@@ -530,24 +630,24 @@ def buy(symbol: str, quote: tuple[float, float], now: datetime, at: Places | Non
         qty = math.floor(min(paper.value(state) / SLOTS, state["cash"]) / ask * 1e4) / 1e4
         stop = round(ask * (1 - STOP_PCT / 100), 2)
         if qty <= 0:
-            refused = ["no cash left"]
+            refused, account = ["no cash left"], True
         else:
-            exits.add_hold(sym, ask, stop, HOLD, d["earnings_plan"], f"{TAG} {d['why']}", at.plans,
+            exits.add_hold(sym, ask, stop, HOLD, d["earnings_plan"], thesis, at.plans,
                           read=d["read"], report=_known(look, sym))
             res = paper.order(sym, "buy", qty, "limit", ask, quotes={sym: quote}, path=at.paper, cfg=cfg,
                               today=now.date(), has_plan=lambda s: exits.has_entry_plan(s, at.plans))
             if "fill" not in res:
-                refused = [res.get("refused", "the order didn't fill")]
+                refused, account = [res.get("refused", "the order didn't fill")], True
                 exits.close(sym, "never bought: " + refused[0], at.plans)
     if refused:
         _append("refused", [{"at": now.isoformat(timespec="seconds"), "symbol": sym, "read": d and d["read"],
-                             "why": refused}], at)
+                             "why": refused, **({"account": True} if account else {})}], at)
         return {"refused": refused}
     _rest_stop(sym, stop, at, cfg)
     _journal({"symbol": sym, "action": "trade", "type": "shares", "confidence": d["p_beats_spy"],
-              "thesis": f"{TAG} {d['why']}", "source": f"read:{d['read']}"}, at)
+              "thesis": thesis, "source": f"read:{d['read']}", **({"weak": True} if d.get("weak") else {})}, at)
     return {"bought": sym, "shares": qty, "price": res["fill"]["price"], "cost": round(qty * ask, 2), "stop": stop,
-            "sells_on": sessions.after(now.date(), HOLD).isoformat()}
+            "sells_on": sessions.after(now.date(), HOLD).isoformat(), **({"weak": True} if d.get("weak") else {})}
 
 
 def _known(look: Look, sym: str) -> date | None:

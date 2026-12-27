@@ -121,6 +121,7 @@ class StrategyFacts(unittest.TestCase):
                      f"within {d.MAX_QUOTE_GAP_PCT:g}% of a second source's price from the last {d.FRESH_MIN} minutes",
                      f"**{d.STOP_PCT:g}%\nbelow the buy**", f"**{d.TIGHT_AFTER_PCT:g}% above the buy**",
                      f"**{d.TIGHT_STOP_PCT:g}% below it**", f"up to {d.MAX_FINDS} stocks a day",
+                     f"when fewer than {d.READS_WANTED} stocks", f"leaves fewer than {d.PICKS_WANTED} picks",
                      f"**{outcomes.MIN_BUYS}\nfinished buys over {outcomes.MIN_WEEKS} weeks**", f"costs of {outcomes.COST_PCT:g}% a side"):
             self.assertIn(fact, DOCS)
         self.assertEqual(d.SLOTS, 20)  # "a twentieth"
@@ -129,6 +130,8 @@ class StrategyFacts(unittest.TestCase):
     def test_the_agents_know_the_settings(self):
         agents = {p.stem: p.read_text(encoding="utf-8") for p in (ROOT / ".claude" / "agents").glob("*.md")}
         self.assertIn(f"At most {strategy.MAX_FINDS} stocks", agents["finder"])
+        self.assertIn(f"code refuses a stock under ${strategy.MIN_PRICE:g}, or with less than ${strategy.MIN_DOLLAR_VOLUME / 1e6:g} million\n"
+                      "traded a day", agents["finder"])
         for a in strategy.ASPECTS:
             self.assertIn(f"- `{a}`:", agents["decider"])
         self.assertIn(f"held {strategy.EXTEND} more trading days", agents["reviewer"])

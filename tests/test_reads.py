@@ -39,6 +39,11 @@ class Validate(unittest.TestCase):
         for bad in (0, -3, "10B"):
             self.assertEqual(reads.validate(form(market_cap_b=bad))[0].split(":")[0], "market_cap_b", bad)
 
+    def test_the_first_session_is_a_day_or_nothing(self):
+        self.assertEqual(reads.validate(form(first_session="2026-12-01")) + reads.validate(form(first_session=None)), [])
+        for bad in ("Tuesday", 20261201):
+            self.assertIn("first_session", reads.validate(form(first_session=bad))[0])
+
     def test_ticker_characters(self):
         for ok in ("ORCL", "brk.b", "BF-B"):
             self.assertEqual(reads.validate(form(ticker=ok)), [], ok)

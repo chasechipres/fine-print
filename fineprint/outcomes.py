@@ -13,7 +13,8 @@ the first stop left where it was, and with no stop at all, both sold at 20 sessi
 
     finder    what it chose to have read against what it left out, and each news source
     reader    its materiality scores, and the fixed rule the bot used before the agents (`old_rule`)
-    decider   its buys against the stocks it passed on, how its chances turned out, and how many decisions each model made
+    decider   its buys against the stocks it passed on, how its chances turned out, and how many decisions each model made.
+              `weak_picks` are the passes that were bought because a day had nothing better: they count as passes here
     second    the stocks where the decider and the second opinion agreed and where they didn't. Only the decider's
               answer was traded
     reviewer  what the stocks it sold or swapped out did next (below 0: selling helped), and the ones it extended
@@ -229,17 +230,19 @@ def summary(at: strategy.Places | None = None, look: strategy.Look | None = None
     table = lambda ids, test, of=ret: [(i[:10], test(i), of[i]) for i in ids]
     found, read = ([i for i in ret if i in d] for d in (finds, by))
     judged = {i.removesuffix("#decided"): v for (i, _), v in rows.items() if i.endswith("#decided")}
-    buys = _group(table(judged, lambda i: decided[i]["verdict"] == "buy", judged))
-    weeks = len({date.fromisoformat(i[:10]).isocalendar()[:2] for i in judged if decided[i]["verdict"] == "buy"})
+    said = lambda i: "pass" if decided[i].get("weak") else decided[i]["verdict"]  # what the agent answered
+    buys = _group(table(judged, lambda i: said(i) == "buy", judged))
+    weeks = len({date.fromisoformat(i[:10]).isocalendar()[:2] for i in judged if said(i) == "buy"})
     chances = [(decided[i]["p_beats_spy"], v > 0) for i, v in judged.items()]
     ended = {i: v for (i, _), v in rows.items() if "#" in i and not i.endswith("#decided")}
-    both = {i: (decided[i]["verdict"], decided[i]["other"]["verdict"]) for i in judged
+    both = {i: (said(i), decided[i]["other"]["verdict"]) for i in judged
             if decided[i].get("other") and decided[i]["agent"] == strategy.AGENTS[0]}
     ways = strategy.load("trades", at)
     picked = [i for i in found if finds[i]["picked"]]
     return {
         "account": account(at, look),
         "decider": {"verdict": _verdict(buys, weeks), "buys": buys,
+                    "weak_picks": _group([(i[:10], bool(decided[i].get("weak")), v) for i, v in judged.items()]),
                     # 0.25 is what always saying 50% scores; lower is better
                     "chance_score": round(statistics.fmean((p - won) ** 2 for p, won in chances), 3) if chances else None,
                     "decisions_by_model": dict(Counter(" + ".join(d.get("models") or []) or "unknown" for d in decided.values()))},
@@ -250,6 +253,8 @@ def summary(at: strategy.Places | None = None, look: strategy.Look | None = None
                    **{f"materiality {m}": _group(table(read, lambda i, m=m: by[i]["materiality"] == m))
                       for m in range(1, 6) if any(by[i]["materiality"] == m for i in read)}},
         "finder": {"chosen": _group(table(found, lambda i: finds[i]["picked"])),
+                   **({"wider_search": _group(table(picked, lambda i: bool(finds[i].get("wider"))))}
+                      if any(finds[i].get("wider") for i in picked) else {}),
                    **{s: _group(table(picked, lambda i, s=s: finds[i]["source"] == s))
                       for s in strategy.SOURCES if any(finds[i]["source"] == s for i in picked)}},
         "reviewer": {tag: _group([(i[:10], True, v) for i, v in ended.items() if i.endswith("#" + tag)])

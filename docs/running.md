@@ -14,7 +14,7 @@ problems.
 | `/setup` | Sets up this machine, or checks an existing setup |
 | `/trading-day` | Starts the day: runs whichever cycle is due and schedules the rest |
 | `run the morning run per CLAUDE.md` | Find and read the day's news (9:00 ET) |
-| `run the afternoon run per CLAUDE.md` | Exits, the review and sales, then a second look, decisions and buys (14:30 ET) |
+| `run the afternoon run per CLAUDE.md` | Exits, the review and sales, then a second look, decisions, more research if needed, and buys (13:00 ET) |
 | `run the record run per CLAUDE.md` | Raise the stops, log the account, follow every read (16:10 ET) |
 
 **A day:** type `/trading-day` before 9:00am ET. It does the run that's due and schedules the rest, day after day. Leave the session
@@ -43,13 +43,18 @@ uv run fp site status                           # closed paper trades waiting to
 
 ```mermaid
 flowchart TD
-    A["9:00 morning run<br/>finder: up to 30 stocks a day"] --> R["readers, side by side<br/>one form per stock"]
-    R --> E["14:30 afternoon run<br/>stops hit, what's due"]
+    A["9:00 morning run<br/>finder: up to 50 stocks a day"] --> R["readers, side by side<br/>one form per stock"]
+    R -->|"under 10 with real news:<br/>a wider search"| A
+    R --> E["13:00 afternoon run<br/>stops hit, what's due"]
     E --> V["reviewer: keep, sell,<br/>extend, raise a stop, swap"]
     V --> S["sell<br/>fp exits · sell"]
     S --> N["what's new since this morning?<br/>finder + readers again"]
     N --> D{"decider, and a second opinion<br/>a good buy for 20 days?"}
     D -->|pass| K["logged with its reason,<br/>followed like the buys"]
+    D -->|"under 2 picks, once"| M["search wider,<br/>read the closest deeper"]
+    M --> D
+    D -->|"still none"| W["the best pass,<br/>logged as a weak pick"]
+    W --> B
     D -->|buy| B["buy in the last hour<br/>fp settle · buy"]
     B --> C["16:10 record run<br/>raise stops · log the account · fp sync"]
     K --> C
@@ -115,7 +120,7 @@ uv run fp lock release && uv run fp sync -m "handoff"
 | `private/logs/journal.jsonl` | every buy and sale with its reason, and the read behind it |
 | `private/reads/` | every read: what the news said, the quotes, the scores |
 | `private/logs/finds.jsonl` | what the finder chose and left out, with the source and the reason |
-| `private/logs/decisions.jsonl` | every decision, buys and passes: the case against, six judgments, the chance, the reason |
+| `private/logs/decisions.jsonl` | every decision, buys and passes: the case against, six judgments, the chance, the reason. `weak` marks a pass that was bought because the day had nothing better |
 | `private/logs/facts.jsonl` | the facts the decider and the second opinion had in front of them |
 | `private/logs/answers.jsonl` | both of their full answers, and the model each really ran on |
 | `private/logs/reviews.jsonl`, `stops.jsonl` | the reviewer's daily verdicts and extensions; every stop that moved, and why |

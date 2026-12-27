@@ -8,7 +8,7 @@ The strategy's steps (paper only), in the order CLAUDE.md runs them:
   find      save the finder's picks
   facts     what's known about each read that waits for a decision
   decide    save the decider's answers, or the second opinion's (--second)
-  settle    turn the answers into today's picks
+  settle    turn the answers into today's picks, and say when they're too few (--final: buy the best pass instead)
   buy       buy a pick
   review    what the reviewer gets
   reviewed  save its answer
@@ -101,22 +101,29 @@ def cmd_strategy(args) -> None:
             out(news.feed(args.hours))
         elif args.cmd == "find":
             blocked = guardrails.active_blocks(guardrails.load(), now.date())
+            if args.seen:
+                return out(strategy.seen(now))
             form = _form(args)
             for r in form.get("candidates") or []:
                 if str(r.get("symbol", "")).upper() in blocked:
                     raise ValueError(f"{r['symbol']} is blocked: {blocked[r['symbol'].upper()]}")
-            out(strategy.find(form, now))
+            out(strategy.find(form, now, wider=args.wider))
         elif args.cmd == "facts":
-            out([strategy.same_facts(rid, now) for rid in args.read] if args.read else {"waiting": strategy.decidable(now)})
+            out([strategy.same_facts(rid, now) for rid in args.read] if args.read else
+                {"waiting": strategy.decidable(now), "wanted": strategy.READS_WANTED})
         elif args.cmd == "decide":
             form = _form(args)
             agent = strategy.AGENTS[args.second]
             out([{k: d[k] for k in ("symbol", "verdict", "p_beats_spy")}
                  for d in [strategy.decide(f, now, agent=agent) for f in (form if isinstance(form, list) else [form])]])
         elif args.cmd == "settle":
-            out([{k: d.get(k) for k in ("date", "symbol", "verdict", "p_beats_spy", "why", "agent", "models",
-                                          "instead")}
-                 for d in strategy.settle(now)])
+            rows, final = strategy.settle(now), strategy.best_left(now) if args.final else {}
+            if final.get("weak_pick"):
+                rows = strategy.settle(now)
+            out({"decisions": [{k: d.get(k) for k in ("date", "symbol", "verdict", "p_beats_spy", "why", "agent", "models",
+                                                      "instead", "weak", "cant_buy") if k in d or k not in ("weak", "cant_buy")}
+                               for d in rows],
+                 **(final if args.final else {"more_research": strategy.more_research(now)})})
         elif args.cmd == "buy":
             out(strategy.buy(sym, quotes[sym], now))
         elif args.cmd == "review":
@@ -404,12 +411,15 @@ def main() -> None:
     live.add_argument("--quote", action="append", default=[], metavar="SYM=BID,ASK", help="live Robinhood quote (repeat)")
     fd = sub.add_parser("feed", help="the market's news by stock, and which sources failed")
     fd.add_argument("--hours", type=float, default=18, help="how far back to look")
-    sub.add_parser("find", parents=[answer], help="save the finder's picks and what it left out")
+    fi = sub.add_parser("find", parents=[answer], help="save the finder's picks and what it left out")
+    fi.add_argument("--wider", action="store_true", help="these come from the wider search")
+    fi.add_argument("--seen", action="store_true", help="instead: what was chosen lately and left out today")
     fa = sub.add_parser("facts", help="the facts for these reads, or which reads wait for a decision")
     fa.add_argument("read", nargs="*", help="read ids, YYYY-MM-DD/SYMBOL (none: which are waiting)")
     dc = sub.add_parser("decide", parents=[answer], help="save the decider's answers")
     dc.add_argument("--second", action="store_true", help="this is the second opinion's answer")
-    sub.add_parser("settle", help="turn today's answers into decisions: the picks, best first")
+    se = sub.add_parser("settle", help="turn today's answers into decisions: the picks, best first, and whether they're enough")
+    se.add_argument("--final", action="store_true", help="nothing bought and no pick left: take the best pass, marked weak")
     by = sub.add_parser("buy", parents=[live], help="buy a pick, with its exit plan and its stop")
     by.add_argument("symbol")
     sub.add_parser("review", help="what the reviewer gets: each holding, its reason and its news")
