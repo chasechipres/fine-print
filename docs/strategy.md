@@ -3,7 +3,7 @@
 Buy shares on good company news, hold them about 20 trading days. The rules Claude follows are in [CLAUDE.md](../CLAUDE.md), the
 agents' instructions in [.claude/agents](../.claude/agents), and the numbers at the top of `fineprint/drift.py`.
 
-- [Why it might work](#why-it-might-work) · [The four agents](#the-four-agents) · [Where the news comes from](#where-the-news-comes-from)
+- [Why it might work](#why-it-might-work) · [The agents](#the-agents) · [Where the news comes from](#where-the-news-comes-from)
   · [Buying](#buying) · [Stops and selling](#stops-and-selling) · [How it's measured](#how-its-measured)
   · [What can go wrong](#what-can-go-wrong)
 
@@ -20,7 +20,7 @@ findings in finance, and it's called drift. The evidence is mixed, and worth kno
 
 So a good read isn't enough. The question for each stock is whether it's a good buy *for the whole hold*, after costs.
 
-## The four agents
+## The agents
 
 Each is a separate Claude agent that starts fresh, and each answer is logged with its reason.
 
@@ -29,7 +29,15 @@ Each is a separate Claude agent that starts fresh, and each answer is logged wit
 | **Finder** | which stocks have news worth reading? It logs the ones it left out too | |
 | **Readers** (several at once, about 6 stocks each) | what does the news say? A fixed form, with a quote behind every fact | what the finder thought of the other stocks |
 | **Decider** | is it a good buy now, for 20 trading days? It writes the case against first | the reader's opinions: it gets the facts, the quotes and what code measured (`fp drift facts`) |
+| **Second opinion** | the decider's question, on the same facts | the decider's answer |
 | **Reviewer** | has the reason for holding broken? At day 20: would you buy it today? | the reasoning of the agent that bought it, beyond its one-line reason and its case against |
+
+**Two models on the same question.** The decider runs on Claude Fable 5.2, and the second opinion on the model the session uses.
+Only the decider's answer is traded. Claude Code can move an agent to another model without failing it, when a limit is reached or a
+request is flagged (news about drugs or security can be). So a hook logs the model each one really ran on, and when any of the
+decider's work came from another model, or it gave no answer, the second opinion decides that day (`fp drift settle`). This needs
+Claude Code 2.1.345 or later, which `claude update` in the start line takes care of. Whether Fable is
+the better judge isn't known: the record is there to show it.
 
 Splitting the work this way keeps one mistake from carrying through. It isn't known to raise returns: one test of trading agents
 that argue with each other found lower risk, not more profit ([arXiv 2609.29701](https://arxiv.org/abs/2609.29701)).
@@ -106,6 +114,8 @@ luck, not a 1% one.
 - the reader's scores, and the fixed checklist Drift used before the agents
 - what the reviewer sold, extended and swapped did next. A pick is always scored at day 20, and an extension is scored on its own
 - each finished trade against two simpler ways out: the first stop never moved, and no stop at all
+- the decider and the second opinion where they agreed and where they didn't, and how many decisions each model made. They'll mostly
+  agree, so a difference takes longer to show than the main question
 - the account against SPY, and how well the decider's chances matched what happened
 
 `fp quant` runs five checks on the closed paper trades: luck, how many ideas were tried, what a trade earns, the size, and whether
@@ -122,4 +132,5 @@ once its paper losses go past a limit ([Guardrails](safety.md#guardrails)).
 - **Paper fills are kind.** The ask and the bid at one moment, with no effect on the price. Small stocks would cost more in real life.
 - **A confident agent can be wrong the same way twice.** The passes are followed for that reason.
 - **Missed runs.** The schedule lives in an open session. A missed run costs a day's picks and moves the stops a day late.
-- **Usage.** Up to 30 reads a day plus the decider and the reviewer. The weekly review tracks it.
+- **Usage.** Up to 30 reads a day plus the decider, the second opinion and the reviewer. Fable has its own share of a plan's weekly
+  limit. The weekly review tracks it.

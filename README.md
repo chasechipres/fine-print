@@ -9,7 +9,7 @@
 Python code places the orders, limits the risk and keeps score.**
 
 Prices often take weeks to catch up with good company news. fine-print tries to buy that: **Drift** buys shares after real
-news (a guidance raise, a big contract, an approval) and holds them about 20 trading days. Four agents do the judging, each with
+news (a guidance raise, a big contract, an approval) and holds them about 20 trading days. A few agents do the judging, each with
 a fresh start and one job. Code does everything that has to be exact: the size, the stops, the limits, the record.
 
 It runs unattended three times a day on a free cloud server, on a **paper account** filled at live Robinhood quotes. Whether it
@@ -46,10 +46,11 @@ flowchart LR
         S4["Robinhood scans<br/>earnings calendar"]
         S5["Web search"]
     end
-    subgraph AG [Four agents · judgment]
+    subgraph AG [Agents · judgment]
         F{{"Finder<br/>what's worth reading?"}}
         R{{"Readers<br/>what does it say?"}}
-        D{{"Decider<br/>a good buy for 20 days?"}}
+        D{{"Decider · Fable 5.2<br/>a good buy for 20 days?"}}
+        D2{{"Second opinion<br/>same question, only logged"}}
         V{{"Reviewer<br/>keep, sell, hold longer?"}}
     end
     subgraph CODE [fineprint package · limits]
@@ -60,14 +61,16 @@ flowchart LR
     L[("private/<br/>every answer and why")]
     M["Scoring against SPY<br/>fp drift summary"]
     S1 & S2 & S3 & S4 & S5 --> F
-    F --> R -->|facts, not opinions| D
+    F --> R -->|facts, not opinions| D & D2
+    D2 -.->|only if Fable can't answer| B
     D -->|buy| B --> P
     P --> V --> X --> P
-    F & R & D & V -.-> L --> M
+    F & R & D & D2 & V -.-> L --> M
 ```
 
 - **Agents judge.** Each one starts with no memory of the others' work. The decider gets the reader's facts and quotes but not its
-  opinions, and has to write the case against a stock before it can say buy. The reviewer isn't the one that bought. They live in
+  opinions, and has to write the case against a stock before it can say buy. It runs on Claude Fable 5.2. A second agent answers the
+  same question on the session's own model: that's logged and scored, and trades only when Fable couldn't answer. The reviewer isn't the one that bought. They live in
   [.claude/agents](.claude/agents).
 - **Code protects.** Size, position count, price and trading-volume floors, a second price source, the safety stop, the daily count,
   the loss stops and the trading window are plain Python with tests. An agent can't talk its way past them.
@@ -91,7 +94,7 @@ sequenceDiagram
     S->>C: 14:30 ET afternoon run
     C->>F: exits: stops hit, what's due
     C->>A: finder and readers: what's new since this morning
-    C->>A: decider: which are good buys for 20 days?
+    C->>A: decider and second opinion, apart: which are good buys for 20 days?
     C->>A: reviewer: keep, sell, extend, raise a stop, swap?
     C->>F: sell first, then buy the best picks before the close
     S->>C: 16:10 ET record run
@@ -127,6 +130,7 @@ The numbers, the evidence behind them and what was left out are in [Strategy](do
 `fp drift summary` compares every agent with what it turned down, over the same 20 days and less SPY's move:
 
 - the decider's buys against the stocks it passed on, and the finder's picks against the ones it left out
+- the decider against the second opinion: where they agreed, where they didn't, and how each side's picks did
 - the reviewer's sales and extensions, and what each trade would have made with the first stop left alone or with no stop
 - the account against SPY
 
@@ -151,7 +155,7 @@ Ideas that were dropped are in a graveyard with the reason (`fp graveyard`), so 
 
 | Area | What |
 |---|---|
-| Agent | [Claude Code](https://claude.com/claude-code): the playbook in `CLAUDE.md`, four agents in `.claude/agents`, `PreToolUse` and `PostToolUse` hooks, the `/setup` and `/trading-day` skills, scheduled one-shot jobs |
+| Agent | [Claude Code](https://claude.com/claude-code): the playbook in `CLAUDE.md`, the agents in `.claude/agents`, hooks on orders and on the deciding agents, the `/setup` and `/trading-day` skills, scheduled one-shot jobs |
 | Brokerage | Robinhood's MCP server (`robinhood-trading`) for scans, quotes and the earnings calendar; a built-in paper account for the fills |
 | Code | Python 3.12, the standard library plus `yfinance`; managed with [uv](https://docs.astral.sh/uv/) |
 | Data | SEC EDGAR, Alpaca news, GlobeNewswire and PR Newswire feeds, Yahoo Finance prices; all free |
@@ -164,7 +168,7 @@ Ideas that were dropped are in a graveyard with the reason (`fp graveyard`), so 
 ```
 fine-print/
 ├── CLAUDE.md           the playbook the session follows in each run
-├── .claude/            the four agents, hook wiring, permission lists, the /setup and /trading-day skills
+├── .claude/            the agents, hook wiring, permission lists, the /setup and /trading-day skills
 ├── fineprint/          the `fp` command line: news, reads, Drift, the paper account, limits, the hook, scoring
 ├── tests/              unit tests, plus doc facts checked against the code
 ├── docs/               strategy, setup, running it, guardrails and exits, the cloud server

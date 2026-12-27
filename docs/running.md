@@ -46,7 +46,7 @@ flowchart TD
     A["9:00 morning run<br/>finder: up to 30 stocks a day"] --> R["readers, side by side<br/>one form per stock"]
     R --> E["14:30 afternoon run<br/>stops hit, what's due"]
     E --> N["what's new since this morning?<br/>finder + readers again"]
-    N --> D{"decider<br/>a good buy for 20 days?"}
+    N --> D{"decider, and a second opinion<br/>a good buy for 20 days?"}
     D -->|pass| K["logged with its reason,<br/>followed like the buys"]
     D -->|buy| V["reviewer: keep, sell,<br/>extend, raise a stop, swap"]
     V --> S["sell first, then buy<br/>fp drift exits · sell · buy"]
@@ -115,7 +115,8 @@ uv run fp lock release && uv run fp sync -m "handoff"
 | `private/reads/` | every read: what the news said, the quotes, the scores |
 | `private/logs/finds.jsonl` | what the finder chose and left out, with the source and the reason |
 | `private/logs/decisions.jsonl` | every decision, buys and passes: the case against, six judgments, the chance, the reason |
-| `private/logs/facts.jsonl` | the facts the decider had in front of it |
+| `private/logs/facts.jsonl` | the facts the decider and the second opinion had in front of them |
+| `private/logs/answers.jsonl` | both of their full answers, and the model each really ran on |
 | `private/logs/reviews.jsonl`, `stops.jsonl` | the reviewer's daily verdicts and extensions; every stop that moved, and why |
 | `private/logs/refused.jsonl` | the buys code refused, and which limit did it |
 | `private/logs/followed.jsonl` | what every stock did 5 and 20 trading days later, less SPY |

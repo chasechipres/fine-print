@@ -20,7 +20,7 @@ from . import paths
 
 # Files under the ignored state/ and logs/ that every machine needs. `sync` un-ignores any of them an older
 # .gitignore still hides (init never overwrites it), so the paper account or a plan never stays on one machine.
-SYNCED = ("logs/finds.jsonl", "logs/facts.jsonl", "logs/decisions.jsonl", "logs/reviews.jsonl", "logs/stops.jsonl",
+SYNCED = ("logs/finds.jsonl", "logs/facts.jsonl", "logs/answers.jsonl", "logs/decisions.jsonl", "logs/reviews.jsonl", "logs/stops.jsonl",
           "logs/refused.jsonl", "logs/account.jsonl", "logs/followed.jsonl", "logs/trades.jsonl",
           "state/plans.json", "state/ledger.jsonl", "state/session.lock", "state/paper_account.json",
           "logs/journal.jsonl", "logs/wash_sales.jsonl", "logs/fades.jsonl", "logs/afterhours.jsonl",

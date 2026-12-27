@@ -88,11 +88,15 @@ def cmd_drift(args) -> None:
                     raise ValueError(f"{r['symbol']} is blocked: {blocked[r['symbol'].upper()]}")
             out(drift.find(form, now))
         elif args.action == "facts":
-            out([drift.facts(rid, now) for rid in args.what] if args.what else {"waiting": drift.decidable(now)})
+            out([drift.same_facts(rid, now) for rid in args.what] if args.what else {"waiting": drift.decidable(now)})
         elif args.action == "decide":
             form = _form(args)
+            agent = drift.AGENTS[args.second]
             out([{k: d[k] for k in ("symbol", "verdict", "p_beats_spy")}
-                 for d in [drift.decide(f, now) for f in (form if isinstance(form, list) else [form])]])
+                 for d in [drift.decide(f, now, agent=agent) for f in (form if isinstance(form, list) else [form])]])
+        elif args.action == "settle":
+            out([{k: d.get(k) for k in ("symbol", "verdict", "p_beats_spy", "why", "agent", "models", "instead")}
+                 for d in drift.settle(now)])
         elif args.action == "buy":
             out(drift.buy(sym, quotes[sym.upper()], now))
         elif args.action == "review":
@@ -374,12 +378,13 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    dr = sub.add_parser("drift", help="the strategy, step by step (paper only): feed, find, facts, decide, buy, review, "
-                                      "reviewed, sell, exits, day, summary")
-    dr.add_argument("action", choices=["feed", "find", "facts", "decide", "buy", "review", "reviewed", "sell", "exits",
-                                       "day", "summary"])
+    dr = sub.add_parser("drift", help="the strategy, step by step (paper only): feed, find, facts, decide, settle, buy, "
+                                      "review, reviewed, sell, exits, day, summary")
+    dr.add_argument("action", choices=["feed", "find", "facts", "decide", "settle", "buy", "review", "reviewed", "sell",
+                                       "exits", "day", "summary"])
     dr.add_argument("what", nargs="*", help="facts: read ids (none: which are waiting); buy, sell: the symbol")
     dr.add_argument("--file", help="find, decide, reviewed: the agent's answer as JSON (default: stdin)")
+    dr.add_argument("--second", action="store_true", help="decide: this is the second opinion's answer")
     dr.add_argument("--hours", type=float, default=18, help="feed: how far back to look")
     dr.add_argument("--quote", action="append", default=[], metavar="SYM=BID,ASK", help="live Robinhood quote (repeat)")
 
@@ -477,7 +482,7 @@ def main() -> None:
                     help="start (owner only): end the current paper run and start again with --cash")
 
     h = sub.add_parser("hook")
-    h.add_argument("stage", choices=["pre", "post"])
+    h.add_argument("stage", choices=["pre", "post", "ran"])
 
     args = p.parse_args()
     if args.cmd == "hook":

@@ -13,7 +13,9 @@ the first stop left where it was, and with no stop at all, both sold at 20 sessi
 
     finder    what it chose to have read against what it left out, and each news source
     reader    its materiality scores, and the fixed rule Drift used before the agents (`old_rule`)
-    decider   its buys against the stocks it passed on, and how its chances turned out
+    decider   its buys against the stocks it passed on, how its chances turned out, and how many decisions each model made
+    second    the stocks where the decider and the second opinion agreed and where they didn't. Only the decider's
+              answer was traded
     reviewer  what the stocks it sold or swapped out did next (below 0: selling helped), and the ones it extended
     exits     the finished trades against a fixed stop and against just holding, and the ones that hit a stop alone
 
@@ -26,6 +28,7 @@ resamples whole weeks, because stocks bought days apart live through the same ma
 import math
 import random
 import statistics
+from collections import Counter
 from datetime import date, datetime, timedelta
 
 from . import drift, exits, paper, reads, sessions
@@ -230,13 +233,19 @@ def summary(at: drift.Places | None = None, look: drift.Look | None = None) -> d
     weeks = len({date.fromisoformat(i[:10]).isocalendar()[:2] for i in judged if decided[i]["verdict"] == "buy"})
     chances = [(decided[i]["p_beats_spy"], v > 0) for i, v in judged.items()]
     ended = {i: v for (i, _), v in rows.items() if "#" in i and not i.endswith("#decided")}
+    both = {i: (decided[i]["verdict"], decided[i]["other"]["verdict"]) for i in judged
+            if decided[i].get("other") and decided[i]["agent"] == drift.AGENTS[0]}
     ways = drift.load("trades", at)
     picked = [i for i in found if finds[i]["picked"]]
     return {
         "account": account(at, look),
         "decider": {"verdict": _verdict(buys, weeks), "buys": buys,
                     # 0.25 is what always saying 50% scores; lower is better
-                    "chance_score": round(statistics.fmean((p - won) ** 2 for p, won in chances), 3) if chances else None},
+                    "chance_score": round(statistics.fmean((p - won) ** 2 for p, won in chances), 3) if chances else None,
+                    "decisions_by_model": dict(Counter(" + ".join(d.get("models") or []) or "unknown" for d in decided.values()))},
+        "second_opinion": {name: _group([(i[:10], True, judged[i]) for i, v in both.items() if v == pair]) for name, pair in (
+            ("both_buy", ("buy", "buy")), ("only_the_decider_buys", ("buy", "pass")),
+            ("only_the_second_buys", ("pass", "buy")), ("both_pass", ("pass", "pass")))},
         "reader": {"old fixed rule": _group(table(read, lambda i: old_rule(by[i]))),
                    **{f"materiality {m}": _group(table(read, lambda i, m=m: by[i]["materiality"] == m))
                       for m in range(1, 6) if any(by[i]["materiality"] == m for i in read)}},

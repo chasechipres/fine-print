@@ -9,6 +9,7 @@ state/*
 logs/*
 !logs/finds.jsonl
 !logs/facts.jsonl
+!logs/answers.jsonl
 !logs/decisions.jsonl
 !logs/reviews.jsonl
 !logs/stops.jsonl
