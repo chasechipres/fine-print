@@ -769,8 +769,7 @@ def run_exits(quotes: dict[str, tuple[float, float]], now: datetime, at: Places 
                 paper.split(sym, bars[d]["split"], at.paper)
                 plan = exits.split(sym, bars[d]["split"], d, at.plans)
                 did.append(f"{sym}: split {bars[d]['split']:g} for 1")
-        level = lambda d: plan["stop"] if d >= plan.get("stop_since", "") else plan["stop_before"]
-        hit = next((d for d in sorted(bars) if bars[d]["low"] <= level(d)), None)
+        hit = next((d for d in sorted(bars) if bars[d]["low"] <= exits.stop_on(plan, d)), None)
         resting = any(o["key"] == sym and o["state"] == "open" and o["type"] == "stop_market"
                       for o in paper.load(at.paper)["orders"])
         if not resting and can_sell:
@@ -778,7 +777,7 @@ def run_exits(quotes: dict[str, tuple[float, float]], now: datetime, at: Places 
             resting = "refused" not in got
             did.append(f"{sym}: put its safety stop back" if resting else f"{sym}: no safety stop, {got['refused']}")
         if hit and resting:
-            fill = paper.fill_stop(sym, min(level(hit), bars[hit]["open"]), at.paper)
+            fill = paper.fill_stop(sym, min(exits.stop_on(plan, hit), bars[hit]["open"]), at.paper)
             did.append(_sold(sym, fill, f"safety stop on {hit}", at, date.fromisoformat(hit)))
             held.remove(row)
             marks.pop(sym, None)

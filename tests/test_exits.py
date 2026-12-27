@@ -38,6 +38,22 @@ class Plans(unittest.TestCase):
         with self.assertRaises(ValueError):
             exits.raise_stop("ARM", 300, self.path)
 
+    def test_each_day_keeps_the_stop_it_had_through_a_split(self):
+        add(self.path, price=100, stop=75)
+        exits.raise_stop("NKE", 80, self.path, since="2026-12-10")
+        exits.raise_stop("NKE", 90, self.path, since="2026-12-15")
+        on = lambda p: [exits.stop_on(p, d) for d in ("2026-12-09", "2026-12-10", "2026-12-14", "2026-12-15", "2027-01-04")]
+        self.assertEqual(on(exits.load(self.path)[0]), [75, 80, 80, 90, 90])
+        self.assertEqual(on(exits.split("NKE", 2.0, "2026-12-16", self.path)), [37.5, 40, 40, 45, 45])
+
+    def test_a_plan_raised_before_every_level_was_kept_still_works(self):
+        add(self.path, price=100, stop=75)
+        old = {**exits.load(self.path)[0], "stop": 90, "stop_before": 80, "stop_since": "2026-12-15", "initial_stop": 75}
+        exits.save([old], self.path)
+        self.assertEqual([exits.stop_on(old, d) for d in ("2026-12-14", "2026-12-15")], [75, 90])
+        new = exits.raise_stop("NKE", 95, self.path, since="2026-12-20")
+        self.assertEqual([exits.stop_on(new, d) for d in ("2026-12-14", "2026-12-19", "2026-12-20")], [75, 90, 95])
+
 
 class HookRequiresPlan(unittest.TestCase):
     def setUp(self):
