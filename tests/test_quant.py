@@ -1,6 +1,10 @@
+import contextlib
+import io
 import unittest
+from unittest import mock
 
-from fineprint import quant, sizing
+import fineprint
+from fineprint import drift, quant
 
 
 def journal(pcts, tag="inplay", start=0):
@@ -18,7 +22,7 @@ def journal(pcts, tag="inplay", start=0):
 
 def report(entries, **kw):
     kw.setdefault("runs", 400)
-    return quant.report(entries, kw.pop("rows", []), kw.pop("shadow", {}), 10_000, kw.pop("max_dd", 30.0), **kw)
+    return quant.report(entries, kw.pop("rows", []), 10_000, kw.pop("max_dd", 30.0), **kw)
 
 
 class TriesBar(unittest.TestCase):
@@ -26,11 +30,14 @@ class TriesBar(unittest.TestCase):
         for n, bar in ((1, 1.64), (10, 2.57), (100, 3.28), (1000, 3.88), (10000, 4.41)):
             self.assertAlmostEqual(quant.tries_bar(n), bar, places=2)
 
-    def test_counts_graveyard_tags_shadow_logs_and_extra(self):
+    def test_counts_graveyard_tags_dropped_ideas_and_extra(self):
         rows = [{"setup": "vwap", "kind": "rejected"}, {"setup": "gap fill", "kind": "rejected"}]
-        got = quant.ideas(journal([10.0]), rows, {"fades": 4, "ah": 0, "vwap": 2}, extra=3)
-        self.assertEqual(got["names"], ["fades", "gap fill", "inplay", "vwap"])
-        self.assertEqual(got["n"], 7)
+        got = quant.ideas(journal([10.0], tag="drift"), rows, extra=3)
+        self.assertEqual(got["names"], sorted({*quant.DROPPED, "drift", "gap fill"}))
+        self.assertEqual(got["n"], len(quant.DROPPED) + 2 + 3)
+
+    def test_the_size_it_judges_is_the_bots(self):
+        self.assertEqual(quant.BOT_SIZE, 100 / drift.SLOTS)
 
 
 class Edge(unittest.TestCase):
@@ -107,7 +114,7 @@ class Report(unittest.TestCase):
 
     def test_size_judged_at_the_bots_risk_against_the_drawdown_pause(self):
         s = report(journal([100.0, -100.0, 100.0, -100.0, 100.0] * 24), max_dd=30.0)["setups"][0]
-        cur = next(x for x in s["size"]["sizes"] if x["risk_pct"] == sizing.OPTION_RISK_PCT)
+        cur = next(x for x in s["size"]["sizes"] if x["risk_pct"] == quant.BOT_SIZE)
         self.assertEqual(s["size"]["verdict"], "pass" if cur["worst_drawdown_95_pct"] < 30 else "fail")
 
     def test_only_closed_paper_trades_from_since(self):
@@ -129,40 +136,13 @@ class Report(unittest.TestCase):
         self.assertTrue(all(s[c]["verdict"] == "no data" for c in quant.CHECKS))
 
 
-class ByTrend(unittest.TestCase):
-    def entries(self):
-        out = journal([20.0, -10.0, 30.0, 5.0])
-        for e in out:
-            if e["action"] == "trade":
-                e["source"] = f"read:2026-12-01/{e['symbol']}"
-        return out
-
-    TRENDS = {"2026-12-01/S0": {"adx14": 32.0, "atr_pct": 2.5}, "2026-12-01/S1": {"adx14": 14.0, "atr_pct": 4.0},
-              "2026-12-01/S2": {"adx14": 26.0, "atr_pct": 7.5}, "2026-12-01/S3": {"missing": "no bars"}}
-
-    def load(self, rid):
-        return {"trend": self.TRENDS[rid]}
-
-    def test_groups_closed_trades_by_the_trend_on_their_read(self):
-        bt = report(self.entries(), trend=True, cost_pct=0, load_read=self.load)["by_trend"]
-        self.assertEqual(bt["by_adx"]["trending"], {"trades": 2, "wins": 2, "total_r": 0.5, "win_rate": 1.0,
-                                                    "mean_r": 0.25})
-        self.assertEqual(bt["by_adx"]["flat"]["total_r"], -0.1)
-        self.assertEqual(bt["by_adx"]["unknown"]["trades"], 1)
-        self.assertEqual(sorted(bt["by_atr_pct"]), ["atr 3-6%", "atr 6%+", "atr under 3%", "unknown"])
-
-    def test_a_missing_read_is_unknown_and_the_breakdown_is_optional(self):
-        def gone(rid):
-            raise ValueError("no read")
-        bt = report(self.entries(), trend=True, load_read=gone)["by_trend"]
-        self.assertEqual(list(bt["by_adx"]), ["unknown"])
-        self.assertNotIn("by_trend", report(self.entries()))
-
-    def test_render_adds_the_breakdown_after_the_checks(self):
-        text = quant.render(report(self.entries(), trend=True, load_read=self.load))
-        self.assertIn("By trend on the cited read", text)
-        self.assertIn("| trending | 2 |", text)
-        self.assertNotIn("By trend", quant.render(report(self.entries())))
+class Command(unittest.TestCase):
+    def test_runs(self):
+        with mock.patch("fineprint.paper.load", return_value={"starting_cash": 10000, "started": "2026-12-16T00:00:00"}), \
+                mock.patch("fineprint.record.load", return_value=[]), mock.patch("fineprint.graveyard.load", return_value=[]), \
+                mock.patch("sys.argv", ["fp", "quant"]), contextlib.redirect_stdout(io.StringIO()) as printed:
+            fineprint.main()
+        self.assertTrue(printed.getvalue().strip())
 
 
 if __name__ == "__main__":

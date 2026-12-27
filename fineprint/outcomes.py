@@ -1,277 +1,253 @@
-"""Did the reads predict anything? What each read's stock did next, traded or not. Measurement only: nothing here places,
-plans or sizes an order, and no gate, size or exit reads it.
+"""Does Drift work, and which agent helps? What every stock the agents looked at did next, bought or not. Measurement
+only: nothing here places an order.
 
-`fp calibrate` can only score reads a trade cited, and almost none are. `fp outcomes` scores every read against the same
-thing, the stock's own move, so the ones the gate turned down are the comparison:
+Every stock the finder named and every saved read is followed from its day's close for 5 and 20 sessions, less SPY's
+move over the same time (adjusted daily closes, before costs). Each decision is followed too, from the close of the day it
+was made, so a stock bought a day after its read isn't credited with that day. So a pick is always scored at 20 sessions, however long
+it was really held. Early sales and swaps are followed from the sale to the end of their planned hold, and a holding
+whose 20 sessions were up for 10 more, extended or not. Rows go to private/logs/followed.jsonl once each and are never
+rewritten. Each finished trade also gets a row in trades.jsonl: what it made, and what the same buy would have made with
+the first stop left where it was, and with no stop at all, both sold at 20 sessions.
 
-    ret       the stock's return from the read day's 9:30 open to that day's close (day0), the next session's (day1) and
-              the fifth one after (day5), less SPY's over the same time. The gap itself is over by 9:30, so it's not in
-              here. Adjusted daily prices (Yahoo)
-    breakout  the 9:30 breakout replayed on every read, not only on passing ones: gate.orb's trigger, limit, stop and
-              target on the day's 1-minute bars, the stop to the entry price after 1R, out by gate.SAME_DAY_EXIT. In
-              stock R after SLIPPAGE_PCT a side. A bar that touches both levels counts as the stop. A stock already past
-              the limit when the trigger comes is missed, as in the playbook
+`summary` compares, each time over 20 sessions:
 
-A read is logged to private/logs/outcomes.jsonl once, when its day5 close is in: outcomes only. The groups are worked out
-from the saved reads when `--summary` runs, with today's rules on every read, so one frozen rule is judged on the whole
-sample (each read also says which rules were in force: gate.RULES).
+    finder    what it chose to have read against what it left out, and each news source
+    reader    its materiality scores, and the fixed rule Drift used before the agents (`old_rule`)
+    decider   its buys against the stocks it passed on, and how its chances turned out
+    reviewer  what the stocks it sold or swapped out did next (below 0: selling helped), and the ones it extended
+    exits     the finished trades against a fixed stop and against just holding, and the ones that hit a stop alone
 
-The question was written down before the first result, so it can't be picked to fit one:
-
-    primary   do reads that pass the drift rule (books.is_drift: real, new, not already priced in, materiality 3 or more)
-              beat every other gapper over the next five sessions?
-    passes if the 95% interval of the difference is above 0, and those reads made money against SPY after COST_PCT a side
-    needs     MIN_READS reads over MIN_DAYS days, with MIN_TOP of them passing the rule. Before that: "too few"
-
-The rule was written after its author had seen how some of the December reads turned out (the weekly reviews), which can
-only flatter it on those days. So the primary question is answered twice: on every read, and on the reads since
-CLEAN_SINCE. The second answer is the one to act on.
-
-The interval is a bootstrap over days, not reads: stocks gapping on one morning move together, so a day is one draw. Every
-other line in the summary is a look around, not a test. With this many lines, one or two will look good by luck.
+One question was fixed before the first result: do the decider's buys beat what it passed on? It passes when the 95%
+interval of the difference is above 0 and the buys beat SPY after COST_PCT a side, on MIN_BUYS finished buys over
+MIN_WEEKS weeks. Everything else is a look around: with this many lines, one or two look good by luck. The interval
+resamples whole weeks, because stocks bought days apart live through the same market.
 """
 
 import json
+import math
 import random
 import statistics
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
-from . import books, gate, paths, reads
+from . import drift, exits, paper, reads, sessions
 
-LOG = paths.LOGS / "outcomes.jsonl"
-HORIZONS = {"day0": 0, "day1": 1, "day5": 5}  # sessions after the read's day
-PRIMARY = "day5"
-COST_PCT = 0.25       # a side, as in books.py
-SLIPPAGE_PCT = 0.25   # a side, on the replayed breakout
-MIN_READS, MIN_TOP, MIN_DAYS = 150, 30, 20
-CLEAN_SINCE = "2026-12-28"  # the drift rule was written on 2026-12-26: from here on it has seen none of the results
-MIN_GROUP = 10  # a smaller group shows its numbers without an interval: resampling a handful finds "effects" in noise
-RUNS = 5_000
-SEED = 7
-MINUTE_BARS_DAYS = 30  # Yahoo keeps 1-minute bars this long: until then a day without any is retried
-NEGATIVE_FLAGS = {"dilution", "pending_offering", "going_concern"}
-OPEN, SETTLED = "09:30", "16:05"  # ET
+HORIZONS = (5, drift.HOLD)
+COST_PCT = 0.25
+MIN_BUYS, MIN_WEEKS = 60, 12
+MIN_GROUP = 10            # a smaller group shows its mean without an interval
+WAIT = 5                  # sessions to wait for a missing price before taking the last one there is
+RUNS, SEED = 5_000, 7
+LONG_CATALYSTS = ("earnings", "guidance", "contract", "fda", "product")
 
 
-def _hhmm(b: dict) -> str:
-    return b["start"].strftime("%H:%M")
+def old_rule(read: dict) -> bool:
+    """The fixed rule that picked Drift's stocks before the agents. It decides nothing now: it's the yardstick for
+    whether an agent's judgment beats a checklist."""
+    cat, gap, cap = read["catalyst_type"], read.get("gap_pct"), read.get("market_cap_b")
+    return (cat in LONG_CATALYSTS and read["is_new"] is True and read["materiality"] >= 3
+            and read["gap_fits_news"] in ("under", "fits") and not read["red_flags"] and read["confidence"] >= 0.5
+            and (read.get("challenge") or {}).get("verdict") != "broken"
+            and (cat != "contract" or read["dollar_size_stated"] is True)
+            and (cat != "earnings" or read["quality"] in ("operational", "mixed"))
+            and gap is not None and gap >= (2.0 if cap is not None and cap >= 10 else 4.0))
 
 
-def breakout(bars: list[dict]) -> dict:
-    """The 9:30 breakout on one session's 1-minute bars ({"start": ET datetime, "high", "low", "close"[, "open"]})."""
-    bars = sorted(bars, key=lambda b: b["start"])
-    range_end = (datetime.strptime(OPEN, "%H:%M") + timedelta(minutes=gate.ORB_MINUTES)).strftime("%H:%M")
-    opening = [b for b in bars if OPEN <= _hhmm(b) < range_end]
-    if not opening:
-        return {"status": "no_data"}
-    try:
-        lv = gate.orb(max(b["high"] for b in opening), min(b["low"] for b in opening))
-    except ValueError:  # a range with no width
-        return {"status": "no_range"}
-    entry = stop = None
-    last = opening[-1]["close"]
-    for b in bars:
-        if not range_end <= _hhmm(b) < gate.SAME_DAY_EXIT:
+def followed(at: drift.Places | None = None) -> dict[str, tuple[str, str, tuple[int, ...]]]:
+    """Everything to follow: {id: (symbol, from this day's close, for these many sessions)}."""
+    at = at or drift.Places()
+    out = {r["id"]: (r["ticker"], r["id"][:10], HORIZONS) for r in reads.all_reads(at.reads)}
+    for f in drift.load("finds", at):
+        out.setdefault(f"{f['date']}/{f['symbol']}", (f["symbol"], f["date"], HORIZONS))
+    for d in drift.load("decisions", at):
+        out[f"{d['read']}#decided"] = (d["symbol"], d["date"], (drift.HOLD,))
+    for r in drift.load("reviews", at):
+        if r["verdict"] == "keep" or r["sessions_left"] is None:
             continue
-        o = b["open"] if b.get("open") is not None else last  # Yahoo's bars carry no open
-        last = b["close"]
-        if entry is None:
-            if _hhmm(b) >= gate.ENTRY_CUTOFF:
-                return {"status": "no_trigger"}
-            if o > lv["entry_limit"]:
-                return {"status": "missed"}
-            if b["high"] < lv["entry_stop"]:
-                continue
-            entry, stop = max(o, lv["entry_stop"]), lv["stop"]
-            risk = entry - stop
-            o = entry
-        if b["low"] <= stop:
-            return _result("stop", entry, min(stop, o), risk)
-        if b["high"] >= lv["target"]:
-            return _result("target", entry, max(lv["target"], o), risk)
-        if b["high"] >= entry + risk:
-            stop = max(stop, entry)
-    return _result("time", entry, last, risk) if entry is not None else {"status": "no_trigger"}
-
-
-def _result(status: str, entry: float, out: float, risk: float) -> dict:
-    slip = SLIPPAGE_PCT / 100
-    return {"status": status, "entry": round(entry, 4), "exit": round(out, 4), "r": round((out - entry) / risk, 3),
-            "r_net": round((out * (1 - slip) - entry * (1 + slip)) / risk, 3)}
-
-
-def returns(day: str, prices: dict, spy: dict) -> dict | None:
-    """{"day0", "day1", "day5"}: the stock's % return from `day`'s open, less SPY's. prices, spy: {iso day: {"open",
-    "close"}}. None when the stock has no bar that day. A stock that stopped trading (a buyout) keeps its last close."""
-    if day not in prices:
-        return None
-    sessions = [d for d in sorted(spy) if d >= day]
-    out = {}
-    for name, n in HORIZONS.items():
-        end = sessions[n]
-        got = max(d for d in prices if day <= d <= end)
-        out[name] = round(((prices[got]["close"] / prices[day]["open"]) - (spy[end]["close"] / spy[day]["open"])) * 100, 3)
-        if got != end:
-            out["last_price"] = got
+        up = r["sessions_left"] <= 0
+        left = (drift.EXTEND if up else r["sessions_left"],)
+        tag = "extended" if r["verdict"] == "extend" else "not_extended" if up else "sold"
+        out[f"{r['date']}/{r['symbol']}#{tag}"] = (r["symbol"], r["date"], left)
+        if r["verdict"] == "swap":
+            out[f"{r['date']}/{r['for']}#in"] = (r["for"], r["date"], left)
     return out
 
 
-def load(log: Path = LOG) -> list[dict]:
-    """Every logged outcome, oldest first."""
-    if not log.exists():
-        return []
-    return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines() if line.strip()]
-
-
-def run(since: str = "", now: datetime | None = None, daily=None, minutes=None, log: Path = LOG,
-        root: Path | None = None) -> dict:
-    """Log the outcome of every read since `since` whose day5 close is in and that isn't logged yet. now: ET.
-    daily(symbol, first) -> {iso day: {"open", "close"}}; minutes(symbol, day) -> 1-minute bars (default: market's)."""
-    from . import market
-
-    daily, minutes = daily or market.daily_prices, minutes or market.day_bars
-    now = now or datetime.now(ZoneInfo("America/New_York"))
-    today = now.date().isoformat()
-    done = {r["id"] for r in load(log)}
-    todo = [r for r in reads.all_reads(root, since=since or None) if r["id"] not in done]
+def run(now: datetime, at: drift.Places | None = None, look: drift.Look | None = None) -> dict:
+    """Log every result whose last close is in and that isn't logged yet."""
+    at, look = at or drift.Places(), look or drift.Look()
+    today = now.date() if sessions.minutes_to_close(now) < 0 else sessions.before(now.date())
+    done = {(r["id"], r["sessions"]) for r in drift.load("followed", at)}
+    todo: dict[str, list] = {}
+    for rid, (sym, day, horizons) in followed(at).items():
+        start = date.fromisoformat(day)
+        start = start if sessions.is_session(start) else sessions.after(start, 1)
+        for h in horizons:
+            if (rid, h) not in done and sessions.after(start, h) <= today:
+                todo.setdefault(sym, []).append((rid, start.isoformat(), sessions.after(start, h).isoformat(), h))
     if not todo:
-        return {"logged": 0, "waiting": 0, "no_price": []}
-    first = min(r["id"][:10] for r in todo)
+        return {"logged": 0}
+    first = date.fromisoformat(min(d for rows in todo.values() for _, d, _, _ in rows)) - timedelta(days=1)
     try:
-        spy = {d: p for d, p in daily("SPY", date.fromisoformat(first)).items()
-               if d < today or (d == today and now.strftime("%H:%M") >= SETTLED)}
-    except Exception as e:  # feed down: a later run fills it in
-        return {"logged": 0, "waiting": len(todo), "note": f"no SPY prices ({type(e).__name__}); try again later"}
-    last = max(HORIZONS.values())
-    ready = [r for r in todo if r["id"][:10] in spy and sum(d >= r["id"][:10] for d in spy) > last]
-    cache: dict[str, dict] = {}
-    new, no_price, waiting = [], [], len(todo) - len(ready)
-    for r in ready:
-        day, sym = r["id"][:10], r["ticker"]
-        if sym not in cache:
-            try:
-                cache[sym] = daily(sym, date.fromisoformat(first))
-            except Exception:
-                cache[sym] = {}
-        ret = returns(day, cache[sym], spy)
-        if ret is None:
-            no_price.append(r["id"])
+        spy = look.daily("SPY", first)
+    except Exception as e:
+        return {"logged": 0, "note": f"no SPY prices ({type(e).__name__}); the next run tries again"}
+    rows, failed = [], []
+    for sym, wanted in sorted(todo.items()):
+        try:
+            bars = look.daily(sym, first)
+        except Exception:
+            bars = {}
+        for rid, day, end, h in wanted:
+            if day not in spy or end not in spy:
+                continue
+            got = max((d for d in bars if day <= d <= end), default=None)
+            if (day not in bars or got != end) and sessions.between(date.fromisoformat(end), today) < WAIT:
+                failed.append(sym)
+                continue  # Yahoo is late or down; after WAIT sessions it really has stopped, and keeps its last close
+            ret = None if got is None or day not in bars else round(
+                (bars[got]["adj"] / bars[day]["adj"] - spy[end]["adj"] / spy[day]["adj"]) * 100, 3)
+            rows.append({"id": rid, "sessions": h, "vs_spy_pct": ret})
+    drift._append("followed", rows, at)
+    return {"logged": len(rows), **({"price_lookup_failed": sorted(set(failed))} if failed else {})}
+
+
+def trades(now: datetime, at: drift.Places | None = None, look: drift.Look | None = None) -> dict:
+    """Log each finished trade once its 20 sessions are over, next to the two simpler ways out (see the top)."""
+    at, look = at or drift.Places(), look or drift.Look()
+    today = now.date() if sessions.minutes_to_close(now) < 0 else sessions.before(now.date())
+    done = {(r["symbol"], r["opened"]) for r in drift.load("trades", at)}
+    closed = paper.load(at.paper).get("closed", []) if at.paper.exists() else []
+    rows, failed = [], []
+    for p in exits.load(at.plans):
+        key = (p["symbol"], p["opened"][:10])
+        pos = next((c for c in closed if (c["key"], c["opened"][:10]) == key), None)
+        end = sessions.after(date.fromisoformat(key[1]), drift.HOLD)
+        if not p.get("hold") or not pos or key in done or end > today:
             continue
         try:
-            bars = minutes(sym, date.fromisoformat(day))
+            bars = look.daily(p["symbol"], date.fromisoformat(key[1]))
         except Exception:
-            bars = []
-        if not bars and (now.date() - date.fromisoformat(day)).days < MINUTE_BARS_DAYS:
-            waiting += 1
+            bars = {}
+        days = [d for d in sorted(bars) if key[1] < d <= end.isoformat()]
+        if not days:
+            failed.append(p["symbol"])
             continue
-        new.append({"id": r["id"], "date": day, "symbol": sym, "ret": ret, "breakout": breakout(bars)})
-    if new:
-        paths.ensure(log.parent)
-        with log.open("a", encoding="utf-8") as f:
-            f.writelines(json.dumps(r) + "\n" for r in new)
-    return {"logged": len(new), "waiting": waiting, "no_price": no_price}
+        entry = p["price"]
+        for d, b in bars.items():  # a split since the plan closed changed Yahoo's prices, not the plan's
+            if b["split"] and d > key[1] and d not in p.get("splits", []):
+                entry /= b["split"]
+        stop = entry * (1 - drift.STOP_PCT / 100)
+        hit = next((d for d in days if bars[d]["low"] <= stop), None)
+        held = bars[days[-1]]["close"]
+        rows.append({"symbol": p["symbol"], "opened": key[1], "closed": p["closed"][:10], "why": p["close_reason"],
+                     "sessions": sessions.between(date.fromisoformat(key[1]), date.fromisoformat(p["closed"][:10])),
+                     "pct": round(pos["realized"] / pos["cost_sold"] * 100, 2),
+                     "fixed_stop_pct": drift._pct(min(stop, bars[hit]["open"]) if hit else held, entry),
+                     "just_held_pct": drift._pct(held, entry)})
+    drift._append("trades", rows, at)
+    return {"logged": len(rows), **({"price_lookup_failed": failed} if failed else {})}
+
+
+def _ways_out(rows: list[dict]) -> dict:
+    return {"n": len(rows), **{k: round(statistics.fmean(r[k] for r in rows), 2) if rows else None
+                               for k in ("pct", "fixed_stop_pct", "just_held_pct")}}
 
 
 # ---- the comparison
 
-def groups(read: dict) -> set[str]:
-    """Every group a read falls in, by today's rules."""
-    cat = read["catalyst_type"]
-    m = read["materiality"]
-    out = {f"materiality {'4-5' if m >= 4 else m}", f"gap {read['gap_fits_news']}",
-           f"challenge {read['challenge']['verdict']}",
-           "no news found" if cat == "none_found" else
-           "catalyst the gate takes" if cat in gate.LONG_CATALYSTS else "other catalyst"}
-    if gate.passes(read):
-        out.add("passes the gate")
-    if books.is_drift(read):
-        out.add("passes the drift rule")
-    if cat == "offering" or NEGATIVE_FLAGS & set(read["red_flags"]):
-        out.add("dilution or going concern")
-    return out
-
-
 def difference(rows: list[tuple[str, bool, float]], runs: int = RUNS) -> dict | None:
-    """The mean of the picked values less the mean of the rest, with a 95% interval from resampling whole days. rows:
+    """The mean of the picked values less the mean of the rest, with a 95% interval from resampling whole weeks. rows:
     (day, picked, value). None when either side is empty."""
-    days: dict[str, list[float]] = {}
+    weeks: dict[tuple, list[float]] = {}
     for day, picked, v in rows:
-        d = days.setdefault(day, [0, 0.0, 0, 0.0])  # picked: count, sum; rest: count, sum
-        d[0 if picked else 2] += 1
-        d[1 if picked else 3] += v
+        w = weeks.setdefault(date.fromisoformat(day).isocalendar()[:2], [0, 0.0, 0, 0.0])
+        w[0 if picked else 2] += 1
+        w[1 if picked else 3] += v
 
-    def diff(ds):
-        a, x, b, y = (sum(c) for c in zip(*ds))
+    def diff(ws):
+        a, x, b, y = (sum(c) for c in zip(*ws))
         return x / a - y / b if a and b else None
 
-    real = diff(days.values()) if days else None
-    if real is None:
+    if not weeks or diff(weeks.values()) is None:
         return None
-    rng, pool = random.Random(SEED), list(days.values())
+    rng, pool = random.Random(SEED), list(weeks.values())
     draws = sorted(d for d in (diff(rng.choices(pool, k=len(pool))) for _ in range(runs)) if d is not None)
-    return {"diff": round(real, 3),
-            "ci95": [round(draws[int(0.025 * len(draws))], 3), round(draws[int(0.975 * len(draws))], 3)]}
+    return {"diff_pct": round(diff(weeks.values()), 2),
+            "range_95": [round(draws[int(q * len(draws))], 2) for q in (0.025, 0.975)]}
 
 
-def _verdict(n: int, top: int, days: int, diff: dict | None, net: float | None) -> str:
-    if n < MIN_READS or top < MIN_TOP or days < MIN_DAYS or diff is None:
-        return (f"too few: {n} of {MIN_READS} reads, {top} of {MIN_TOP} that pass the rule, {days} of {MIN_DAYS} days")
-    lo, hi = diff["ci95"]
+def _group(rows: list[tuple[str, bool, float]]) -> dict:
+    """One group (the rows marked True) against the rest."""
+    mine = [v for _, picked, v in rows if picked]
+    return {"n": len(mine), "vs_spy_pct": round(statistics.fmean(mine), 2) if mine else None,
+            "beat_spy": round(sum(v > 0 for v in mine) / len(mine), 2) if mine else None,
+            "against_the_rest": difference(rows) if len(mine) >= MIN_GROUP else None}
+
+
+def _verdict(g: dict, weeks: int) -> str:
+    if g["n"] < MIN_BUYS or weeks < MIN_WEEKS or not g["against_the_rest"]:
+        return f"too early: {g['n']} of {MIN_BUYS} finished buys, {weeks} of {MIN_WEEKS} weeks"
+    lo, hi = g["against_the_rest"]["range_95"]
     if lo > 0:
-        return "the reads add something" if net > 0 else "better than the other gappers, but not after costs"
-    return "worse than the gappers it turned down" if hi < 0 else "no difference shown"
+        return "the picks add something" if g["vs_spy_pct"] > 2 * COST_PCT else "better than its passes, but not after costs"
+    return "worse than what it passed on" if hi < 0 else "no difference shown"
 
 
-def _primary(joined: list[tuple], runs: int) -> dict:
-    got = [(r["date"], "passes the drift rule" in gs, r["ret"][PRIMARY]) for r, _, gs in joined]
-    top = [v for _, picked, v in got if picked]
-    net = round(statistics.fmean(top) - 2 * COST_PCT, 3) if top else None
-    diff = difference(got, runs)
-    return {"verdict": _verdict(len(got), len(top), len({d for d, _, _ in got}), diff, net), "reads": len(got),
-            "picked": len(top), "mean_vs_spy_after_costs_pct": net, "vs_rest": diff}
+def account(at: drift.Places | None = None, look: drift.Look | None = None) -> dict:
+    """The paper account against SPY over the logged days: both returns, and the alpha (what's left of its daily return
+    after the part SPY explains) with its t-stat, where 2 is about the edge of luck for one idea."""
+    rows = drift.load("account", at)
+    if len(rows) < 3:
+        return {"days": len(rows)}
+    spy = (look or drift.Look()).daily("SPY", date.fromisoformat(rows[0]["date"]))
+    rows = [r for r in rows if r["date"] in spy]
+    pairs = [(spy[b["date"]]["adj"] / spy[a["date"]]["adj"] - 1, b["value"] / a["value"] - 1)
+             for a, b in zip(rows, rows[1:])]
+    n, mx, my = len(pairs), *(statistics.fmean(c) for c in zip(*pairs))
+    sxx = sum((x - mx) ** 2 for x, _ in pairs)
+    beta = sum((x - mx) * (y - my) for x, y in pairs) / sxx if sxx else 0.0
+    a = my - beta * mx
+    s2 = sum((y - a - beta * x) ** 2 for x, y in pairs) / (n - 2) if n > 2 else 0.0
+    se = math.sqrt(s2 * (1 / n + (mx * mx / sxx if sxx else 0.0)))
+    return {"days": len(rows), "return_pct": round((rows[-1]["value"] / rows[0]["value"] - 1) * 100, 2),
+            "spy_pct": round((spy[rows[-1]["date"]]["adj"] / spy[rows[0]["date"]]["adj"] - 1) * 100, 2),
+            "beta": round(beta, 2), "alpha_a_year_pct": round(a * 252 * 100, 1),
+            "alpha_t": round(a / se, 2) if se > 1e-12 else None}
 
 
-def summary(rows: list[dict], all_reads: list[dict], runs: int = RUNS) -> dict:
-    """The primary question, every group against the rest at each horizon, the replayed breakout, and the expected moves
-    against what happened."""
-    by = {r["id"]: r for r in all_reads}
-    joined = [(r, by[r["id"]], groups(by[r["id"]])) for r in rows if r["id"] in by]
-    if not joined:
-        return {"reads": 0, "note": "no outcomes logged yet: `fp outcomes`"}
-    names = sorted({g for _, _, gs in joined for g in gs})
-    days = len({r["date"] for r, _, _ in joined})
-
-    def table(value, keep=lambda r: True, unit="mean_pct"):
-        got = [(r["date"], gs, value(r)) for r, _, gs in joined if keep(r)]
-        out = {"every gapper": {"n": len(got), unit: round(statistics.fmean(v for _, _, v in got), 3) if got else None}}
-        for g in names:
-            vs = [v for _, gs, v in got if g in gs]
-            if vs:
-                out[g] = {"n": len(vs), unit: round(statistics.fmean(vs), 3), "median": round(statistics.median(vs), 3),
-                          "vs_rest": difference([(d, g in gs, v) for d, gs, v in got], runs) if len(vs) >= MIN_GROUP
-                          else None}
-        return out
-
-    by_horizon = {h: table(lambda r, h=h: r["ret"][h]) for h in HORIZONS}
-    filled = lambda r: "r_net" in r["breakout"]
-    tries = {}
-    for g in ("every gapper", "passes the gate", "passes the drift rule"):
-        mine = [r for r, _, gs in joined if g == "every gapper" or g in gs]
-        tries[g] = {"reads": len(mine), "filled": sum(filled(r) for r in mine),
-                    "wins": sum(filled(r) and r["breakout"]["r_net"] > 0 for r in mine),
-                    "total_r_net": round(sum(r["breakout"]["r_net"] for r in mine if filled(r)), 2)}
-    moves = [(q["expected_move_pct"], abs(r["ret"]["day0"]), (q.get("trend") or {}).get("atr_pct"))
-             for r, q, _ in joined if q.get("expected_move_pct") is not None]
-    mean = lambda xs: round(statistics.fmean(xs), 2) if xs else None
-    return {"reads": len(joined), "days": days,
-            "primary": {"question": "over five sessions, do reads that pass the drift rule beat every other gapper?",
-                        "every_read": _primary(joined, runs),
-                        f"since_{CLEAN_SINCE}": _primary([j for j in joined if j[0]["date"] >= CLEAN_SINCE], runs)},
-            "returns_less_spy": by_horizon, "breakout_replay": tries,
-            "breakout_r": table(lambda r: r["breakout"]["r_net"], filled, "mean_r"),
-            "expected_move": {"reads": len(moves), "mean_expected_pct": mean([e for e, _, _ in moves]),
-                              "mean_actual_pct": mean([a for _, a, _ in moves]),
-                              "mean_atr_pct": mean([t for _, _, t in moves if t is not None]),
-                              "expected_above_atr": sum(t is not None and e > t for e, _, t in moves)}}
+def summary(at: drift.Places | None = None, look: drift.Look | None = None) -> dict:
+    """The account against SPY, then each agent's choices against the ones it didn't make."""
+    at = at or drift.Places()
+    by = {r["id"]: r for r in reads.all_reads(at.reads)}
+    finds = {f"{f['date']}/{f['symbol']}": f for f in drift.load("finds", at)}
+    decided = {d["read"]: d for d in drift.load("decisions", at)}
+    log = drift.load("followed", at)
+    rows = {(r["id"], r["sessions"]): r["vs_spy_pct"] for r in log if r["vs_spy_pct"] is not None}
+    ret = {i: v for (i, h), v in rows.items() if h == drift.HOLD and "#" not in i}
+    table = lambda ids, test, of=ret: [(i[:10], test(i), of[i]) for i in ids]
+    found, read = ([i for i in ret if i in d] for d in (finds, by))
+    judged = {i.removesuffix("#decided"): v for (i, _), v in rows.items() if i.endswith("#decided")}
+    buys = _group(table(judged, lambda i: decided[i]["verdict"] == "buy", judged))
+    weeks = len({date.fromisoformat(i[:10]).isocalendar()[:2] for i in judged if decided[i]["verdict"] == "buy"})
+    chances = [(decided[i]["p_beats_spy"], v > 0) for i, v in judged.items()]
+    ended = {i: v for (i, _), v in rows.items() if "#" in i and not i.endswith("#decided")}
+    ways = drift.load("trades", at)
+    picked = [i for i in found if finds[i]["picked"]]
+    return {
+        "account": account(at, look),
+        "decider": {"verdict": _verdict(buys, weeks), "buys": buys,
+                    # 0.25 is what always saying 50% scores; lower is better
+                    "chance_score": round(statistics.fmean((p - won) ** 2 for p, won in chances), 3) if chances else None},
+        "reader": {"old fixed rule": _group(table(read, lambda i: old_rule(by[i]))),
+                   **{f"materiality {m}": _group(table(read, lambda i, m=m: by[i]["materiality"] == m))
+                      for m in range(1, 6) if any(by[i]["materiality"] == m for i in read)}},
+        "finder": {"chosen": _group(table(found, lambda i: finds[i]["picked"])),
+                   **{s: _group(table(picked, lambda i, s=s: finds[i]["source"] == s))
+                      for s in drift.SOURCES if any(finds[i]["source"] == s for i in picked)}},
+        "reviewer": {tag: _group([(i[:10], True, v) for i, v in ended.items() if i.endswith("#" + tag)])
+                     for tag in ("sold", "in", "extended", "not_extended")},
+        "exits": {"all": _ways_out(ways), "stopped_out": _ways_out([r for r in ways if r["why"].startswith("safety stop")]),
+                  "held_past_20": _ways_out([r for r in ways if r["sessions"] > drift.HOLD])},
+        "still_running": len(followed(at)) - len(ret) - len(judged) - len(ended),
+        "never_priced": sum(r["vs_spy_pct"] is None for r in log)}

@@ -1,0 +1,576 @@
+"""Drift end to end on a temporary folder: the agents' answers, what code refuses, the orders, and the exits."""
+
+import contextlib
+import io
+import json
+import shutil
+import tempfile
+import unittest
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from unittest import mock
+
+import fineprint
+from fineprint import drift, exits, guardrails, outcomes, paper, reads, sessions
+from tests import template_guardrails
+from tests.test_reads import form
+
+DAY = date(2026, 12, 8)  # a Tuesday
+QUOTE = (99.9, 100.0)
+
+
+def at(day: date, hhmm: str = "15:20") -> datetime:
+    return datetime.fromisoformat(f"{day}T{hhmm}").replace(tzinfo=guardrails.ET)
+
+
+def flat(first: date, last: date, px=100.0) -> dict:
+    out, d = {}, first
+    while d <= last:
+        if sessions.is_session(d):
+            out[d.isoformat()] = {"open": px, "low": px, "close": px, "adj": px, "volume": 1e6, "split": 0.0}
+        d += timedelta(days=1)
+    return out
+
+
+class Fake(drift.Look):
+    """Every stock trades flat at $100; tests change what they need."""
+
+    def __init__(self):
+        self.now, self.price, self.report, self.bars, self.company = None, 100.0, None, {}, {"sector": "Tech"}
+
+    def daily(self, symbol, first):  # like Yahoo, a split changes every price before it
+        days = flat(first, self.now.date())
+        days.update({d: b for d, b in self.bars.get(symbol, {}).items() if d in days})
+        for s in [d for d in days if days[d]["split"]]:
+            days.update({d: {k: v / days[s]["split"] if k in ("open", "low", "close", "adj") else v
+                             for k, v in b.items()} for d, b in days.items() if d < s})
+        return days
+
+    def last(self, symbol):
+        return self.price and (self.price, self.now)
+
+    def fundamentals(self, symbol):
+        return self.company
+
+    def earnings(self, symbol):
+        return self.report
+
+    def news(self, symbol, hours):
+        return {"filings": [{"form": "424B5", "accepted": "2026-11-02T08:00:00", "url": "u"}], "news": []}
+
+
+def bar(day: date, **kw) -> dict:
+    return {day.isoformat(): {"open": 100.0, "low": 100.0, "close": 100.0, "adj": 100.0, "volume": 1e6, "split": 0.0, **kw}}
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d)
+        self.at = drift.Places(d / "logs", d / "reads", d / "plans.json", d / "logs" / "journal.jsonl", d / "paper.json")
+        self.look, self.cfg = Fake(), template_guardrails()
+        paper.start(10_000, self.at.paper, now="2026-12-08T06:00:00")
+        self.go(DAY)
+
+    def go(self, day: date, hhmm: str = "15:20"):
+        """Move the clock: the paper account and the plans stamp their rows with it too."""
+        self.now = self.look.now = at(day, hhmm)
+        for target, value in ((guardrails, "now_et"), (paper, "_now")):
+            p = mock.patch.object(target, value, (lambda: self.now) if value == "now_et" else
+                                  (lambda: self.now.replace(tzinfo=None).isoformat(timespec="seconds")))
+            p.start()
+            self.addCleanup(p.stop)
+        clock = mock.Mock(wraps=datetime, now=lambda tz=None: self.now if tz else self.now.replace(tzinfo=None))
+        clock.fromisoformat = datetime.fromisoformat
+        for module in (exits, drift):
+            p = mock.patch.object(module, "datetime", clock)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def read(self, sym="ORCL", **kw):
+        return reads.save(form(ticker=sym, **kw), self.now.date(), self.at.reads)["id"]
+
+    def decision(self, rid, **kw):
+        return {"read": rid, "case_against": "the raise is small", "p_beats_spy": 0.58, "earnings_plan": "sell_before",
+                "verdict": "buy", "why": "guidance raised 8%, stock up 3%",
+                "aspects": {a: {"lean": "for", "why": "looked"} for a in drift.ASPECTS}, **kw}
+
+    def decide(self, sym="ORCL", **kw):
+        rid = self.read(sym)
+        drift.facts(rid, self.now, self.at, self.look)
+        return drift.decide(self.decision(rid, **kw), self.now, self.at)
+
+    def buy(self, sym="ORCL", quote=QUOTE):
+        return drift.buy(sym, quote, self.now, self.at, self.look, self.cfg)
+
+    def exits(self, **quotes):
+        return drift.run_exits(quotes, self.now, self.at, self.look, self.cfg)
+
+    def held(self):
+        return paper.load(self.at.paper)["positions"]
+
+
+class Finder(Case):
+    def test_logs_what_it_chose_and_what_it_left_out(self):
+        got = drift.find({"candidates": [{"symbol": "orcl", "source": "sec", "why": "raised guidance"}],
+                          "left_out": [{"symbol": "MU", "source": "scan", "why": "no news"}]}, self.now, self.at)
+        self.assertEqual(got, {"to_read": ["ORCL"], "left_out": 1})
+        # the afternoon can pick up what the morning left out, but never logs a stock twice
+        again = drift.find({"candidates": [{"symbol": "MU", "source": "wires", "why": "a contract"},
+                                           {"symbol": "ORCL", "source": "sec", "why": "again"}]}, self.now, self.at)
+        self.assertEqual(again["to_read"], ["MU"])
+
+    def test_refuses_funds_unknown_sources_and_too_many(self):
+        for row in ({"symbol": "TQQQ", "source": "scan", "why": "x"}, {"symbol": "MU", "source": "a tip", "why": "x"},
+                    {"symbol": "MU", "source": "scan", "why": " "}, {"symbol": "../x", "source": "scan", "why": "x"}):
+            with self.assertRaises(ValueError):
+                drift.find({"candidates": [row]}, self.now, self.at)
+        many = [{"symbol": f"A{i}", "source": "scan", "why": "x"} for i in range(drift.MAX_FINDS + 1)]
+        with self.assertRaisesRegex(ValueError, "the most is"):
+            drift.find({"candidates": many}, self.now, self.at)
+        self.assertEqual(drift.load("finds", self.at), [])
+
+
+class Decider(Case):
+    def test_the_facts_leave_out_what_the_reader_thinks(self):
+        f = drift.facts(self.read(summary="great news"), self.now, self.at, self.look)
+        self.assertFalse(set(reads.OPINIONS) & set(f["news"]))
+        self.assertIn("quotes", f["news"])
+        self.assertEqual(f["price"]["since_the_news_pct"], 0.0)
+        self.assertEqual(f["share_sales_registered_lately"], ["424B5 2026-11-02"])
+        self.assertNotIn("missing", f)
+
+    def test_a_failed_lookup_is_named_not_guessed(self):
+        self.look.fundamentals = mock.Mock(side_effect=ConnectionError("down"))
+        f = drift.facts(self.read(), self.now, self.at, self.look)
+        self.assertNotIn("company", f)
+        self.assertIn("company: ConnectionError", f["missing"][0])
+
+    def test_an_earnings_report_inside_the_hold_is_flagged(self):
+        self.look.report = sessions.after(DAY, drift.HOLD)
+        self.assertTrue(drift.facts(self.read(), self.now, self.at, self.look)["earnings_report"]["inside_the_hold"])
+        self.look.report = sessions.after(DAY, drift.HOLD + 1)
+        self.assertFalse(drift.facts(self.read("MU"), self.now, self.at, self.look)["earnings_report"]["inside_the_hold"])
+
+    def test_waiting_reads_are_real_news_from_today_or_the_last_session(self):
+        old = self.read("OLD")
+        self.go(sessions.after(DAY, 1))
+        self.read("NONE", catalyst_type="none_found")
+        self.read("DULL", materiality=1)
+        self.read("NEW", materiality=2)
+        self.assertEqual(drift.decidable(self.now, self.at), [old, "2026-12-09/NEW"])
+        self.go(sessions.after(DAY, 2))
+        self.assertNotIn(old, drift.decidable(self.now, self.at))
+
+    def test_a_decision_needs_the_facts_a_case_against_and_every_aspect_and_is_made_once(self):
+        rid = self.read()
+        with self.assertRaisesRegex(ValueError, "look at the facts first"):
+            drift.decide(self.decision(rid), self.now, self.at)
+        drift.facts(rid, self.now, self.at, self.look)
+        for bad in ({"case_against": ""}, {"aspects": {}}, {"p_beats_spy": 58}, {"verdict": "maybe"}, {"earnings_plan": None}):
+            with self.assertRaises(ValueError):
+                drift.decide(self.decision(rid, **bad), self.now, self.at)
+        drift.decide(self.decision(rid), self.now, self.at)
+        with self.assertRaisesRegex(ValueError, "isn't waiting"):
+            drift.decide(self.decision(rid), self.now, self.at)
+
+
+class Buying(Case):
+    def test_buys_a_twentieth_with_a_plan_a_resting_stop_and_a_journal_entry(self):
+        self.decide()
+        got = self.buy()
+        self.assertEqual((got["shares"], got["price"], got["stop"], got["cost"]), (5.0, 100.0, 75.0, 500.0))
+        self.assertEqual(got["sells_on"], "2027-01-07")  # 20 sessions, over Christmas and New Year
+        plan = exits.open_plans(exits.load(self.at.plans))[0]
+        self.assertEqual((plan["hold"], plan["earnings"], plan["target"]), (20, "sell_before", None))
+        stop = [o for o in paper.load(self.at.paper)["orders"] if o["state"] == "open"]
+        self.assertEqual([(o["side"], o["type"], o["stop"], o["qty"]) for o in stop], [("sell", "stop_market", 75.0, 5.0)])
+        entry = json.loads(self.at.journal.read_text().splitlines()[0])
+        self.assertEqual((entry["type"], entry["source"], entry["paper"]), ("shares", "read:2026-12-08/ORCL", True))
+        self.assertEqual(self.buy()["refused"], ["already held"])
+
+    def test_never_without_paper_trading(self):
+        self.decide()
+        self.at.paper.write_text(json.dumps({**paper.load(self.at.paper), "active": False}))
+        with self.assertRaisesRegex(ValueError, "never places live orders"):
+            self.buy()
+
+    def test_what_code_refuses(self):
+        self.assertIn("no decision", self.buy()["refused"][0])
+        self.decide(verdict="pass")
+        self.assertIn("no decision", self.buy()["refused"][0])
+        self.decide("MU")
+        for quote, why in (((4.4, 4.5), "under $5"), ((98.0, 100.0), "apart"), ((110.0, 110.1), "last trade")):
+            self.assertIn(why, " ".join(self.buy("MU", quote)["refused"]))
+        self.look.price = None
+        self.assertIn("no price from the last", self.buy("MU")["refused"][0])
+        self.look.price, self.look.report = 100.0, sessions.after(DAY, 1)
+        self.assertIn("it reports on", self.buy("MU")["refused"][0])
+        self.look.report = None
+        self.go(DAY, "11:00")
+        self.assertIn("entry window", self.buy("MU")["refused"][0])
+        self.assertEqual(self.held(), {})
+        self.assertEqual(exits.load(self.at.plans), [])
+
+    def test_a_thin_stock_and_a_halted_one_are_refused(self):
+        with mock.patch.object(drift, "MIN_DOLLAR_VOLUME", 1e9):
+            self.decide()
+            self.assertIn("traded a day is under", self.buy()["refused"][0])
+        rid = self.read("MU", red_flags=["halt"])
+        drift.facts(rid, self.now, self.at, self.look)
+        drift.decide(self.decision(rid), self.now, self.at)
+        self.assertEqual(self.buy("MU")["refused"], ["halt"])
+
+    def test_without_an_earnings_date_it_only_buys_to_hold_through(self):
+        self.decide()
+        self.decide("MU", earnings_plan="hold_through")
+        self.look.earnings = mock.Mock(side_effect=ConnectionError)
+        self.assertIn("couldn't be looked up", self.buy()["refused"][0])
+        self.assertIn("bought", self.buy("MU"))
+
+    def test_a_report_the_read_is_about_isnt_ahead(self):
+        self.look.report = DAY  # Yahoo still lists this morning's report
+        rid = self.read(catalyst_type="earnings", quality="operational")
+        drift.facts(rid, self.now, self.at, self.look)
+        drift.decide(self.decision(rid), self.now, self.at)
+        self.assertIn("bought", self.buy())
+        self.assertEqual(self.exits()["sell_now"], {})
+
+    def test_not_bought_back_on_the_decision_it_was_sold_after(self):
+        self.decide()
+        self.buy()
+        self.go(sessions.after(DAY, 1))
+        self.look.bars = {"ORCL": bar(self.now.date(), low=70.0)}
+        self.assertEqual(self.exits()["did"][0]["price"], 75.0)
+        self.assertEqual(self.buy()["refused"], ["sold since it was picked"])
+
+    def test_slots_and_sectors(self):
+        with mock.patch.object(drift, "MAX_PER_SECTOR", 1):
+            self.decide("A")
+            self.buy("A")
+            self.decide("B")
+            self.assertIn("1 positions in Tech already", self.buy("B")["refused"])
+        with mock.patch.object(drift, "SLOTS", 1):
+            self.assertIn("all 1 positions are in use", self.buy("B")["refused"])
+
+    def test_the_daily_count_and_the_loss_stop_still_hold(self):
+        for s in ("A", "B", "C", "D"):
+            self.decide(s)
+        for s in ("A", "B", "C"):
+            self.assertIn("bought", self.buy(s))
+        self.assertIn("already opened 3 positions today", self.buy("D")["refused"][0])
+        self.assertFalse(exits.has_open_plan("D", self.at.plans))
+
+    def test_a_missed_run_is_made_up_the_next_session_and_no_later(self):
+        self.decide()
+        self.go(sessions.after(DAY, 2))
+        self.assertIn("no decision", self.buy()["refused"][0])
+        self.go(sessions.after(DAY, 1))
+        self.assertIn("bought", self.buy())
+
+
+class Exits(Case):
+    def setUp(self):
+        super().setUp()
+        self.decide()
+        self.buy()
+
+    def test_holds_twenty_sessions_then_sells(self):
+        self.go(sessions.after(DAY, 19))
+        got = self.exits()
+        self.assertEqual((got["sell_now"], got["held"][0]["sessions"]), ({}, 19))
+        self.go(sessions.after(DAY, 20), "09:00")
+        self.assertEqual(self.exits()["sell_now"], {"ORCL": ["HOLD_DONE"]})  # the market is shut: it only says so
+        self.go(sessions.after(DAY, 20))
+        self.assertIn("ORCL", self.held())
+        self.look.price = 110.0
+        got = self.exits(ORCL=(110.0, 110.1))
+        self.assertEqual((got["did"][0]["price"], got["did"][0]["pnl"], got["held"]), (110.0, 50.0, []))
+        self.assertEqual((self.held(), exits.open_plans(exits.load(self.at.plans))), ({}, []))
+        last = json.loads(self.at.journal.read_text().splitlines()[-1])
+        self.assertEqual((last["action"], last["pnl"], last["pnl_pct"]), ("exit", 50.0, 10.0))
+        self.assertFalse([o for o in paper.load(self.at.paper)["orders"] if o["state"] == "open"])
+
+    def test_a_missed_exit_sells_at_the_next_run(self):
+        self.go(sessions.after(DAY, 23))
+        self.assertEqual(self.exits(ORCL=QUOTE)["did"][0]["sold"], "ORCL")
+
+    def test_sells_the_session_before_a_report(self):
+        self.look.report = sessions.after(DAY, 4)
+        self.go(sessions.after(DAY, 2))
+        self.assertEqual(self.exits()["sell_now"], {})
+        self.go(sessions.after(DAY, 3))
+        self.assertEqual(self.exits()["sell_now"], {"ORCL": ["EARNINGS_SOON"]})
+
+    def test_the_stop_fills_at_the_stop_or_at_the_open_after_a_gap(self):
+        self.decide("MU")
+        self.buy("MU")
+        day = sessions.after(DAY, 1)
+        self.look.bars = {"ORCL": bar(day, low=74.0, open=90.0), "MU": bar(day, low=50.0, open=60.0)}
+        self.go(day)
+        self.assertEqual({d["sold"]: d["price"] for d in self.exits()["did"]}, {"ORCL": 75.0, "MU": 60.0})
+        self.assertEqual(self.held(), {})
+
+    def test_the_stop_follows_the_highest_close_up_and_never_down(self):
+        d = [sessions.after(DAY, n) for n in range(5)]
+        self.look.bars = {"ORCL": {**bar(d[1], close=110.0), **bar(d[2], close=130.0, low=104.0), **bar(d[3], close=112.0, low=111.0),
+                                   **bar(d[4], open=112.0, low=108.0, close=109.0)}}
+        plan = lambda: exits.open_plans(exits.load(self.at.plans))[0]
+        for day, stop in ((d[1], 82.5), (d[2], 110.5), (d[3], 110.5)):  # 25% under 110, then 15% under 130
+            self.go(day)
+            self.exits()  # during the session nothing moves: the day's close isn't in
+            self.assertNotEqual(plan()["stop"], stop) if day != d[3] else None
+            self.go(day, "16:10")
+            self.exits()
+            self.assertEqual(plan()["stop"], stop)
+            self.assertEqual([o["stop"] for o in paper.load(self.at.paper)["orders"] if o["state"] == "open"], [stop])
+        self.assertEqual([(r["from"], r["to"]) for r in drift.load("stops", self.at)], [(75.0, 82.5), (82.5, 110.5)])
+        self.go(d[4])
+        self.assertEqual(self.exits()["did"][0]["price"], 110.5)
+
+    def test_a_failed_earnings_lookup_uses_the_last_known_date(self):
+        self.look.report = sessions.after(DAY, 4)
+        self.exits()
+        self.look.earnings = mock.Mock(side_effect=ConnectionError)
+        self.go(sessions.after(DAY, 3))
+        self.assertEqual(self.exits()["sell_now"], {"ORCL": ["EARNINGS_SOON"]})
+
+    def test_a_blocked_holding_keeps_its_stop_and_never_stops_the_rest(self):
+        self.decide("MU")
+        self.buy("MU")
+        self.cfg["blocked"] = [{"name": "x", "symbols": ["ORCL"], "until": ""}]
+        self.go(sessions.after(DAY, 20))
+        self.assertIn("its stop still stands", self.exits(ORCL=QUOTE)["did"][0]["refused"][0])
+        paper.cancel("ORCL", self.at.paper)
+        self.look.bars = {s: bar(self.now.date(), low=60.0) for s in ("ORCL", "MU")}
+        did = self.exits()["did"]
+        self.assertIn("no safety stop", did[0])
+        self.assertEqual(did[1]["sold"], "MU")
+
+    def test_a_stock_that_stops_trading_is_named(self):
+        self.look.daily = lambda sym, first: flat(first, DAY)
+        self.go(sessions.after(DAY, 4))
+        self.assertIn("none since 2026-12-08", self.exits()["held"][0]["no_prices"])
+
+    def test_a_position_from_another_strategy_is_reported(self):
+        exits.close("ORCL", "x", self.at.plans)
+        self.assertEqual(self.exits()["no_plan"], ["ORCL"])
+
+    def test_a_split_is_carried_once_and_isnt_a_stop(self):
+        day = sessions.after(DAY, 1)
+        after = {k: 49.0 for k in ("open", "low", "close", "adj")}
+        self.look.bars = {"ORCL": bar(day, **after, split=2.0)}
+        self.look.price = 49.0
+        self.go(day)
+        for _ in range(2):
+            got = self.exits()
+        self.assertEqual((self.held()["ORCL"]["qty"], self.held()["ORCL"]["avg_cost"]), (10.0, 50.0))
+        self.assertEqual(exits.open_plans(exits.load(self.at.plans))[0]["stop"], 37.5)
+        self.assertEqual([o["stop"] for o in paper.load(self.at.paper)["orders"] if o["state"] == "open"], [37.5])
+        self.assertEqual(got["value"], 9990.0)
+
+    def test_puts_back_a_missing_stop_and_closes_a_plan_with_no_position(self):
+        paper.cancel("ORCL", self.at.paper)
+        exits.add_hold("MU", 100, 75, 20, "sell_before", "[drift] x", self.at.plans)
+        got = self.exits()
+        self.assertEqual(got["did"], ["ORCL: put its safety stop back", "MU: closed a plan with no position"])
+        self.assertTrue([o for o in paper.load(self.at.paper)["orders"] if o["state"] == "open"])
+
+    def test_a_quote_far_from_the_last_trade_doesnt_sell(self):
+        self.go(sessions.after(DAY, 20))
+        self.assertIn("away from the last trade", self.exits(ORCL=(80.0, 80.1))["did"][0]["refused"][0])
+        self.assertIn("ORCL", self.held())
+
+    def test_the_day_is_logged_once_after_the_close(self):
+        self.assertIsNone(drift.log_day(self.now, self.at, self.look)["logged"])
+        self.go(DAY, "16:10")
+        for _ in range(2):
+            drift.log_day(self.now, self.at, self.look)
+        self.assertEqual(drift.load("account", self.at), [{"date": "2026-12-08", "value": 10000.0, "cash": 9500.0, "open": 1}])
+
+
+class Reviewer(Case):
+    def setUp(self):
+        super().setUp()
+        self.decide()
+        self.buy()
+        self.go(sessions.after(DAY, 5))
+
+    def answer(self, **kw):
+        return {"holdings": [{"symbol": "ORCL", "verdict": "keep", "why": "nothing new", **kw}]}
+
+    def sell(self):
+        return drift.sell("ORCL", QUOTE, self.now, self.at, self.look, self.cfg)
+
+    def test_gets_the_reason_for_buying_and_the_news_since(self):
+        h = drift.review_facts(self.now, self.at, self.look)["holdings"][0]
+        self.assertEqual((h["bought_because"], h["sessions"], h["sessions_left"]), ("guidance raised 8%, stock up 3%", 5, 15))
+        self.assertNotIn("decide_now", h)
+        self.assertIn("424B5", h["news_since"][0])
+        self.assertIn("quotes", h["facts_then"]["news"])
+
+    def test_sells_only_on_the_days_review_and_a_sale_needs_a_source(self):
+        self.assertIn("didn't say to sell", self.sell()["refused"][0])
+        with self.assertRaisesRegex(ValueError, "source"):
+            drift.review(self.answer(verdict="sell"), self.now, self.at)
+        with self.assertRaisesRegex(ValueError, "no verdict on ORCL"):
+            drift.review({"holdings": []}, self.now, self.at)
+        drift.review(self.answer(verdict="sell", source="https://x", why="the customer cancelled"), self.now, self.at)
+        self.assertEqual(self.sell()["why"], "reason broken: the customer cancelled")
+        with self.assertRaisesRegex(ValueError, "already saved"):
+            drift.review(self.answer(), self.now, self.at)
+
+    def test_can_raise_a_stop_but_not_lower_it(self):
+        for bad in (70.0, 75.0, 101.0):
+            with self.assertRaisesRegex(ValueError, "raised stop"):
+                drift.review(self.answer(raise_stop=bad), self.now, self.at)
+        drift.review(self.answer(raise_stop=95.0), self.now, self.at)
+        today, tomorrow = self.now.date(), sessions.after(self.now.date(), 1)
+        self.look.bars = {"ORCL": {**bar(today, low=90.0), **bar(tomorrow, low=94.0)}}
+        self.assertEqual(self.exits()["did"], [])  # today's low came before the change
+        self.go(tomorrow)
+        self.assertEqual(self.exits()["did"][0]["price"], 95.0)
+        self.assertEqual(drift.load("stops", self.at)[0]["why"], "reviewer: nothing new")
+
+    def test_the_old_stop_holds_for_the_rest_of_the_day_it_was_raised(self):
+        drift.review(self.answer(raise_stop=95.0), self.now, self.at)
+        self.look.bars = {"ORCL": bar(self.now.date(), low=70.0)}
+        self.go(self.now.date(), "16:10")
+        self.assertEqual(self.exits()["did"][0]["price"], 75.0)
+
+    def test_when_the_hold_is_up_it_extends_or_sells(self):
+        self.go(sessions.after(DAY, 20))
+        self.assertEqual(self.exits()["sell_now"], {"ORCL": ["HOLD_DONE"]})
+        self.assertIn("price", drift.review_facts(self.now, self.at, self.look)["holdings"][0]["decide_now"])
+        with self.assertRaisesRegex(ValueError, "extend or sell"):
+            drift.review(self.answer(), self.now, self.at)
+        drift.review(self.answer(verdict="extend"), self.now, self.at)
+        self.assertEqual(self.exits(ORCL=QUOTE)["held"][0]["sessions"], 20)
+        self.go(sessions.after(DAY, 30))
+        self.assertEqual(self.exits()["sell_now"], {"ORCL": ["HOLD_DONE"]})
+        drift.review(self.answer(verdict="sell"), self.now, self.at)
+        self.assertTrue(self.sell()["why"].startswith("not extended"))
+        self.assertEqual({k: v[2] for k, v in outcomes.followed(self.at).items() if "#" in k and "decided" not in k},
+                         {"2027-01-07/ORCL#extended": (10,), "2027-01-22/ORCL#not_extended": (10,)})
+        self.assertEqual(outcomes.trades(self.now, self.at, self.look), {"logged": 1})
+        self.assertEqual(outcomes.summary(self.at, self.look)["exits"]["held_past_20"],
+                         {"n": 1, "pct": -0.1, "fixed_stop_pct": 0.0, "just_held_pct": 0.0})
+
+    def test_a_swap_needs_a_full_account_and_todays_pick(self):
+        self.decide("MU")
+        swap = {**self.answer(), "swap": {"out": "ORCL", "in": "MU", "why": "far more news, same price"}}
+        with self.assertRaisesRegex(ValueError, "every slot in use"):
+            drift.review(swap, self.now, self.at)
+        self.cfg["limits"].update(max_order_pct=100, max_daily_deployed_pct=200)
+        with mock.patch.object(drift, "SLOTS", 1), mock.patch.object(drift, "MIN_DOLLAR_VOLUME", 1e9):
+            with self.assertRaisesRegex(ValueError, "no room"):  # code would refuse it, so nothing is sold for it
+                drift.review(swap, self.now, self.at)
+        with mock.patch.object(drift, "SLOTS", 1):
+            self.assertEqual(drift.review_facts(self.now, self.at, self.look)["no_room_for"][0]["symbol"], "MU")
+            self.assertEqual(drift.review(swap, self.now, self.at), {"sell": ["ORCL"], "kept": 0})
+            self.assertTrue(self.sell()["why"].startswith("swapped for MU"))
+            self.assertIn("bought", self.buy("MU"))
+        self.assertEqual({k for k in outcomes.followed(self.at) if "#" in k and "decided" not in k},
+                         {"2026-12-15/ORCL#sold", "2026-12-15/MU#in"})
+
+
+class CommandLine(unittest.TestCase):
+    def run_fp(self, *args, stdin="", **patches):
+        with mock.patch("sys.argv", ["fp", "drift", *args]), mock.patch("sys.stdin", io.StringIO(stdin)), \
+                mock.patch("fineprint._writes_paper"), mock.patch.object(guardrails, "load", template_guardrails), \
+                mock.patch.multiple(drift, **patches), contextlib.redirect_stdout(io.StringIO()) as printed:
+            fineprint.main()
+        return json.loads(printed.getvalue())
+
+    def test_passes_the_agents_answer_and_the_quotes_on(self):
+        self.assertEqual(self.run_fp("find", stdin='{"candidates": []}', find=lambda form, now: form), {"candidates": []})
+        self.assertEqual(self.run_fp("decide", stdin='[{"symbol": "A"}]',
+                                     decide=lambda f, now: {**f, "verdict": "buy", "p_beats_spy": 0.5})[0]["symbol"], "A")
+        self.assertEqual(self.run_fp("buy", "orcl", "--quote", "ORCL=1,2", buy=lambda s, q, now: [s, q]), ["orcl", [1.0, 2.0]])
+        self.assertEqual(self.run_fp("exits", "--quote", "A=1,2", run_exits=lambda q, now: q), {"A": [1.0, 2.0]})
+        with self.assertRaisesRegex(SystemExit, "needs a symbol and its live quote"):
+            self.run_fp("buy", "ORCL", buy=None)
+
+
+class Outcomes(Case):
+    def test_follows_every_stock_for_5_and_20_sessions_less_spy(self):
+        drift.find({"left_out": [{"symbol": "MU", "source": "scan", "why": "no news"}]}, self.now, self.at)
+        self.read()
+        self.assertEqual(outcomes.run(self.now, self.at, self.look), {"logged": 0})
+        end = sessions.after(DAY, 20)
+        self.look.bars = {"MU": bar(end, adj=110.0), "SPY": bar(end, adj=102.0)}
+        self.go(sessions.after(DAY, 21))
+        self.assertEqual(outcomes.run(self.now, self.at, self.look)["logged"], 4)
+        self.assertEqual(outcomes.run(self.now, self.at, self.look)["logged"], 0)
+        got = {(r["id"][11:], r["sessions"]): r["vs_spy_pct"] for r in drift.load("followed", self.at)}
+        self.assertEqual(got, {("MU", 5): 0.0, ("MU", 20): 8.0, ("ORCL", 5): 0.0, ("ORCL", 20): -2.0})
+
+    def test_a_decision_is_scored_from_the_day_it_was_made(self):
+        rid = self.read()
+        d1, end = sessions.after(DAY, 1), sessions.after(DAY, 21)
+        self.look.bars = {"ORCL": {d: {**b, "adj": 110.0} for d, b in flat(d1, end).items()}}
+        self.go(d1)
+        drift.facts(rid, self.now, self.at, self.look)
+        drift.decide(self.decision(rid), self.now, self.at)
+        self.go(sessions.after(end, 1))
+        outcomes.run(self.now, self.at, self.look)
+        got = {r["id"]: r["vs_spy_pct"] for r in drift.load("followed", self.at) if r["sessions"] == 20}
+        self.assertEqual(got, {rid: 10.0, rid + "#decided": 0.0})
+
+    def test_waits_for_a_missing_price_then_takes_the_last_one(self):
+        self.read()
+        self.look.daily = lambda sym, first: flat(first, self.now.date() if sym == "SPY" else DAY)
+        self.go(sessions.after(DAY, 6))
+        self.assertEqual(outcomes.run(self.now, self.at, self.look), {"logged": 0, "price_lookup_failed": ["ORCL"]})
+        self.go(sessions.after(DAY, 11))
+        self.assertEqual(outcomes.run(self.now, self.at, self.look)["logged"], 1)
+
+    def test_a_stopped_out_trade_is_compared_with_a_fixed_stop_and_just_holding(self):
+        self.decide()
+        self.buy()
+        d = [sessions.after(DAY, n) for n in range(21)]
+        self.look.bars = {"ORCL": {**bar(d[1], close=130.0), **bar(d[2], open=120.0, low=108.0, close=108.0), **bar(d[20], close=140.0)}}
+        self.go(d[1], "16:10")
+        self.exits()
+        self.go(d[2], "16:10")
+        self.exits()
+        self.assertEqual(outcomes.trades(self.now, self.at, self.look), {"logged": 0})
+        self.go(d[20], "16:10")
+        for logged in (1, 0):
+            self.assertEqual(outcomes.trades(self.now, self.at, self.look), {"logged": logged})
+        row = drift.load("trades", self.at)[0]
+        self.assertEqual((row["pct"], row["fixed_stop_pct"], row["just_held_pct"], row["sessions"]), (10.5, 40.0, 40.0, 2))
+        self.assertEqual(outcomes.summary(self.at, self.look)["exits"]["stopped_out"]["n"], 1)
+
+    def test_the_old_rule(self):
+        self.assertTrue(outcomes.old_rule(form(materiality=3)))
+        for kw in ({"materiality": 2}, {"gap_fits_news": "over"}, {"catalyst_type": "analyst"}, {"gap_pct": 3.0},
+                   {"red_flags": ["dilution"]}, {"catalyst_type": "contract"}, {"catalyst_type": "earnings"},
+                   {"challenge": {"verdict": "broken", "notes": "old"}}):
+            self.assertFalse(outcomes.old_rule(form(**kw)), kw)
+        self.assertTrue(outcomes.old_rule(form(gap_pct=2.5, market_cap_b=40)))
+
+    def test_the_verdict_waits_for_enough_weeks_and_then_can_pass_or_fail(self):
+        def rows(edge):
+            return [((DAY + timedelta(weeks=i % 15)).isoformat(), i % 2 == 0, (edge if i % 2 == 0 else 0) + (i % 7 - 3))
+                    for i in range(200)]
+        self.assertEqual(outcomes._verdict(outcomes._group(rows(5)), 15), "the picks add something")
+        self.assertIn("too early", outcomes._verdict(outcomes._group(rows(5)), 5))
+        self.assertEqual(outcomes._verdict(outcomes._group(rows(0)), 15), "no difference shown")
+        self.assertEqual(outcomes._verdict(outcomes._group(rows(-5)), 15), "worse than what it passed on")
+
+    def test_summary_with_nothing_and_with_a_finished_buy(self):
+        self.assertEqual(outcomes.summary(self.at, self.look)["account"], {"days": 0})
+        self.decide()
+        for i in range(25):
+            self.go(sessions.after(DAY, i), "16:30")
+            drift._append("account", [{"date": self.now.date().isoformat(), "value": 10_000 + i, "cash": 0, "open": 1}], self.at)
+        outcomes.run(self.now, self.at, self.look)
+        s = outcomes.summary(self.at, self.look)
+        self.assertEqual((s["decider"]["buys"]["n"], s["reader"]["old fixed rule"]["n"]), (1, 1))
+        self.assertIn("too early: 1 of 60", s["decider"]["verdict"])
+        self.assertEqual((s["account"]["days"], s["account"]["return_pct"], s["account"]["spy_pct"]), (25, 0.24, 0.0))
+
+
+if __name__ == "__main__":
+    unittest.main()

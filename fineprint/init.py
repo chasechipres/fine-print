@@ -12,7 +12,7 @@ removes the old strategy's files (posts, insights, scored calls, watches) and th
 ledger, plans), keeps guardrails.toml, CLAUDE.md and the wash-sale log, and starts the fine-print paper account.
 Git history keeps everything it removes.
 
-`fp sync` commits private/ and, when it has a remote, pulls and pushes it. Every cycle uses it.
+`fp sync` commits private/ and, when it has a remote, pulls and pushes it. Every run uses it.
 """
 
 import functools
@@ -25,15 +25,16 @@ from . import paths
 
 # Files under the ignored state/ and logs/ that every machine needs. `sync` un-ignores any of them an older
 # .gitignore still hides (init never overwrites it), so the paper account or a plan never stays on one machine.
-SYNCED = ("logs/outcomes.jsonl",
+SYNCED = ("logs/finds.jsonl", "logs/facts.jsonl", "logs/decisions.jsonl", "logs/reviews.jsonl", "logs/stops.jsonl",
+          "logs/refused.jsonl", "logs/account.jsonl", "logs/followed.jsonl", "logs/trades.jsonl",
           "state/plans.json", "state/ledger.jsonl", "state/session.lock", "state/paper_account.json",
           "logs/journal.jsonl", "logs/wash_sales.jsonl", "logs/fades.jsonl", "logs/afterhours.jsonl",
           "logs/vwap.jsonl", "logs/winprob.jsonl", "logs/options.jsonl",
-          # The rest of the record. books.jsonl is the strategy books' whole state, and drops and gamma are the calls
-          # they trade on: made on the day, so a lost disk couldn't rebuild them.
+          # The record of the strategies dropped on 2026-12-26: nothing writes these any more, and nothing removes them.
+          "logs/outcomes.jsonl",
           "logs/shadow.jsonl", "logs/books.jsonl", "logs/drops.jsonl", "logs/gamma.jsonl", "logs/liquidity.jsonl",
           "logs/graveyard.jsonl")
-LOCAL_LOGS = ("logs/monitor.jsonl",)  # each machine's own: when its watcher ran
+LOCAL_LOGS = ("logs/monitor.jsonl",)  # each machine's own, from the old watcher
 REPO_NAME = "fine-print-private"  # every user's private repo, under their own GitHub account
 AUTO = "auto"  # --clone with no URL: <gh user>/REPO_NAME
 

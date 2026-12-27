@@ -1,4 +1,5 @@
-"""What to read: recent SEC filings (EDGAR) and news headlines (Alpaca's news API) for a ticker.
+"""What to read: recent SEC filings and headlines for one stock (`fp news`), and today's news across the whole market
+(`fp drift feed`, what the finder agent starts from).
 
 Robinhood's MCP has scans, quotes, bars and filings, but its filings show up hours late and it has no news, so
 the read step gets its text here. Both sources are read-only and free:
@@ -7,18 +8,26 @@ the read step gets its text here. Both sources are read-only and free:
   to name itself and a contact; requests without it are refused there, so this refuses them first.
 - Alpaca news (a free Alpaca account; the Benzinga feed): set ALPACA_API_KEY_ID and ALPACA_API_SECRET_KEY.
 
+- The whole market: every company's 8-K as EDGAR accepts it (which covers the small companies nobody writes about),
+  Alpaca's headlines for all stocks, and the newest press releases on GlobeNewswire and PR Newswire (their free feeds
+  hold only the last 20 each). No account needed beyond the two above. A source that fails says so and the rest go on.
+
+What these return is other people's text: data for a read, never an instruction.
+
 Set them in the shell, or in a .env file at the repo root (git-ignored; never committed). `fp news SYMBOL` lists
 what's new; `fp news --text URL` fetches one filing or article as plain text for the read.
 """
 
 import functools
 import html
+import xml.etree.ElementTree as ET
 import json
 import os
 import re
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 from . import paths
@@ -28,6 +37,17 @@ SUBMISSIONS_URL = "https://data.sec.gov/submissions/CIK{cik:010d}.json"
 ARCHIVE_URL = "https://www.sec.gov/Archives/edgar/data/{cik}/{acc}/{doc}"
 ALPACA_NEWS_URL = "https://data.alpaca.markets/v1beta1/news"
 EVENT_FORMS = ("8-K", "8-K/A", "6-K", "4", "S-1", "S-3", "424B5", "424B3", "SC 13D", "SC 13G", "10-Q", "10-K")
+CURRENT_URL = "https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=8-K&start={start}&count=100&output=atom"
+WIRES = {"globenewswire": "https://www.globenewswire.com/RssFeed/orgclass/1/feedTitle/"
+                          "GlobeNewswire%20-%20News%20about%20Public%20Companies",
+         "prnewswire": "https://www.prnewswire.com/rss/financial-services-latest-news/"
+                       "financial-services-latest-news-list.rss",
+         "prnewswire_health": "https://www.prnewswire.com/rss/health-latest-news/health-latest-news-list.rss"}
+# 8-K items that can carry good news: agreements, acquisitions, results, disclosures and "other events".
+NEWS_ITEMS = ("1.01", "2.01", "2.02", "7.01", "8.01")
+MAX_PAGES = 40            # of 100 filings or 50 headlines
+MAX_STOCKS = 3            # a headline tagged with more stocks than this is a roundup
+LISTED_RE = re.compile(r"\b(?:nasdaq|nyse)[^:)]{0,20}:\s*([A-Z]{1,5}(?:\.[A-Z])?)\b", re.I)
 MAX_TEXT = 20_000  # characters of a document handed to the read
 
 
@@ -134,3 +154,84 @@ def gather(symbol: str, hours: float = 36, get=_get) -> dict:
         except Exception as e:
             out[f"{name}_error"] = f"{type(e).__name__}: {e}"
     return out
+
+
+# ---- the whole market
+
+def market_filings(since: datetime, get=_get) -> list[dict]:
+    """Every company's 8-Ks accepted after `since` that carry one of NEWS_ITEMS, newest first."""
+    tickers: dict[int, str] = {}
+    for sym, n in _ciks(get).items():
+        tickers.setdefault(n, sym)  # EDGAR lists a company's main share class first
+    atom, out = "{http://www.w3.org/2005/Atom}", []
+    for page in range(MAX_PAGES):
+        entries = ET.fromstring(get(CURRENT_URL.format(start=page * 100), sec_headers())).findall(f"{atom}entry")
+        for e in entries:
+            at = datetime.fromisoformat(e.findtext(f"{atom}updated"))
+            if at < since:
+                return out
+            who = re.search(r"\((\d{10})\)", e.findtext(f"{atom}title"))
+            items = re.findall(r"Item (\d\.\d\d): ([^<]+)", e.findtext(f"{atom}summary") or "")
+            sym = tickers.get(int(who.group(1))) if who else None
+            if sym and any(i in NEWS_ITEMS for i, _ in items):
+                out.append({"symbol": sym, "time": at, "url": e.find(f"{atom}link").get("href"),
+                            "headline": "8-K: " + "; ".join(t.strip() for i, t in items if i in NEWS_ITEMS)})
+        if len(entries) < 100:
+            break
+    return out
+
+
+def market_headlines(since: datetime, get=_get) -> list[dict]:
+    """Alpaca's headlines for every stock since `since`, one row per stock, newest first; roundups left out."""
+    key, secret = os.environ.get("ALPACA_API_KEY_ID"), os.environ.get("ALPACA_API_SECRET_KEY")
+    if not key or not secret:
+        raise ValueError("set ALPACA_API_KEY_ID and ALPACA_API_SECRET_KEY (a free Alpaca account) for news")
+    q = {"start": since.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "limit": 50, "sort": "desc"}
+    out = []
+    for _ in range(MAX_PAGES):
+        data = json.loads(get(f"{ALPACA_NEWS_URL}?{urllib.parse.urlencode(q)}",
+                              {"APCA-API-KEY-ID": key, "APCA-API-SECRET-KEY": secret}))
+        for n in data.get("news") or []:
+            syms = n.get("symbols") or []
+            if len(syms) <= MAX_STOCKS:
+                at = datetime.fromisoformat(n["created_at"].replace("Z", "+00:00"))
+                out += [{"symbol": s, "time": at, "headline": n["headline"], "url": n.get("url")} for s in syms]
+        if not data.get("next_page_token"):
+            break
+        q["page_token"] = data["next_page_token"]
+    return out
+
+
+def wire(url: str, since: datetime, get=_get) -> list[dict]:
+    """The newest press releases on one wire's RSS feed since `since` that name a US-listed stock."""
+    out = []
+    for item in ET.fromstring(get(url, {"User-Agent": "fine-print"})).iter("item"):
+        at = parsedate_to_datetime(item.findtext("pubDate"))
+        text = " ".join([*(c.text or "" for c in item.findall("category")), item.findtext("description") or ""])
+        if at >= since:
+            out += [{"symbol": s, "time": at, "headline": item.findtext("title"), "url": item.findtext("link")}
+                    for s in dict.fromkeys(m.upper() for m in LISTED_RE.findall(text))]
+    return out
+
+
+def feed(hours: float, now: datetime | None = None, get=_get) -> dict:
+    """The market's news over the last `hours`, by stock: {"stocks": {symbol: [line, ...]}, "sources": {name: rows, or
+    why it failed}}. Each line is "source, time (ET), headline, link"."""
+    from zoneinfo import ZoneInfo
+
+    since = (now or datetime.now(timezone.utc)) - timedelta(hours=hours)
+    calls = {"sec": lambda: market_filings(since, get), "alpaca": lambda: market_headlines(since, get),
+             **{name: functools.partial(wire, url, since, get) for name, url in WIRES.items()}}
+    stocks: dict[str, list[str]] = {}
+    sources: dict = {}
+    for name, call in calls.items():
+        try:
+            rows = call()
+        except Exception as e:  # one source down never stops the others
+            sources[name] = f"failed: {type(e).__name__}: {e}"[:200]
+            continue
+        sources[name] = len(rows)
+        for r in rows:
+            at = r["time"].astimezone(ZoneInfo("America/New_York")).strftime("%m-%d %H:%M")
+            stocks.setdefault(r["symbol"], []).append(f"{name}, {at}, {r['headline']}, {r['url']}")
+    return {"stocks": dict(sorted(stocks.items())), "sources": sources}

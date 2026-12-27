@@ -1,12 +1,12 @@
 # Contributing
 
-Thanks for helping. This repo places real orders, so changes go through review, and anything that touches the
+Thanks for helping. This repo places orders (on paper today), so changes go through review, and anything that touches the
 guardrails needs a test. Changes made with Claude follow the same rules (CLAUDE.md's "Changing this repo").
 
 ## Get set up
 
 Follow [Setup](docs/setup.md#install), then type `/setup` in `claude`. You need your own private folder
-(`fp init`) only to run cycles; the tests don't use it.
+(`fp init`) only to trade; the tests don't use it.
 
 ## What goes where
 
@@ -31,46 +31,35 @@ fine-print/                 shared (this repo)
 ├── CLAUDE.md               the playbook Claude follows; imports private/CLAUDE.md
 ├── CONTRIBUTING.md         how to change this repo
 ├── .mcp.json               Robinhood MCP server (URL only, no credentials)
-├── .claude/                guardrail hooks, permission lists, the /setup and /trading-day skills
+├── .claude/                the four agents, guardrail hooks, permission lists, the /setup and /trading-day skills
 ├── .githooks/              pre-commit: secret scan (both repos) + tests; commit-msg: no Claude or AI attribution
 ├── docs/                   strategy, setup, running it, guardrails and exits, the 24/7 cloud server
 ├── fineprint/
 │   ├── __init__.py         the command line (`fp`)
-│   ├── paths.py            where everything lives
-│   ├── init.py             set up and sync private/
-│   ├── hook.py             pre/post hooks on every Robinhood call
-│   ├── guardrails.py       order checks
+│   ├── drift.py            the strategy: the agents' answers, the settings, buying, stops and selling (paper only)
+│   ├── outcomes.py         does it work: every stock followed, each agent against what it turned down
+│   ├── news.py             SEC filings, Alpaca headlines and the press-release wires, by stock or market-wide
+│   ├── reads.py            the read: the form a reader agent fills for a stock
+│   ├── scan.py             merges a Robinhood scan's pages and says why names were skipped
+│   ├── scanrank.py         ranks a scan by this morning's volume against a normal day
+│   ├── market.py           prices, technicals, fundamentals and earnings dates (Yahoo)
+│   ├── indicators.py       EMA, RSI, ATR, ADX
+│   ├── sessions.py         NYSE trading days, holidays and early closes
 │   ├── exits.py            exit plans and the exit check
-│   ├── monitor.py          the watcher: wakes the session when a level is crossed
-│   ├── paper.py            paper trading: a simulated account that takes the orders instead of Robinhood
-│   ├── site.py             optional: closed paper trades to a website's ingest API, on `fp sync` (no orders)
+│   ├── paper.py            the paper account: orders, fills, stops, splits, costs
+│   ├── guardrails.py       order checks and the trading window
+│   ├── hook.py             pre/post hooks on every Robinhood call
 │   ├── dailyloss.py        daily loss stop, weekly loss stop (paper) and drawdown pause
-│   ├── setupstop.py        the setup drawdown stop: a setup past its test's worst drawdown stops (paper)
-│   ├── graveyard.py        rejected and retired setups, with the rule and reason, so they aren't retested
-│   ├── quant.py            the five quant checks on each setup's paper record: luck, tries, edge, size, sealed
-│   ├── news.py             SEC filings (EDGAR) and news headlines (Alpaca) for the reads
-│   ├── reads.py            the catalyst read: the form Claude fills, stored and calibrated
-│   ├── gate.py             a strategy's entry rules, and the opening-range order
-│   ├── fades.py            fade tracking: a simulated same-day short per read (measurement only)
-│   ├── afterhours.py       the after-hours entry test: evening reads, entries simulated from bars (paper only)
-│   ├── vwapentry.py        the VWAP second entry: passing reads with no 9:30 breakout, simulated (measurement only)
-│   ├── shadow.py           shadow trades: the day's top five reads bought at the open, simulated (measurement only)
-│   ├── outcomes.py         what every read's stock did next, and whether the reads predicted it (measurement only)
-│   ├── books.py            four strategies side by side on simulated money, against SPY and their controls (no orders)
-│   ├── dealergamma.py      SPY's net dealer gamma from Yahoo's option chain, for the gamma book
-│   ├── scan.py             merges a scan's pages (200 rows each), says when it's short and why names were skipped
-│   ├── scanrank.py         ranks the pre-market gappers by this morning's volume against a normal day
-│   ├── options.py          the option for a pick: implied vs expected move, a call, a debit spread or none
-│   ├── winprob.py          the win-chance log: a forecast per shortlisted pick, Brier score and calibration (paper)
-│   ├── overnight.py        where a gap formed (by 4 AM ET or pre-market) and its overnight volume, for the read
-│   ├── sizing.py           position size for a fixed % risk
-│   ├── preflight.py        pre-trade checklist
-│   ├── leveraged.py        single-stock leveraged funds, so a fund on a blocked stock is blocked too
-│   ├── lock.py             one machine at a time
+│   ├── setupstop.py        stops a setup whose paper losses go past its limit
+│   ├── graveyard.py        ideas rejected and retired, with the reason, so they aren't retested
+│   ├── quant.py            is the paper record more than luck? five checks
+│   ├── leveraged.py        leveraged and inverse funds, so a fund on a blocked stock is blocked too
 │   ├── record.py           track record
 │   ├── washlog.py          wash-sale log (logging only)
-│   ├── market.py           technicals, each read's ATR and ADX, fundamentals, daily closes and intraday bars (Yahoo; past 1-minute bars from Alpaca)
-│   └── indicators.py       EMA, RSI, ATR, ADX
+│   ├── site.py             optional: closed paper trades to a website's ingest API, on `fp sync`
+│   ├── lock.py             one machine at a time
+│   ├── init.py             set up and sync private/
+│   └── paths.py            where everything lives
 ├── templates/private/      what `fp init` copies into private/
 ├── tests/                  unit tests, plus doc facts vs the code
 └── private/                YOUR private repo, ignored here
@@ -102,7 +91,7 @@ Title like a commit subject. Body, in this order:
 
 - **Summary:** what changes and why, in 1-3 sentences.
 - **Changes:** a bullet per file or behavior, naming the file.
-- **Trading impact:** what this changes about orders, limits, exits or the cycle, or "none". A `CLAUDE.md` or
+- **Trading impact:** what this changes about orders, limits, exits or the runs, or "none". A `CLAUDE.md` or
   `.claude/` change makes running sessions ask for a restart; say so.
 - **Testing:** the commands run and their result (e.g. "unittest: 149 passed"), plus anything checked by hand.
 
@@ -117,5 +106,5 @@ Only the maintainer (and collaborators with write access) can merge. A PR is mer
 - it's one topic with nothing personal in it.
 
 It's merged with **squash**, so the PR title becomes the commit on `main`, and the branch is deleted afterward.
-Expect changes to `CLAUDE.md`, the hook or the default limits to get the closest look: they change how real
-money is traded for everyone who pulls.
+Expect changes to `CLAUDE.md`, the hook or the default limits to get the closest look: they change what the
+bot does for everyone who pulls.

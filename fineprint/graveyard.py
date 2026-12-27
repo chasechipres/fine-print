@@ -1,17 +1,16 @@
 """The strategy graveyard: every setup or rule idea that was rejected or retired, with the rule or test that did it
 and why, so a dead idea isn't quietly tested again later and taken for a new one.
 
-Candidate trades aren't logged here: a read that fails the gate or is ranked out already goes to the journal as a
-`skip`, citing the read and the reason. The graveyard is for the setups and ideas behind them:
+Candidate trades aren't logged here: the stocks an agent passed on are in its own log (drift.py). The graveyard is for the setups and ideas behind them:
 
-    rejected   an idea that was tested or proposed and turned down (a gate change the owner declined at a weekly
+    rejected   an idea that was tested or proposed and turned down (a rule change the owner declined at a weekly
                review, a shadow strategy like fades or the VWAP entry judged after its sample): `fp graveyard add`
     retired    a setup that traded and was stopped: by hand (`fp graveyard add --kind retired`), or by the setup
                drawdown stop (setupstop.py), which writes the row itself when it refuses an entry
     revived    the owner's call to bring a buried setup back (`fp graveyard revive`); its drawdown then counts again
                from that day
 
-A setup is named by its thesis tag without brackets ("inplay" for "[inplay] ..."). Its latest row says where it
+A setup is named by its thesis tag without brackets ("drift" for "[drift] ..."). Its latest row says where it
 stands: rejected or retired means buried, and a buried setup takes no paper entries until it's revived. Rows go to
 private/logs/graveyard.jsonl and are never edited: the history is the point.
 """
@@ -83,7 +82,7 @@ def add(setup: str, kind: str, rule: str, reason: str, evidence: str | None = No
     if kind not in KINDS:
         raise ValueError(f"--kind is one of {', '.join(KINDS)}")
     if not rule.strip() or not reason.strip():
-        raise ValueError("--rule (the gate, test or review that rejected it) and --reason are both needed")
+        raise ValueError("--rule (the test or review that rejected it) and --reason are both needed")
     if row := buried(n, load(log)):
         raise ValueError(f"{n} is already {row['kind']} ({row['time'][:10]}: {row['reason']})")
     row = {"time": (now or datetime.now()).isoformat(timespec="seconds"), "setup": n, "kind": kind,

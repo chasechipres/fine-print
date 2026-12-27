@@ -10,8 +10,6 @@ from .indicators import atr, dmi, ema, rsi
 # yfinance logs HTTP errors (e.g. no fundamentals for ETFs) to stderr; we report gaps in the JSON instead.
 logging.getLogger("yfinance").setLevel(logging.CRITICAL)
 
-ALPACA_BARS_URL = "https://data.alpaca.markets/v2/stocks/{symbol}/bars"
-
 # Index symbols as Yahoo names them.
 YAHOO = {"SPX": "^SPX", "XSP": "^XSP", "NDX": "^NDX", "RUT": "^RUT", "VIX": "^VIX"}
 
@@ -65,45 +63,8 @@ def technicals(symbol: str) -> dict:
     }
 
 
-TREND_PERIOD = 14
-
-
-def trend(symbol: str, before: date, history=None) -> dict:
-    """ATR and ADX (14-day, Wilder) from the daily bars of the sessions before `before` (a read's day), for logging
-    on the read: measurement only, nothing trades on it. A read saved the evening before its day uses that day's
-    finished session; a pre-market read uses yesterday's. Never raises: when Yahoo has no bars, too few, or the
-    lookup fails, it returns {"missing": why} instead, and the read saves as usual. history(symbol) -> a DataFrame
-    of daily bars (default Yahoo's, a year, adjusted), for tests."""
-    out = {"source": "yahoo", "period": TREND_PERIOD}
-    try:
-        h = (history or _daily_history)(symbol)
-        h = h[[d.date() < before for d in h.index]].dropna(subset=["High", "Low", "Close"])
-        if len(h) < 2 * TREND_PERIOD + 1:
-            return {**out, "missing": f"{len(h)} daily bars before {before.isoformat()}; needs {2 * TREND_PERIOD + 1}"}
-        highs, lows, closes = (h[c].tolist() for c in ("High", "Low", "Close"))
-        a, d = atr(highs, lows, closes, TREND_PERIOD), dmi(highs, lows, closes, TREND_PERIOD)
-        return {**out, "as_of": h.index[-1].date().isoformat(), "close": round(closes[-1], 2),
-                "atr14": round(a, 2), "atr_pct": round(a / closes[-1] * 100, 2) if closes[-1] else None,
-                "adx14": round(d["adx"], 1), "plus_di14": round(d["plus_di"], 1), "minus_di14": round(d["minus_di"], 1)}
-    except Exception as e:  # a lookup failure is logged on the read, never a reason to refuse it
-        return {**out, "missing": f"lookup failed: {type(e).__name__}: {e}"[:200]}
-
-
-def _daily_history(symbol: str):
-    return yf.Ticker(yahoo_symbol(symbol)).history(period="1y", auto_adjust=True)
-
-
-def dollar_volume(symbol: str, days: int = 20) -> float | None:
-    """Average daily dollar volume (close x volume) over the last `days` sessions, or None."""
-    try:
-        h = yf.Ticker(yahoo_symbol(symbol)).history(period="2mo").tail(days)
-        return float((h["Close"] * h["Volume"]).mean()) if len(h) else None
-    except Exception:
-        return None
-
-
-def next_earnings(symbol: str, today: date | None = None):
-    """The next earnings date (a date), or None when Yahoo has none or the lookup fails. Yahoo's calendar keeps a
+def next_earnings(symbol: str, today: date | None = None, strict: bool = False):
+    """The next earnings date (a date), or None when Yahoo has none or the lookup fails (strict: that raises instead). Yahoo's calendar keeps a
     report's date through the day it comes out, so a date of today or earlier whose EPS is already reported (a
     before-the-open report) counts as past."""
     try:
@@ -114,6 +75,8 @@ def next_earnings(symbol: str, today: date | None = None):
             return None
         return nxt
     except Exception:
+        if strict:
+            raise
         return None
 
 
@@ -154,118 +117,25 @@ def bars(symbol: str, interval: str) -> list[dict]:
     return _bar_rows(h)
 
 
-def day_bars(symbol: str, day: date) -> list[dict]:
-    """One regular session's 1-minute bars, in the same shape as bars(): from Alpaca's consolidated feed when its
-    keys are set (years of history), else from Yahoo (about the last 30 days). [] when neither has the day."""
+def last(symbol: str):
+    """(price, time) of the latest 1-minute bar from Yahoo, or None when it has none."""
     try:
-        rows = alpaca_day_bars(symbol, day)
-        if rows:
-            return rows
+        h = yf.Ticker(yahoo_symbol(symbol)).history(period="1d", interval="1m").dropna(subset=["Close"])
+        return (float(h["Close"].iloc[-1]), h.index[-1].to_pydatetime()) if len(h) else None
     except Exception:
-        pass
-    return yahoo_day_bars(symbol, day)
+        return None
 
 
-ALPACA_DELAY_MIN = 16  # the free plan refuses SIP bars from the latest 15 minutes; ask for nothing newer
-
-
-def alpaca_day_bars(symbol: str, day: date, get=None, now=None) -> list[dict]:
-    """One regular session's 1-minute bars from Alpaca's consolidated (SIP) feed, the same free keys as the news.
-    The free plan serves years of history but not the latest 15 minutes, so a session still running ends that far
-    back. ValueError without the keys."""
-    from datetime import datetime
-    from zoneinfo import ZoneInfo
-
-    et = ZoneInfo("America/New_York")
-    start, end = (datetime(day.year, day.month, day.day, h, m, tzinfo=et) for h, m in ((9, 30), (16, 0)))
-    return _alpaca(symbol, start, end, "1Min", get, now)
-
-
-def alpaca_bars(symbol: str, first: date, last: date, until, get=None, now=None) -> list[dict]:
-    """5-minute bars in every session Alpaca's feed carries (pre-market, after-hours and, when the feed has them,
-    overnight), from `first` at 00:00 ET to `last` at `until` (a time, ET). ValueError without the keys."""
-    from datetime import datetime, time
-    from zoneinfo import ZoneInfo
-
-    et = ZoneInfo("America/New_York")
-    return _alpaca(symbol, datetime.combine(first, time(0, 0), tzinfo=et), datetime.combine(last, until, tzinfo=et),
-                   "5Min", get, now)
-
-
-def _alpaca(symbol: str, start, end, timeframe: str, get=None, now=None) -> list[dict]:
-    import json
-    import os
-    import urllib.parse
-    from datetime import datetime, timedelta
-
-    from . import news
-
-    news.load_env()
-    key, secret = os.environ.get("ALPACA_API_KEY_ID"), os.environ.get("ALPACA_API_SECRET_KEY")
-    if not key or not secret:
-        raise ValueError("set ALPACA_API_KEY_ID and ALPACA_API_SECRET_KEY for Alpaca bars")
-    et = start.tzinfo
-    end = min(end, (now or datetime.now(et)) - timedelta(minutes=ALPACA_DELAY_MIN))
-    if end <= start:
-        return []
-    q = urllib.parse.urlencode({"timeframe": timeframe, "start": start.isoformat(), "end": end.isoformat(),
-                                "feed": "sip", "adjustment": "raw", "limit": 10000})
-    url = ALPACA_BARS_URL.format(symbol=urllib.parse.quote(symbol.upper())) + "?" + q
-    data = json.loads((get or news._get)(url, {"APCA-API-KEY-ID": key, "APCA-API-SECRET-KEY": secret}))
-    return [{"start": datetime.fromisoformat(b["t"].replace("Z", "+00:00")).astimezone(et), "open": float(b["o"]),
-             "high": float(b["h"]), "low": float(b["l"]), "close": float(b["c"]), "volume": float(b["v"])}
-            for b in data.get("bars") or []]
-
-
-def yahoo_day_bars(symbol: str, day: date) -> list[dict]:
-    """One regular session's 1-minute bars from Yahoo, which keeps them for about the last 30 days; older days
-    (or a failed lookup) come back []."""
-    from datetime import timedelta
-
-    try:
-        h = yf.Ticker(yahoo_symbol(symbol)).history(start=day.isoformat(), end=(day + timedelta(days=1)).isoformat(),
-                                                    interval="1m", prepost=False)
-    except Exception:
-        return []
-    return _bar_rows(h)
-
-
-def full_day_bars(symbol: str, day: date) -> list[dict]:
-    """day_bars, but through the close: Alpaca's free feed runs 16 minutes behind, so right after the close its day is
-    cut short and Yahoo's is used instead when it goes further."""
-    rows = day_bars(symbol, day)
-    if rows and max(b["start"].strftime("%H:%M") for b in rows) >= "15:59":
-        return rows
-    return max(rows, yahoo_day_bars(symbol, day), key=len)
-
-
-def daily_closes(symbol: str, first: date) -> dict[str, float]:
-    """{YYYY-MM-DD: close adjusted for splits and dividends} from `first` on, from Yahoo; {} when it has none."""
-    h = yf.Ticker(yahoo_symbol(symbol)).history(start=first.isoformat(), auto_adjust=True)
-    return {d.date().isoformat(): float(c) for d, c in h["Close"].dropna().items()} if len(h) else {}
-
-
-def daily_prices(symbol: str, first: date) -> dict[str, dict]:
-    """{YYYY-MM-DD: {"open", "close"}}, adjusted for splits and dividends, from `first` on, from Yahoo; {} when it has
-    none."""
-    h = yf.Ticker(yahoo_symbol(symbol)).history(start=first.isoformat(), auto_adjust=True)
+def daily(symbol: str, first: date) -> dict[str, dict]:
+    """{YYYY-MM-DD: {"open", "low", "close", "adj", "volume", "split"}} from `first` on, from Yahoo; {} when it has none.
+    Prices are adjusted for splits, `adj` (the close) for dividends too; `split` is the ratio on the day of one, else 0."""
+    h = yf.Ticker(yahoo_symbol(symbol)).history(start=first.isoformat(), auto_adjust=False)
     if not len(h):
         return {}
-    return {d.date().isoformat(): {"open": float(r.Open), "close": float(r.Close)}
-            for d, r in h.dropna(subset=["Open", "Close"]).iterrows()}
-
-
-def yahoo_prepost_bars(symbol: str, first: date, last: date) -> list[dict]:
-    """5-minute bars with the pre-market and after-hours (no overnight session) from `first` through `last`, from
-    Yahoo (about the last 60 days); [] on failure."""
-    from datetime import timedelta
-
-    try:
-        h = yf.Ticker(yahoo_symbol(symbol)).history(start=first.isoformat(), end=(last + timedelta(days=1)).isoformat(),
-                                                    interval="5m", prepost=True)
-    except Exception:
-        return []
-    return _bar_rows(h)
+    return {d.date().isoformat(): {"open": float(r["Open"]), "low": float(r["Low"]), "close": float(r["Close"]),
+                                   "adj": float(r["Adj Close"]), "volume": float(r["Volume"]),
+                                   "split": float(r.get("Stock Splits", 0) or 0)}
+            for d, r in h.dropna(subset=["Open", "Low", "Close", "Adj Close"]).iterrows()}
 
 
 def _bar_rows(h) -> list[dict]:

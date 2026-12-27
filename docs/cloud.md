@@ -39,7 +39,7 @@ claude                                     # then: /login, /setup
 - **`/setup`** detects Linux, checks the tools, and makes or clones your private folder (`--github` is the right
   choice here, so a lost server loses nothing). Already trading elsewhere? Have it clone your existing private
   repo rather than make a new one, so your limits, journal and exit plans come with you. Your account values
-  (`private/state/account.json`) stay on the machine that made them, so the first cycle here asks for the agentic
+  (`private/state/account.json`) stay on the machine that made them, so the first run here asks for the agentic
   account's number once; ask Claude to look it up with the Robinhood tools instead of typing it. Its drawdown peak
   starts fresh on this machine.
 - **`/setup` adds the `fp-start` alias** to `~/.bashrc`, which a terminal opened before `/setup` hasn't
@@ -47,13 +47,13 @@ claude                                     # then: /login, /setup
 - **Then the steps only you can do:** `/mcp` → robinhood-trading → Authenticate (it opens in the desktop's
   Chrome), and the news keys: put `FP_SEC_USER_AGENT`, `ALPACA_API_KEY_ID` and `ALPACA_API_SECRET_KEY` in
   `~/fine-print/.env` (git-ignored) with your own editor, then check them with `uv run fp news NVDA --hours 72`.
-- **Paper first:** `uv run fp paper start --cash <amount>` makes the hook refuse every real order until you end
-  paper trading; the paper account syncs through your private repo like the rest of your data.
-- **Start the day:** `/trading-day`. From then on the session schedules its own cycles each day, as on any
+- **Paper only:** `uv run fp paper start --cash <amount>` starts the account Drift trades in, and the hook refuses every real
+  order; it syncs through your private repo like the rest of your data.
+- **Start the day:** `/trading-day`. From then on the session schedules its own runs each day, as on any
   machine. Use the [session-start command](running.md#using-more-than-one-machine) whenever you restart it.
 
 Already trading on another computer? Hand off from it first ([Using more than one machine](running.md#using-more-than-one-machine)), and close
-that session so both don't run exit checks.
+that session so both don't do the runs.
 
 ## Day to day
 
@@ -63,15 +63,15 @@ The guide covers SSH, tmux and the remote desktop. For the trader:
 |---|---|
 | Check on it from anywhere (even a phone SSH app) | SSH in, then `tmux attach -t trader`; detach with **Ctrl+B, D** (never type `exit` there) |
 | Re-log in to Robinhood or Claude | the server's desktop, then `/mcp` or `/login` |
-| Update | it updates itself each cycle; when it asks for a restart, exit `claude` and run the session-start command in the same tmux window |
-| After a reboot (yours or Oracle maintenance) | SSH in → `tmux new -s trader` → `cd fine-print` → session-start command → `/trading-day`. Resting stops protect positions meanwhile; the remote desktop is only needed if a login expired. |
-| Track results | your private repo on GitHub, synced every cycle |
+| Update | it updates itself each run; when it asks for a restart, exit `claude` and run the session-start command in the same tmux window |
+| After a reboot (yours or Oracle maintenance) | SSH in → `tmux new -s trader` → `cd fine-print` → session-start command → `/trading-day`. The next run catches up on stops and sales; the remote desktop is only needed if a login expired. |
+| Track results | your private repo on GitHub, synced every run |
 
 ## Troubleshooting
 
 | Symptom | Fix |
 |---|---|
 | `fp news` reports `filings_error` or `news_error` | the keys in `~/fine-print/.env` are missing or wrong; the error names which |
-| Cycles run at the wrong times | `timedatectl` should show the zone `private/CLAUDE.md` names; change one to match the other |
+| Runs happen at the wrong times | `timedatectl` should show the zone `private/CLAUDE.md` names; change one to match the other |
 
 For the server itself, see the [guide's troubleshooting](https://github.com/chasechipres/dev-setup/blob/main/docs/oracle-cloud.md#troubleshooting).

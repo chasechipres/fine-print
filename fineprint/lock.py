@@ -1,8 +1,7 @@
 """One machine at a time: a session lock in private/state/session.lock, synced through the private repo.
 
-The pre-market cycle acquires the lock (then commits and pushes it) before placing orders; exit checks on the
-machine that holds it refresh it (`fp lock refresh`, at most once every REFRESH_MINUTES) so it stays fresh all
-day; the last check after the close releases it. A lock held by another machine blocks orders and paper writes
+Each run acquires the lock (then commits and pushes it) before it touches the paper account, `fp lock refresh` renews
+it, and the record run after the close releases it. A lock held by another machine blocks orders and paper writes
 until it's older than STALE_HOURS, so a machine that crashed or slept can't block the other one forever.
 """
 
@@ -15,7 +14,7 @@ from . import paths
 
 LOCK = paths.STATE / "session.lock"
 STALE_HOURS = 3  # a machine that stopped refreshing (crashed, slept) stops blocking the others after this
-REFRESH_MINUTES = 60  # exit checks refresh the holder's lock once it's this old, so it never goes stale midday
+REFRESH_MINUTES = 60  # a refresh renews the holder's lock once it's this old
 
 
 def machine() -> str:

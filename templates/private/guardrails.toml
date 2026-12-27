@@ -1,7 +1,7 @@
 # Your hard trading limits, enforced by the PreToolUse hook on every Robinhood MCP call.
 # Only you change this file; Claude has to ask before editing it. The values below are a starting point for a
-# small, high-growth account where each trade risks 5% (fp size) and these caps sit just
-# above that. EDIT each value to taste; the comments say what each one does.
+# small, high-growth account. The strategy buys a twentieth of the account at a time, well under the order caps, so
+# the daily count and the loss stops are what it meets. EDIT each value to taste; the comments say what each one does.
 
 [limits]
 # Size limits are a percentage of the account's total value, which the hook records from get_portfolio.
@@ -13,8 +13,8 @@ max_daily_deployed_pct = 100     # total opening cost per calendar day. Cautious
 max_daily_loss_pct = 20          # no new entries once the account is this far below its first value today. Cautious: 10
 max_drawdown_pct = 30            # no new entries once the account is this far below its peak; you resume with `fp peak reset`
 max_weekly_loss_pct = 8          # paper only: no new entries until Monday once the account is this far below its first
-                                 # value of the week. At 5% risk a trade, two full losses trip it. 0 turns it off
-max_setup_drawdown_pct = 15      # paper only: a setup ([inplay], ...) stops taking entries, and goes to the graveyard,
+                                 # value of the week. 0 turns it off
+max_setup_drawdown_pct = 15      # paper only: a setup ([drift], ...) stops taking entries, and goes to the graveyard,
                                  # once its paper P/L is this far below its best (% of the paper start), unless
                                  # [setup_test_drawdown] below gives its test's deepest drawdown. 0 turns it off
 min_option_dte = 3               # no opening options that expire sooner than this many days
@@ -25,7 +25,7 @@ require_limit_orders = true      # opening orders must carry a limit price (stoc
 # here stops once its paper drawdown goes deeper than this; one not listed uses max_setup_drawdown_pct. Record a
 # setup here only from a test of enough trades (about 100): a short replay's worst is shallower than it should be.
 [setup_test_drawdown]
-# inplay = 12.0
+# drift = 12.0
 
 # --- blocked symbols ---
 # Any order in these symbols is refused (buys, sells, and options on them). Say why in private/CLAUDE.md.

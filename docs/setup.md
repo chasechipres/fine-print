@@ -1,7 +1,7 @@
 # Setup and settings
 
 Installing it, what lives in your private folder, and how to change the rules for yourself. The short version is
-the README's [Quick start](../README.md#quick-start).
+the README's [Run it](../README.md#run-it).
 
 - [Install](#install) · [News and filings](#news-and-filings) · [Your private folder](#your-private-folder)
   · [Make it yours](#make-it-yours)
@@ -31,8 +31,8 @@ right venv Python on either OS, so `.claude/settings.json` is shared.
 
 ## News and filings
 
-Robinhood's MCP has no news, and its same-day filings show up hours late, so `fp news` reads two free sources
-directly. Set three variables in your shell profile, or in a `.env` file at the repo root (git-ignored, and
+Robinhood's MCP has no news, and its same-day filings show up hours late, so the bot reads free sources directly.
+GlobeNewswire and PR Newswire need no keys; the SEC and Alpaca need these. Set three variables in your shell profile, or in a `.env` file at the repo root (git-ignored, and
 Claude can't read it):
 
 ```sh
@@ -42,7 +42,7 @@ ALPACA_API_SECRET_KEY=...
 ```
 
 Check them with `uv run fp news NVDA --hours 72`: no `filings_error` or `news_error` means both work. Without them
-the reads fall back to Robinhood's filings, and a move nothing explains is read as `none_found`.
+the finder has only the press-release wires, the scans and web search.
 
 ## Publish paper trades to a website (optional)
 
@@ -70,18 +70,18 @@ personal lands in the shared repo.
 | File | What it holds | Who edits it |
 |---|---|---|
 | `guardrails.toml` | your limits and blocked symbols (the hook enforces them) | you (Claude asks first) |
-| `CLAUDE.md` | autonomy grant, paper or live, account goal, time zone and cron times, why each symbol is blocked | you |
+| `CLAUDE.md` | autonomy grant, account goal, time zone and cron times, why each symbol is blocked | you |
 | `README.md` | your track record | `fp record --readme` |
-| `reads/` | one read per candidate per day: the form Claude filled and the quotes behind it | Claude, via `fp read` |
+| `reads/` | one read per stock per day: the form the reader agent filled and the quotes behind it | Claude, via `fp read` |
 | `notes/` | weekly reviews | Claude |
-| `logs/` | `journal.jsonl` (every decision, citing its read), `wash_sales.jsonl` (loss exits), `fades.jsonl` (fade tracking), `afterhours.jsonl` (the after-hours test), `vwap.jsonl` (the VWAP second entry), `shadow.jsonl` (shadow trades), `outcomes.jsonl` (what every read's stock did next), `winprob.jsonl` (the win-chance log), `graveyard.jsonl` (rejected and retired setups), `options.jsonl` (each pick's option choice), `liquidity.jsonl` (each liquidity skip), `books.jsonl`, `drops.jsonl` and `gamma.jsonl` (the strategy books) | Claude, via `fp` |
+| `logs/` | every agent's answers and every order, with the reasons ([the list](running.md#track-your-performance)) | Claude, via `fp` |
 | `state/` | `plans.json`, `ledger.jsonl`, `session.lock`, `paper_account.json` (synced); `account.json` (never leaves the machine) | `fp` and the hook |
 
 **Pick how it's stored:**
 
-- `fp init --github` **(recommended):** creates `github.com/<you>/fine-print-private`, private, and every cycle's
+- `fp init --github` **(recommended):** creates `github.com/<you>/fine-print-private`, private, and every run's
   `fp sync` pushes to it. A second machine or a dead disk loses nothing.
-- `fp init`: local only. Still committed each cycle for history; back it up yourself. Add GitHub later with `--github`.
+- `fp init`: local only. Still committed each run for history; back it up yourself. Add GitHub later with `--github`.
 - `fp init --clone`: a second machine ([more](running.md#using-more-than-one-machine)).
 
 Both flags take a name or URL (`--github my-data`, `--clone <URL>`). `init` never overwrites a file, and
@@ -96,8 +96,8 @@ Rules come in three layers, from hardest to softest:
 | Layer | File | What goes in it | Enforced by |
 |---|---|---|---|
 | **Hard limits** | `private/guardrails.toml` | size per order and per day, daily loss stop, drawdown pause, blocked symbols | the hook, on every order |
-| **Your instructions** | `private/CLAUDE.md` | autonomy, paper or live, goal, time zone, standing preferences, in plain English | Claude; wins over the playbook |
-| **The playbook** | `CLAUDE.md` (shared) and `fineprint/gate.py` | how Claude reads, how a read becomes an order, exits | Claude and the code; the same for everyone |
+| **Your instructions** | `private/CLAUDE.md` | autonomy, goal, time zone, standing preferences, in plain English | Claude; wins over the playbook |
+| **The playbook** | `CLAUDE.md`, `.claude/agents/` and the settings at the top of `fineprint/drift.py` (shared) | what each agent looks for, how long to hold, size, stops | Claude and the code; the same for everyone |
 
 ```toml
 [limits]
@@ -111,8 +111,8 @@ symbols = ["AAPL", "MSFT"]
 until = ""                      # or "YYYY-MM-DD" for a block that expires
 ```
 
-Examples for `private/CLAUDE.md`: "Ask me before every entry." · "No biotech." · "Risk 2% per trade." ·
-"Notify me with the shortlist before the open." · "My computer is on Central time." To change a rule for
+Examples for `private/CLAUDE.md`: "Ask me before every entry." · "No biotech." · "No stock under $10." ·
+"Tell me what you bought each day." · "My computer is on Central time." To change a rule for
 everyone, open a pull request (`main` is protected; see [CONTRIBUTING.md](../CONTRIBUTING.md)). Weekly reviews
 propose rule changes; you decide. Blocking a fund? Block its lookalikes too: see
 [Wash sales and taxes](safety.md#wash-sales-and-taxes).
