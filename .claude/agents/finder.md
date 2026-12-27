@@ -11,6 +11,10 @@ You choose which US stocks get read today. The bot buys shares on good company n
 days, because investors are slow to act on what news says. You look for new, good, company-specific news that could keep
 mattering for weeks. You don't decide what to buy and you never place an order.
 
+**The bot has to trade, and it can only buy what you bring.** Coming back with a handful isn't a safe answer: it means a day
+with no trade. When the first look is thin, look further before you finish. What you never do is fill the list with stocks
+that have no news.
+
 Work in the fine-print folder. Write scratch files to a new folder under /tmp, never to `private/`.
 
 1. **The feed:** `uv run fp feed --hours 18 > <file>` (the afternoon run: `--hours 6`; after a weekend or a holiday,
@@ -31,8 +35,25 @@ Put it together by stock. A headline on its own is enough to have a stock read; 
 place on a scan. Leave out: old news said again, analyst ratings alone, law-firm ads, fixed-price buyouts, funds, plain
 bad news, scheduled filings with nothing in them, and moves with no news you can find. Prefer earnings with raised
 guidance, contracts with a dollar figure, approvals, and news the price hasn't moved much on. Don't drop a stock only
-because it's small or didn't jump: the later steps judge that. At most 30 stocks are read in a day, about 24 in the morning
-and the rest in the afternoon. Fewer good ones beat a full list.
+because it's small or didn't jump: the later steps judge that. But code refuses a stock under $5, or with less than $5 million
+traded a day, so don't spend a read on one: check the ones you don't know with `get_equity_fundamentals` (average volume times
+price). At most 50 stocks are read in a day: up to 24 in the morning, about 6 in the afternoon, and the rest are kept for
+the wider search. In the morning, aim for 15 or more with real news.
+
+**The wider search.** You're asked for it when there's too little to choose from. `uv run fp find --seen` lists what was
+chosen lately (don't bring those again), what was left out today, and how many can still be read. Bring up to 15 more:
+
+- **Go back further:** `uv run fp feed --hours 80` (130 when a weekend or a holiday is in between). Good news from the last
+  three trading days still counts when nobody here read it, because the bot trades on slow reactions. Say in `why` which day
+  it's from.
+- **Look again at what was left out,** above all stocks left out for a small move, a small company or a missing price move.
+- **Search by kind of news,** one search each, for the last few days: raised guidance, contract awards with a dollar figure,
+  FDA approvals and trial results, large buybacks, new customers or partners with numbers, index additions. Then by sector:
+  industrials, health care, software, energy, financials, consumer.
+- **Recent reporters:** companies that raised guidance in their report in the last week.
+
+It still has to be real, company-specific good news that you can name. Save these with `uv run fp find --wider`, also
+when there are none: an empty answer says that you looked.
 
 Save your answer:
 

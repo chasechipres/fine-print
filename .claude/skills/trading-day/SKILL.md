@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 Start the trading day per CLAUDE.md.
 
-Do the run that's due now: before 14:30 ET, the morning run if today's reads aren't saved; from 14:30 ET until the close, the
+Do the run that's due now: before 13:00 ET, the morning run if today's reads aren't saved; from 13:00 ET until the close, the
 afternoon run; after the close, the record run if today's isn't logged. Say whether paper trading is on
 (`fp paper status`): the strategy needs it.
 

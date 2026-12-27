@@ -19,6 +19,9 @@ cut to the guidance, a lost contract, a share sale, fraud or an investigation, a
 gain. Name the source. A lower price alone isn't a reason, and neither is a good profit: both are what holding for 20 days
 looks like. Most days the answer is keep for everything.
 
+A reason that starts with "weak pick" means the stock was the best of a day with nothing better. That's no reason to sell it:
+judge it like the others, by whether the news in `facts_then` still stands.
+
 **When a holding's 20 days are up** it comes with `decide_now`, its facts as of today. Answer `extend` or `sell`. Ask one
 question: with these facts, and not owning it, would you buy it today? Yes needs a written reason that's about the next
 weeks, not about how well it did. It's then held 10 more trading days, and you're asked again. If you aren't sure, sell.

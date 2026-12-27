@@ -45,6 +45,21 @@ that argue with each other found lower risk, not more profit ([arXiv 2609.29701]
 The decider weighs six things: whether the news lasts, how much is priced in, earnings inside the hold, share sales and cash, the
 cost of trading it, and the market and what's already held. Most of these used to be fixed cutoffs.
 
+**It has to trade.** The bot is there to buy, so a thin day means more work, not no trade:
+
+1. **A wider search** when fewer than 10 stocks have news worth deciding on: the last three trading days instead of one, the stocks that
+   were left out, and searches by kind of news and by sector.
+2. **A second round** when the decider leaves fewer than 2 picks that code will let through: another wider search, and a reader goes
+   deeper into the closest passes. The decider can leave a question for that reader. A stock is judged again only if new facts
+   turned up, by an agent that starts fresh.
+3. **A weak pick** when there's still nothing to buy after that, from 15:00 ET. Code refuses one until the second round's search was
+   done. The pass with the highest chance is bought, at the normal size and
+   with every check below. The decider's answer stays a pass in the log, with its reason and its case against.
+
+The afternoon run starts at 13:00 ET, two hours before buying opens, to leave time for this. One buy a day is also the pace that keeps
+20 slots of 20 days in use. A weak pick costs about half a percent of a twentieth of the account in trading, and a slot for 20
+days. A day with no stock judged at all, or none that passes the checks, still ends without a buy.
+
 ## Where the news comes from
 
 `fp feed` collects the first three. One failing source never stops a run, and every pick is logged with the source that
@@ -64,7 +79,7 @@ stock symbols, and the company's own filing covers them), trading-halt feeds (te
 
 ## Buying
 
-A buy needs the decider's yes from today or the trading day before, and all of these, checked in code (`fp buy`):
+A buy needs the decider's yes from today or the trading day before (or to be today's weak pick), and all of these, checked in code (`fp buy`):
 
 | Check | Value |
 |---|---|
@@ -110,7 +125,8 @@ luck, not a 1% one.
 
 **Everything else is a look around**, and with that many lines one or two will look good by luck:
 
-- the finder's picks against what it left out, and each news source
+- the weak picks on their own (`weak_picks`). They count as passes in the question above, because that's what the decider said
+- the finder's picks against what it left out, the ones from the wider searches, and each news source
 - the reader's scores, and the fixed checklist the bot used before the agents
 - what the reviewer sold, extended and swapped did next. A pick is always scored at day 20, and an extension is scored on its own
 - each finished trade against two simpler ways out: the first stop never moved, and no stop at all
@@ -131,7 +147,9 @@ once its paper losses go past a limit ([Guardrails](safety.md#guardrails)).
 - **Gaps.** A stock can open far below its stop. Size is what limits that: a stock going to zero costs a twentieth of the account.
 - **Paper fills are kind.** The ask and the bid at one moment, with no effect on the price. Small stocks would cost more in real life.
 - **A confident agent can be wrong the same way twice.** The passes are followed for that reason.
+- **Weak picks are the likeliest losers.** They're stocks the decider would rather not buy. They're bought to keep the account trading and to
+  learn from, and the record says how they do.
 - **Missed runs.** The schedule lives in an open session. A missed run costs a day's picks and moves the stops a day late.
-- **Usage.** Up to 30 reads a day plus the decider, the second opinion and the reviewer. Fable has its own share of a plan's weekly
+- **Usage.** Up to 50 reads a day plus the reviewer, and the decider and the second opinion up to twice each. Fable has its own share of a plan's weekly
   limit (half of it on a Max plan). When that's used up, the second opinion decides until it resets, and selling is already done by
   then: it comes first in the run. The weekly review tracks it.

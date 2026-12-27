@@ -19,7 +19,8 @@ Form fields (all required; null where the source doesn't say):
     quotes              exact sentences from the sources behind the fields (none needed for "none_found")
     sources             links or filing ids the quotes come from
     confidence          0-1: how sure the read is
-Optional: gap_pct (the move since the last close before the news, %), market_cap_b ($ billions), summary (one line), and
+Optional: first_session (YYYY-MM-DD, the first trading day that could react to the news; without it, the read's day),
+gap_pct (the move since the last close before the news, %), market_cap_b ($ billions), summary (one line), and
 challenge ({"verdict": "holds" | "weakened" | "broken", "notes": "..."}, on reads from before the decider agent).
 
 The decider agent never sees the reader's opinions (OPINIONS), only its facts. Code stamps each read with `rules`, the
@@ -99,6 +100,11 @@ def validate(form: dict) -> list[str]:
     gap = form.get("gap_pct")
     if gap is not None and (isinstance(gap, bool) or not isinstance(gap, (int, float))):
         bad("gap_pct", "a number or null")
+    if (first := form.get("first_session")) is not None:
+        try:
+            date.fromisoformat(first)
+        except (TypeError, ValueError):
+            bad("first_session", "a day, YYYY-MM-DD, or null")
     mc = form.get("market_cap_b")
     if mc is not None and (isinstance(mc, bool) or not isinstance(mc, (int, float)) or mc <= 0):
         bad("market_cap_b", "a positive number ($ billions) or null")
