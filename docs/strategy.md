@@ -1,7 +1,7 @@
-# Strategy: Drift
+# Strategy
 
 Buy shares on good company news, hold them about 20 trading days. The rules Claude follows are in [CLAUDE.md](../CLAUDE.md), the
-agents' instructions in [.claude/agents](../.claude/agents), and the numbers at the top of `fineprint/drift.py`.
+agents' instructions in [.claude/agents](../.claude/agents), and the numbers at the top of `fineprint/strategy.py`.
 
 - [Why it might work](#why-it-might-work) · [The agents](#the-agents) · [Where the news comes from](#where-the-news-comes-from)
   · [Buying](#buying) · [Stops and selling](#stops-and-selling) · [How it's measured](#how-its-measured)
@@ -14,7 +14,7 @@ findings in finance, and it's called drift. The evidence is mixed, and worth kno
 
 | For | Against |
 |---|---|
-| Stocks whose earnings calls read best beat the ones that read worst by 2.9% over the next quarter, 2010 to 2019 ([PEAD.txt](https://www.philadelphiafed.org/-/media/FRBP/Assets/working-papers/2021/wp21-07.pdf)) | That's before costs, and half of it came from betting against the bad ones, which Drift doesn't do |
+| Stocks whose earnings calls read best beat the ones that read worst by 2.9% over the next quarter, 2010 to 2019 ([PEAD.txt](https://www.philadelphiafed.org/-/media/FRBP/Assets/working-papers/2021/wp21-07.pdf)) | That's before costs, and half of it came from betting against the bad ones, which fine-print doesn't do |
 | Drift on news text lasts for months ([The Inefficient Pricing of News](https://fbe.unimelb.edu.au/__data/assets/pdf_file/0005/5620136/The-Inefficient-Pricing-of-News.pdf)) | It's strongest in stocks few people trade: 2.43% a month there against 0.04% in the most traded ones, and costs take 70 to 100% of it (Chordia and others, 2009) |
 | Reading is what a language model is good at | News that was already out tends to reverse within a week (Tetlock, 2011), and stocks that just jumped are far more likely to sell new shares (Alti and Sulaeman, 2012) |
 
@@ -28,14 +28,14 @@ Each is a separate Claude agent that starts fresh, and each answer is logged wit
 |---|---|---|
 | **Finder** | which stocks have news worth reading? It logs the ones it left out too | |
 | **Readers** (several at once, about 6 stocks each) | what does the news say? A fixed form, with a quote behind every fact | what the finder thought of the other stocks |
-| **Decider** | is it a good buy now, for 20 trading days? It writes the case against first | the reader's opinions: it gets the facts, the quotes and what code measured (`fp drift facts`) |
+| **Decider** | is it a good buy now, for 20 trading days? It writes the case against first | the reader's opinions: it gets the facts, the quotes and what code measured (`fp facts`) |
 | **Second opinion** | the decider's question, on the same facts | the decider's answer |
 | **Reviewer** | has the reason for holding broken? At day 20: would you buy it today? | the reasoning of the agent that bought it, beyond its one-line reason and its case against |
 
 **Two models on the same question.** The decider runs on Claude Fable 5.2, and the second opinion on the model the session uses.
 Only the decider's answer is traded. Claude Code can move an agent to another model without failing it, when a limit is reached or a
 request is flagged (news about drugs or security can be). So a hook logs the model each one really ran on, and when any of the
-decider's work came from another model, or it gave no answer, the second opinion decides that day (`fp drift settle`). This needs
+decider's work came from another model, or it gave no answer, the second opinion decides that day (`fp settle`). This needs
 Claude Code 2.1.345 or later, which `claude update` in the start line takes care of. Whether Fable is
 the better judge isn't known: the record is there to show it.
 
@@ -47,7 +47,7 @@ cost of trading it, and the market and what's already held. Most of these used t
 
 ## Where the news comes from
 
-`fp drift feed` collects the first three. One failing source never stops a run, and every pick is logged with the source that
+`fp feed` collects the first three. One failing source never stops a run, and every pick is logged with the source that
 turned it up, so the record can show which ones earn their place. All are free.
 
 | Source | What it adds |
@@ -64,7 +64,7 @@ stock symbols, and the company's own filing covers them), trading-halt feeds (te
 
 ## Buying
 
-A buy needs the decider's yes from today or the trading day before, and all of these, checked in code (`fp drift buy`):
+A buy needs the decider's yes from today or the trading day before, and all of these, checked in code (`fp buy`):
 
 | Check | Value |
 |---|---|
@@ -101,7 +101,7 @@ It sells when the first of these happens:
 ## How it's measured
 
 Every stock the finder named and the readers read is followed for 5 and 20 trading days, less SPY's move, whether it was bought or not
-(`private/logs/followed.jsonl`). `fp drift summary` sets each agent's choices against the ones it didn't make.
+(`private/logs/followed.jsonl`). `fp summary` sets each agent's choices against the ones it didn't make.
 
 **The question fixed in advance:** do the decider's buys beat the stocks it passed on? It passes when the 95% range of the
 difference, drawn by whole weeks, is above zero and the buys beat SPY after costs of 0.25% a side. There's no verdict before **60
@@ -111,7 +111,7 @@ luck, not a 1% one.
 **Everything else is a look around**, and with that many lines one or two will look good by luck:
 
 - the finder's picks against what it left out, and each news source
-- the reader's scores, and the fixed checklist Drift used before the agents
+- the reader's scores, and the fixed checklist the bot used before the agents
 - what the reviewer sold, extended and swapped did next. A pick is always scored at day 20, and an extension is scored on its own
 - each finished trade against two simpler ways out: the first stop never moved, and no stop at all
 - the decider and the second opinion where they agreed and where they didn't, and how many decisions each model made. The main

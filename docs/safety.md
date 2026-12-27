@@ -31,7 +31,7 @@ value is a denial, and exits pass every limit so a limit can never trap you in a
 exits until the close. NYSE holidays and 13:00 closes are known (`fineprint/sessions.py`). Anything else is refused, including
 `market_hours` `extended_hours` or `all_day_hours`. Cancels always pass. The paper account applies the same window.
 
-**Drift's own limits** (size, positions, price, volume, spread, a second price source) come on top, in
+**The strategy's own limits** (size, positions, price, volume, spread, a second price source) come on top, in
 [Strategy](strategy.md#buying).
 
 Defaults from
@@ -46,7 +46,7 @@ entries until it has today's:
 | Daily loss stop | no new entries once the account is 20% below its first `get_portfolio` value of the day (`max_daily_loss_pct`); exits always pass |
 | Drawdown pause | no new entries once the account is 30% below its highest recorded value (`max_drawdown_pct`); you resume it with `fp peak reset` |
 | Weekly loss stop | paper only: no new entries until Monday once the paper account is 8% below its first value of the week (`max_weekly_loss_pct`); it lifts by itself |
-| Setup drawdown stop | paper only: a setup (a thesis tag like `[drift]`) stops taking entries once its paper drawdown is deeper than its test's worst (`[setup_test_drawdown]`), or 15% of the paper start with no test recorded (`max_setup_drawdown_pct`); it goes to the graveyard, and you bring it back with `fp graveyard revive` |
+| Setup drawdown stop | paper only: a setup (a thesis tag like `[fine-print]`) stops taking entries once its paper drawdown is deeper than its test's worst (`[setup_test_drawdown]`), or 15% of the paper start with no test recorded (`max_setup_drawdown_pct`); it goes to the graveyard, and you bring it back with `fp graveyard revive` |
 | Blocked both ways | nothing by default; the template has commented-out examples (index funds you also buy elsewhere, stocks you hold elsewhere) |
 
 Claude can't edit `private/state/`: it's on its deny list, and only `fp` commands change it. Editing the hook
@@ -61,7 +61,7 @@ force-push to `main`.
 flowchart LR
     A["Before the buy<br/><b>a plan on file</b><br/>stop, 20 days, earnings"] --> B["With the buy<br/><b>a resting stop</b><br/>25% below"]
     B --> C["After each close<br/><b>the stop moves up</b><br/>never down"]
-    C --> D["Each afternoon<br/><b>fp drift exits + the reviewer</b><br/>STOP_HIT · HOLD_DONE · EARNINGS_SOON"]
+    C --> D["Each afternoon<br/><b>fp exits + the reviewer</b><br/>STOP_HIT · HOLD_DONE · EARNINGS_SOON"]
 ```
 
 Nothing opens without an exit plan, and the stop order goes in with the buy. The rules are in

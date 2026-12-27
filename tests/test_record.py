@@ -50,9 +50,9 @@ class Tables(unittest.TestCase):
             {"time": "2026-10-16T10:00:00", "symbol": "NVD", "action": "trade", "thesis": "[early trial] raised its guidance"},
             {"time": "2026-10-16T10:05:00", "symbol": "NVDL", "action": "trade", "thesis": "[second trial] a contract"},
             {"time": "2026-10-16T10:10:00", "symbol": "TSLL", "action": "trade", "thesis": "[second trial] a contract"},
-            {"time": "2026-10-16T10:20:00", "symbol": "ASTS", "action": "trade", "thesis": "[drift] won an order"},
+            {"time": "2026-10-16T10:20:00", "symbol": "ASTS", "action": "trade", "thesis": "[fine-print] won an order"},
             {"time": "2026-10-16T10:30:00", "symbol": "MUU", "action": "trade",
-             "thesis": "[drift] [second trial] approval"},
+             "thesis": "[fine-print] [second trial] approval"},
             {"time": "2026-10-17T12:00:00", "symbol": "NVDL", "action": "exit", "pnl": 30.0},
             {"time": "2026-10-17T12:00:00", "symbol": "NVD", "action": "exit", "pnl": -20.0},
             {"time": "2026-10-16T15:45:00", "symbol": "ASTS", "action": "exit", "pnl": 40.0},
@@ -61,7 +61,7 @@ class Tables(unittest.TestCase):
         s = record.summarize(entries)
         rows = {t["tag"]: (t["entered"], t["closed"], t["wins"], t["pnl"]) for t in s["by_tag"]}
         self.assertEqual(rows, {"early trial": (1, 1, 0, -20.0), "second trial": (3, 2, 1, 20.0),
-                                "drift": (2, 2, 1, 30.0)})
+                                "fine-print": (2, 2, 1, 30.0)})
         self.assertIn("| second trial | 3 | 2 | 1/2 (50%) | $20.00 |", record.render(s, PAPER))
         self.assertNotIn("**By setup tag**", record.render(record.summarize([]), PAPER))
 

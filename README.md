@@ -8,7 +8,7 @@
 **fine-print is an autonomous paper trading agent: AI agents find, read and judge the news behind stocks, and tested
 Python code places the orders, limits the risk and keeps score.**
 
-Prices often take weeks to catch up with good company news. fine-print tries to buy that: **Drift** buys shares after real
+Prices often take weeks to catch up with good company news. fine-print tries to profit from that: it buys shares after real
 news (a guidance raise, a big contract, an approval) and holds them about 20 trading days. A few agents do the judging, each with
 a fresh start and one job. Code does everything that has to be exact: the size, the stops, the limits, the record.
 
@@ -54,12 +54,12 @@ flowchart LR
         V{{"Reviewer<br/>keep, sell, hold longer?"}}
     end
     subgraph CODE [fineprint package · limits]
-        B["Checks + size<br/>fp drift buy"]
-        X["Stops + exits<br/>fp drift exits"]
+        B["Checks + size<br/>fp buy"]
+        X["Stops + exits<br/>fp exits"]
     end
     P[("Paper account")]
     L[("private/<br/>every answer and why")]
-    M["Scoring against SPY<br/>fp drift summary"]
+    M["Scoring against SPY<br/>fp summary"]
     S1 & S2 & S3 & S4 & S5 --> F
     F --> R -->|facts, not opinions| D & D2
     D2 -.->|only if Fable can't answer| B
@@ -87,7 +87,7 @@ sequenceDiagram
     participant S as Schedule
     participant C as Claude
     participant A as Agents
-    participant F as fp drift
+    participant F as fp
     S->>C: 9:00 ET morning run
     C->>A: finder: what has news worth reading?
     C->>A: readers, about 6 stocks each, side by side
@@ -128,7 +128,7 @@ The numbers, the evidence behind them and what was left out are in [Strategy](do
 
 ## Is it working?
 
-`fp drift summary` compares every agent with what it turned down, over the same 20 days and less SPY's move:
+`fp summary` compares every agent with what it turned down, over the same 20 days and less SPY's move:
 
 - the decider's buys against the stocks it passed on, and the finder's picks against the ones it left out
 - the decider against the second opinion: where they agreed, where they didn't, and how each side's picks did
@@ -170,7 +170,7 @@ Ideas that were dropped are in a graveyard with the reason (`fp graveyard`), so 
 fine-print/
 ├── CLAUDE.md           the playbook the session follows in each run
 ├── .claude/            the agents, hook wiring, permission lists, the /setup and /trading-day skills
-├── fineprint/          the `fp` command line: news, reads, Drift, the paper account, limits, the hook, scoring
+├── fineprint/          the `fp` command line: news, reads, the strategy, the paper account, limits, the hook, scoring
 ├── tests/              unit tests, plus doc facts checked against the code
 ├── docs/               strategy, setup, running it, guardrails and exits, the cloud server
 ├── templates/private/  what `fp init` copies into a new private/ folder
@@ -203,7 +203,7 @@ uv sync
 uv run python -m unittest discover -s tests -t .
 ```
 
-The tests need no brokerage account or API keys. They cover Drift from the agents' answers to
+The tests need no brokerage account or API keys. They cover the strategy from the agents' answers to
 the exits, the guardrails and the hook, the paper account and the scoring, and they check the docs against the code. CI
 runs them on Linux and Windows for every pull request.
 
@@ -211,7 +211,7 @@ runs them on Linux and Windows for every pull request.
 
 | Doc | Read it when |
 |---|---|
-| [Strategy](docs/strategy.md) | why Drift might work, what each agent does, every rule and its reason, how it's measured |
+| [Strategy](docs/strategy.md) | why it might work, what each agent does, every rule and its reason, how it's measured |
 | [Setup and settings](docs/setup.md) | installing, the news keys, what's in `private/`, changing limits or preferences |
 | [Running it](docs/running.md) | the commands, a normal day, the paper account, more than one machine, troubleshooting |
 | [Guardrails, exits and taxes](docs/safety.md) | what the hook blocks, how positions get out, wash sales |

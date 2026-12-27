@@ -1,5 +1,5 @@
 ---
-name: drift-reader
+name: reader
 description: Reads the filings and press releases behind up to 6 stocks and saves one fixed form for each. Start several at once, with about 6 stocks each.
 tools: Bash, Read, Write, WebSearch, WebFetch
 model: inherit

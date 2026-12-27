@@ -1,4 +1,4 @@
-"""Does Drift work, and which agent helps? What every stock the agents looked at did next, bought or not. Measurement
+"""Does the strategy work, and which agent helps? What every stock the agents looked at did next, bought or not. Measurement
 only: nothing here places an order.
 
 Every stock the finder named and every saved read is followed from its day's close for 5 and 20 sessions, less SPY's
@@ -12,7 +12,7 @@ the first stop left where it was, and with no stop at all, both sold at 20 sessi
 `summary` compares, each time over 20 sessions:
 
     finder    what it chose to have read against what it left out, and each news source
-    reader    its materiality scores, and the fixed rule Drift used before the agents (`old_rule`)
+    reader    its materiality scores, and the fixed rule the bot used before the agents (`old_rule`)
     decider   its buys against the stocks it passed on, how its chances turned out, and how many decisions each model made
     second    the stocks where the decider and the second opinion agreed and where they didn't. Only the decider's
               answer was traded
@@ -31,9 +31,9 @@ import statistics
 from collections import Counter
 from datetime import date, datetime, timedelta
 
-from . import drift, exits, paper, reads, sessions
+from . import exits, paper, reads, sessions, strategy
 
-HORIZONS = (5, drift.HOLD)
+HORIZONS = (5, strategy.HOLD)
 COST_PCT = 0.25
 MIN_BUYS, MIN_WEEKS = 60, 12
 MIN_GROUP = 10            # a smaller group shows its mean without an interval
@@ -43,7 +43,7 @@ LONG_CATALYSTS = ("earnings", "guidance", "contract", "fda", "product")
 
 
 def old_rule(read: dict) -> bool:
-    """The fixed rule that picked Drift's stocks before the agents. It decides nothing now: it's the yardstick for
+    """The fixed rule that picked the stocks before the agents. It decides nothing now: it's the yardstick for
     whether an agent's judgment beats a checklist."""
     cat, gap, cap = read["catalyst_type"], read.get("gap_pct"), read.get("market_cap_b")
     return (cat in LONG_CATALYSTS and read["is_new"] is True and read["materiality"] >= 3
@@ -54,19 +54,19 @@ def old_rule(read: dict) -> bool:
             and gap is not None and gap >= (2.0 if cap is not None and cap >= 10 else 4.0))
 
 
-def followed(at: drift.Places | None = None) -> dict[str, tuple[str, str, tuple[int, ...]]]:
+def followed(at: strategy.Places | None = None) -> dict[str, tuple[str, str, tuple[int, ...]]]:
     """Everything to follow: {id: (symbol, from this day's close, for these many sessions)}."""
-    at = at or drift.Places()
+    at = at or strategy.Places()
     out = {r["id"]: (r["ticker"], r["id"][:10], HORIZONS) for r in reads.all_reads(at.reads)}
-    for f in drift.load("finds", at):
+    for f in strategy.load("finds", at):
         out.setdefault(f"{f['date']}/{f['symbol']}", (f["symbol"], f["date"], HORIZONS))
-    for d in drift.load("decisions", at):
-        out[f"{d['read']}#decided"] = (d["symbol"], d["date"], (drift.HOLD,))
-    for r in drift.load("reviews", at):
+    for d in strategy.load("decisions", at):
+        out[f"{d['read']}#decided"] = (d["symbol"], d["date"], (strategy.HOLD,))
+    for r in strategy.load("reviews", at):
         if r["verdict"] == "keep" or r["sessions_left"] is None:
             continue
         up = r["sessions_left"] <= 0
-        left = (drift.EXTEND if up else r["sessions_left"],)
+        left = (strategy.EXTEND if up else r["sessions_left"],)
         tag = "extended" if r["verdict"] == "extend" else "not_extended" if up else "sold"
         out[f"{r['date']}/{r['symbol']}#{tag}"] = (r["symbol"], r["date"], left)
         if r["verdict"] == "swap":
@@ -74,11 +74,11 @@ def followed(at: drift.Places | None = None) -> dict[str, tuple[str, str, tuple[
     return out
 
 
-def run(now: datetime, at: drift.Places | None = None, look: drift.Look | None = None) -> dict:
+def run(now: datetime, at: strategy.Places | None = None, look: strategy.Look | None = None) -> dict:
     """Log every result whose last close is in and that isn't logged yet."""
-    at, look = at or drift.Places(), look or drift.Look()
+    at, look = at or strategy.Places(), look or strategy.Look()
     today = now.date() if sessions.minutes_to_close(now) < 0 else sessions.before(now.date())
-    done = {(r["id"], r["sessions"]) for r in drift.load("followed", at)}
+    done = {(r["id"], r["sessions"]) for r in strategy.load("followed", at)}
     todo: dict[str, list] = {}
     for rid, (sym, day, horizons) in followed(at).items():
         start = date.fromisoformat(day)
@@ -109,21 +109,21 @@ def run(now: datetime, at: drift.Places | None = None, look: drift.Look | None =
             ret = None if got is None or day not in bars else round(
                 (bars[got]["adj"] / bars[day]["adj"] - spy[end]["adj"] / spy[day]["adj"]) * 100, 3)
             rows.append({"id": rid, "sessions": h, "vs_spy_pct": ret})
-    drift._append("followed", rows, at)
+    strategy._append("followed", rows, at)
     return {"logged": len(rows), **({"price_lookup_failed": sorted(set(failed))} if failed else {})}
 
 
-def trades(now: datetime, at: drift.Places | None = None, look: drift.Look | None = None) -> dict:
+def trades(now: datetime, at: strategy.Places | None = None, look: strategy.Look | None = None) -> dict:
     """Log each finished trade once its 20 sessions are over, next to the two simpler ways out (see the top)."""
-    at, look = at or drift.Places(), look or drift.Look()
+    at, look = at or strategy.Places(), look or strategy.Look()
     today = now.date() if sessions.minutes_to_close(now) < 0 else sessions.before(now.date())
-    done = {(r["symbol"], r["opened"]) for r in drift.load("trades", at)}
+    done = {(r["symbol"], r["opened"]) for r in strategy.load("trades", at)}
     closed = paper.load(at.paper).get("closed", []) if at.paper.exists() else []
     rows, failed = [], []
     for p in exits.load(at.plans):
         key = (p["symbol"], p["opened"][:10])
         pos = next((c for c in closed if (c["key"], c["opened"][:10]) == key), None)
-        end = sessions.after(date.fromisoformat(key[1]), drift.HOLD)
+        end = sessions.after(date.fromisoformat(key[1]), strategy.HOLD)
         if not p.get("hold") or not pos or key in done or end > today:
             continue
         try:
@@ -138,15 +138,15 @@ def trades(now: datetime, at: drift.Places | None = None, look: drift.Look | Non
         for d, b in bars.items():  # a split since the plan closed changed Yahoo's prices, not the plan's
             if b["split"] and d > key[1] and d not in p.get("splits", []):
                 entry /= b["split"]
-        stop = entry * (1 - drift.STOP_PCT / 100)
+        stop = entry * (1 - strategy.STOP_PCT / 100)
         hit = next((d for d in days if bars[d]["low"] <= stop), None)
         held = bars[days[-1]]["close"]
         rows.append({"symbol": p["symbol"], "opened": key[1], "closed": p["closed"][:10], "why": p["close_reason"],
                      "sessions": sessions.between(date.fromisoformat(key[1]), date.fromisoformat(p["closed"][:10])),
                      "pct": round(pos["realized"] / pos["cost_sold"] * 100, 2),
-                     "fixed_stop_pct": drift._pct(min(stop, bars[hit]["open"]) if hit else held, entry),
-                     "just_held_pct": drift._pct(held, entry)})
-    drift._append("trades", rows, at)
+                     "fixed_stop_pct": strategy._pct(min(stop, bars[hit]["open"]) if hit else held, entry),
+                     "just_held_pct": strategy._pct(held, entry)})
+    strategy._append("trades", rows, at)
     return {"logged": len(rows), **({"price_lookup_failed": failed} if failed else {})}
 
 
@@ -195,13 +195,13 @@ def _verdict(g: dict, weeks: int) -> str:
     return "worse than what it passed on" if hi < 0 else "no difference shown"
 
 
-def account(at: drift.Places | None = None, look: drift.Look | None = None) -> dict:
+def account(at: strategy.Places | None = None, look: strategy.Look | None = None) -> dict:
     """The paper account against SPY over the logged days: both returns, and the alpha (what's left of its daily return
     after the part SPY explains) with its t-stat, where 2 is about the edge of luck for one idea."""
-    rows = drift.load("account", at)
+    rows = strategy.load("account", at)
     if len(rows) < 3:
         return {"days": len(rows)}
-    spy = (look or drift.Look()).daily("SPY", date.fromisoformat(rows[0]["date"]))
+    spy = (look or strategy.Look()).daily("SPY", date.fromisoformat(rows[0]["date"]))
     rows = [r for r in rows if r["date"] in spy]
     pairs = [(spy[b["date"]]["adj"] / spy[a["date"]]["adj"] - 1, b["value"] / a["value"] - 1)
              for a, b in zip(rows, rows[1:])]
@@ -217,15 +217,15 @@ def account(at: drift.Places | None = None, look: drift.Look | None = None) -> d
             "alpha_t": round(a / se, 2) if se > 1e-12 else None}
 
 
-def summary(at: drift.Places | None = None, look: drift.Look | None = None) -> dict:
+def summary(at: strategy.Places | None = None, look: strategy.Look | None = None) -> dict:
     """The account against SPY, then each agent's choices against the ones it didn't make."""
-    at = at or drift.Places()
+    at = at or strategy.Places()
     by = {r["id"]: r for r in reads.all_reads(at.reads)}
-    finds = {f"{f['date']}/{f['symbol']}": f for f in drift.load("finds", at)}
-    decided = {d["read"]: d for d in drift.load("decisions", at)}
-    log = drift.load("followed", at)
+    finds = {f"{f['date']}/{f['symbol']}": f for f in strategy.load("finds", at)}
+    decided = {d["read"]: d for d in strategy.load("decisions", at)}
+    log = strategy.load("followed", at)
     rows = {(r["id"], r["sessions"]): r["vs_spy_pct"] for r in log if r["vs_spy_pct"] is not None}
-    ret = {i: v for (i, h), v in rows.items() if h == drift.HOLD and "#" not in i}
+    ret = {i: v for (i, h), v in rows.items() if h == strategy.HOLD and "#" not in i}
     table = lambda ids, test, of=ret: [(i[:10], test(i), of[i]) for i in ids]
     found, read = ([i for i in ret if i in d] for d in (finds, by))
     judged = {i.removesuffix("#decided"): v for (i, _), v in rows.items() if i.endswith("#decided")}
@@ -234,8 +234,8 @@ def summary(at: drift.Places | None = None, look: drift.Look | None = None) -> d
     chances = [(decided[i]["p_beats_spy"], v > 0) for i, v in judged.items()]
     ended = {i: v for (i, _), v in rows.items() if "#" in i and not i.endswith("#decided")}
     both = {i: (decided[i]["verdict"], decided[i]["other"]["verdict"]) for i in judged
-            if decided[i].get("other") and decided[i]["agent"] == drift.AGENTS[0]}
-    ways = drift.load("trades", at)
+            if decided[i].get("other") and decided[i]["agent"] == strategy.AGENTS[0]}
+    ways = strategy.load("trades", at)
     picked = [i for i in found if finds[i]["picked"]]
     return {
         "account": account(at, look),
@@ -251,10 +251,10 @@ def summary(at: drift.Places | None = None, look: drift.Look | None = None) -> d
                       for m in range(1, 6) if any(by[i]["materiality"] == m for i in read)}},
         "finder": {"chosen": _group(table(found, lambda i: finds[i]["picked"])),
                    **{s: _group(table(picked, lambda i, s=s: finds[i]["source"] == s))
-                      for s in drift.SOURCES if any(finds[i]["source"] == s for i in picked)}},
+                      for s in strategy.SOURCES if any(finds[i]["source"] == s for i in picked)}},
         "reviewer": {tag: _group([(i[:10], True, v) for i, v in ended.items() if i.endswith("#" + tag)])
                      for tag in ("sold", "in", "extended", "not_extended")},
         "exits": {"all": _ways_out(ways), "stopped_out": _ways_out([r for r in ways if r["why"].startswith("safety stop")]),
-                  "held_past_20": _ways_out([r for r in ways if r["sessions"] > drift.HOLD])},
+                  "held_past_20": _ways_out([r for r in ways if r["sessions"] > strategy.HOLD])},
         "still_running": len(followed(at)) - len(ret) - len(judged) - len(ended),
         "never_priced": sum(r["vs_spy_pct"] is None for r in log)}

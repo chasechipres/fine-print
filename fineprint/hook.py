@@ -8,7 +8,7 @@ post: PostToolUse. Records placed orders in private/state/ledger.jsonl, which th
       account's value from get_portfolio in private/state/account.json, which the percentage limits read.
       When get_equity_orders shows one of today's opening orders cancelled (or rejected)
       unfilled, it appends a release row, so the daily caps stop counting money that was never spent.
-ran:  SubagentStop and StopFailure (it ended on an error), for the two agents that decide. Logs which model each really ran on (drift.ran_on). It never stops
+ran:  SubagentStop and StopFailure (it ended on an error), for the two agents that decide. Logs which model each really ran on (strategy.ran_on). It never stops
       an agent: when it can't tell, the decision says so.
 """
 
@@ -209,7 +209,7 @@ def pre(event: dict) -> None:
         return _decide("deny", f"unrecognized Robinhood tool {tool}; map it in fineprint/hook.py first")
     if paper.active():
         return _decide("deny", "paper trading is on (private/state/paper_account.json): the strategy "
-                               "buys with `fp drift buy`; real orders stay off until the owner ends paper trading")
+                               "buys with `fp buy`; real orders stay off until the owner ends paper trading")
     try:
         order = normalize(tool, args)
     except Exception as e:
@@ -265,9 +265,10 @@ def post(event: dict) -> None:
 def ran(event: dict) -> None:
     """Log the models a finished agent's replies came from, as its transcript names them. The event's own `model` is only
     the one that was asked for, so it's not used."""
-    from . import drift
+    from . import strategy
 
-    if event.get("agent_type") not in drift.AGENTS:
+    agent = strategy.RENAMED.get(event.get("agent_type"), event.get("agent_type"))
+    if agent not in strategy.AGENTS:
         return
     models = set()
     try:
@@ -280,7 +281,7 @@ def ran(event: dict) -> None:
     except (KeyError, OSError, ValueError):
         pass  # no transcript to read: the decision then shows no model
     # "<synthetic>" is Claude Code's own error text, not a model
-    drift.ran_on(event["agent_type"], sorted(m for m in models if m and not m.startswith("<")), guardrails.now_et())
+    strategy.ran_on(agent, sorted(m for m in models if m and not m.startswith("<")), guardrails.now_et())
 
 
 def main(stage: str) -> None:

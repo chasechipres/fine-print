@@ -19,9 +19,14 @@ class Graveyard(unittest.TestCase):
                              kw.get("evidence"), log=self.log, now=datetime.fromisoformat(when))
 
     def test_names_ignore_brackets_and_case(self):
-        self.assertEqual(graveyard.name(" [Drift] "), "drift")
+        self.assertEqual(graveyard.name(" [Fine-print] "), "fine-print")
         with self.assertRaises(ValueError):
             graveyard.name("rm -rf /")
+
+    def test_a_row_under_the_strategys_old_name_still_buries_it(self):
+        self.log.write_text('{"time": "2026-12-29T16:20:00", "setup": "drift", "kind": "retired", "rule": "r", "reason": "x"}\n')
+        self.assertTrue(graveyard.check("fine-print", graveyard.load(self.log))["buried"])
+        self.assertTrue(graveyard.check("[drift]", graveyard.load(self.log))["buried"])
 
     def test_add_logs_the_rule_reason_and_evidence(self):
         row = self.add(evidence="22 entries, 7 wins, -0.3R")
@@ -49,17 +54,17 @@ class Graveyard(unittest.TestCase):
             self.add(reason=" ")
 
     def test_revive_unburies_and_records_when(self):
-        self.add("drift", "retired", rule="setup drawdown stop")
+        self.add("fine-print", "retired", rule="setup drawdown stop")
         with self.assertRaises(ValueError):
-            graveyard.revive("drift", "", log=self.log)
-        graveyard.revive("drift", "new test of 120 trades", log=self.log,
+            graveyard.revive("fine-print", "", log=self.log)
+        graveyard.revive("fine-print", "new test of 120 trades", log=self.log,
                          now=datetime.fromisoformat("2026-12-21T08:00:00"))
         rows = graveyard.load(self.log)
-        self.assertIsNone(graveyard.buried("drift", rows))
-        self.assertEqual(graveyard.revived_at("drift", rows), "2026-12-21T08:00:00")
+        self.assertIsNone(graveyard.buried("fine-print", rows))
+        self.assertEqual(graveyard.revived_at("fine-print", rows), "2026-12-21T08:00:00")
         with self.assertRaises(ValueError):
-            graveyard.revive("drift", "again", log=self.log)
-        self.add("drift", "retired", when="2026-12-28T08:00:00")  # can be buried again after a revive
+            graveyard.revive("fine-print", "again", log=self.log)
+        self.add("fine-print", "retired", when="2026-12-28T08:00:00")  # can be buried again after a revive
         self.assertEqual(graveyard.summary(graveyard.load(self.log))["rows"][0]["burials"], 2)
 
     def test_summary_counts_buried_setups(self):

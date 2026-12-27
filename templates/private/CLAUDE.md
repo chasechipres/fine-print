@@ -17,7 +17,7 @@ accounts, to blocked symbols, or to editing `private/guardrails.toml` or the hoo
 
 - **EDIT** Size and goal: a small ($X,XXX) account funded with money I can afford to lose, aiming for
   growth. Describe your risk appetite here; the limits themselves live in `private/guardrails.toml`.
-- Paper trading only (`fp paper start --cash 5000`): the strategy, Drift, buys shares on paper.
+- Paper trading only (`fp paper start --cash 5000`): the strategy buys shares on paper.
 - **EDIT** Deposits or withdrawals: I'll say when I make one, so the daily loss baseline and the drawdown
   peak can be read correctly.
 

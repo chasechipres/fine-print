@@ -2,7 +2,23 @@
 
 Agents read and judge; code checks, places and measures.
 
-  drift     the strategy: feed|find|facts|decide|buy|review|reviewed|sell|exits|day|summary (paper only)
+The strategy's steps (paper only), in the order CLAUDE.md runs them:
+
+  feed      the market's news by stock
+  find      save the finder's picks
+  facts     what's known about each read that waits for a decision
+  decide    save the decider's answers, or the second opinion's (--second)
+  settle    turn the answers into today's picks
+  buy       buy a pick
+  review    what the reviewer gets
+  reviewed  save its answer
+  sell      sell what the review said to sell
+  exits     stops hit and what's due to be sold
+  day       after the close: raise the stops, log the account, follow every read
+  summary   is it working? each agent against what it turned down
+
+The rest:
+
   news      recent SEC filings and news headlines for a ticker, or one document as text (--text URL)
   read      save a catalyst read (the form), show one, or list a day's
   scan      merge a scan's pages (200 rows each), say when it's short, and why each dropped name was skipped
@@ -66,50 +82,53 @@ def _form(args) -> dict | list:
     return json.loads(Path(args.file).read_text(encoding="utf-8") if args.file else sys.stdin.read())
 
 
-def cmd_drift(args) -> None:
-    """`fp drift`: the strategy's steps, in the order the playbook runs them. Paper only."""
-    from . import drift, guardrails, init, lock, news, outcomes, paper
+STEPS = ("feed", "find", "facts", "decide", "settle", "buy", "review", "reviewed", "sell", "exits", "day", "summary")
 
-    now, sym = guardrails.now_et(), args.what[0] if args.what else ""
+
+def cmd_strategy(args) -> None:
+    """The strategy's steps, `fp feed` to `fp summary`. Paper only."""
+    from . import guardrails, init, lock, news, outcomes, paper, strategy
+
+    now, sym = guardrails.now_et(), getattr(args, "symbol", "").upper()
     try:
-        quotes = paper.parse_quotes(args.quote)
-        if args.action in ("buy", "reviewed", "sell", "exits", "day"):
+        quotes = paper.parse_quotes(getattr(args, "quote", []))
+        if args.cmd in ("buy", "reviewed", "sell", "exits", "day"):
             _writes_paper(init, lock)
-        if args.action in ("buy", "sell") and sym.upper() not in quotes:
-            raise ValueError(f"{args.action} needs a symbol and its live quote: --quote {sym.upper() or 'SYM'}=BID,ASK")
-        if args.action == "feed":
+        if args.cmd in ("buy", "sell") and sym not in quotes:
+            raise ValueError(f"{args.cmd} needs a live quote: --quote {sym}=BID,ASK")
+        if args.cmd == "feed":
             news.load_env()
             out(news.feed(args.hours))
-        elif args.action == "find":
+        elif args.cmd == "find":
             blocked = guardrails.active_blocks(guardrails.load(), now.date())
             form = _form(args)
             for r in form.get("candidates") or []:
                 if str(r.get("symbol", "")).upper() in blocked:
                     raise ValueError(f"{r['symbol']} is blocked: {blocked[r['symbol'].upper()]}")
-            out(drift.find(form, now))
-        elif args.action == "facts":
-            out([drift.same_facts(rid, now) for rid in args.what] if args.what else {"waiting": drift.decidable(now)})
-        elif args.action == "decide":
+            out(strategy.find(form, now))
+        elif args.cmd == "facts":
+            out([strategy.same_facts(rid, now) for rid in args.read] if args.read else {"waiting": strategy.decidable(now)})
+        elif args.cmd == "decide":
             form = _form(args)
-            agent = drift.AGENTS[args.second]
+            agent = strategy.AGENTS[args.second]
             out([{k: d[k] for k in ("symbol", "verdict", "p_beats_spy")}
-                 for d in [drift.decide(f, now, agent=agent) for f in (form if isinstance(form, list) else [form])]])
-        elif args.action == "settle":
+                 for d in [strategy.decide(f, now, agent=agent) for f in (form if isinstance(form, list) else [form])]])
+        elif args.cmd == "settle":
             out([{k: d.get(k) for k in ("date", "symbol", "verdict", "p_beats_spy", "why", "agent", "models",
                                           "instead")}
-                 for d in drift.settle(now)])
-        elif args.action == "buy":
-            out(drift.buy(sym, quotes[sym.upper()], now))
-        elif args.action == "review":
-            out(drift.review_facts(now))
-        elif args.action == "reviewed":
-            out(drift.review(_form(args), now))
-        elif args.action == "sell":
-            out(drift.sell(sym, quotes[sym.upper()], now))
-        elif args.action == "exits":
-            out(drift.run_exits(quotes, now))
-        elif args.action == "day":
-            out({**drift.log_day(now), "followed": outcomes.run(now), "trades": outcomes.trades(now)})
+                 for d in strategy.settle(now)])
+        elif args.cmd == "buy":
+            out(strategy.buy(sym, quotes[sym], now))
+        elif args.cmd == "review":
+            out(strategy.review_facts(now))
+        elif args.cmd == "reviewed":
+            out(strategy.review(_form(args), now))
+        elif args.cmd == "sell":
+            out(strategy.sell(sym, quotes[sym], now))
+        elif args.cmd == "exits":
+            out(strategy.run_exits(quotes, now))
+        elif args.cmd == "day":
+            out({**strategy.log_day(now), "followed": outcomes.run(now), "trades": outcomes.trades(now)})
         else:
             out(outcomes.summary())
     except (ValueError, FileNotFoundError) as e:
@@ -379,15 +398,27 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    dr = sub.add_parser("drift", help="the strategy, step by step (paper only): feed, find, facts, decide, settle, buy, "
-                                      "review, reviewed, sell, exits, day, summary")
-    dr.add_argument("action", choices=["feed", "find", "facts", "decide", "settle", "buy", "review", "reviewed", "sell",
-                                       "exits", "day", "summary"])
-    dr.add_argument("what", nargs="*", help="facts: read ids (none: which are waiting); buy, sell: the symbol")
-    dr.add_argument("--file", help="find, decide, reviewed: the agent's answer as JSON (default: stdin)")
-    dr.add_argument("--second", action="store_true", help="decide: this is the second opinion's answer")
-    dr.add_argument("--hours", type=float, default=18, help="feed: how far back to look")
-    dr.add_argument("--quote", action="append", default=[], metavar="SYM=BID,ASK", help="live Robinhood quote (repeat)")
+    answer = argparse.ArgumentParser(add_help=False)
+    answer.add_argument("--file", help="the agent's answer as JSON (default: stdin)")
+    live = argparse.ArgumentParser(add_help=False)
+    live.add_argument("--quote", action="append", default=[], metavar="SYM=BID,ASK", help="live Robinhood quote (repeat)")
+    fd = sub.add_parser("feed", help="the market's news by stock, and which sources failed")
+    fd.add_argument("--hours", type=float, default=18, help="how far back to look")
+    sub.add_parser("find", parents=[answer], help="save the finder's picks and what it left out")
+    fa = sub.add_parser("facts", help="the facts for these reads, or which reads wait for a decision")
+    fa.add_argument("read", nargs="*", help="read ids, YYYY-MM-DD/SYMBOL (none: which are waiting)")
+    dc = sub.add_parser("decide", parents=[answer], help="save the decider's answers")
+    dc.add_argument("--second", action="store_true", help="this is the second opinion's answer")
+    sub.add_parser("settle", help="turn today's answers into decisions: the picks, best first")
+    by = sub.add_parser("buy", parents=[live], help="buy a pick, with its exit plan and its stop")
+    by.add_argument("symbol")
+    sub.add_parser("review", help="what the reviewer gets: each holding, its reason and its news")
+    sub.add_parser("reviewed", parents=[answer], help="save the reviewer's answer")
+    sl = sub.add_parser("sell", parents=[live], help="sell what today's review said to sell")
+    sl.add_argument("symbol")
+    sub.add_parser("exits", parents=[live], help="splits, stops hit and what's due; sells what has a quote")
+    sub.add_parser("day", help="after the close: raise the stops, log the account, follow every read")
+    sub.add_parser("summary", help="is it working? each agent's choices against the ones it didn't make")
 
     nw = sub.add_parser("news", help="recent SEC filings and headlines for a ticker, or one document as text")
     nw.add_argument("symbol", nargs="?", default="")
@@ -435,7 +466,7 @@ def main() -> None:
     gy.add_argument("action", choices=["add", "check", "list", "setups", "revive"],
                     help="add: bury a setup or idea; check: is it buried, and its history; list: every setup; "
                          "setups: each paper setup's drawdown against its limit; revive: the owner brings one back")
-    gy.add_argument("setup", nargs="?", default="", help="the setup's thesis tag (drift), or a short idea name")
+    gy.add_argument("setup", nargs="?", default="", help="the setup's thesis tag (fine-print), or a short idea name")
     gy.add_argument("--kind", choices=["rejected", "retired"], default="rejected",
                     help="add: rejected (tested or proposed, turned down) or retired (traded, then stopped)")
     gy.add_argument("--rule", help="add: the test or review that rejected it (e.g. 'weekly review 2026-12-18')")
@@ -485,7 +516,10 @@ def main() -> None:
     h = sub.add_parser("hook")
     h.add_argument("stage", choices=["pre", "post", "ran"])
 
-    args = p.parse_args()
+    # These steps used to be `fp drift ...`: a session that started before the rename still sells and moves stops with that.
+    # Only the steps: `fp drift*` is on the allow list, and `fp peak reset` and the like must not be reachable through it.
+    old = sys.argv[1:2] == ["drift"] and sys.argv[2:3] and sys.argv[2] in STEPS
+    args = p.parse_args(sys.argv[2:] if old else None)
     if args.cmd == "hook":
         from . import hook
         return hook.main(args.stage)
@@ -503,7 +537,7 @@ def main() -> None:
         p.error("read show needs a symbol")
     if args.cmd == "wash" and args.action == "add" and (not args.symbol or args.loss is None):
         p.error("wash add needs a symbol and --loss")
-    {"drift": cmd_drift, "news": cmd_news, "read": cmd_read,
+    {**dict.fromkeys(STEPS, cmd_strategy), "news": cmd_news, "read": cmd_read,
      "graveyard": cmd_graveyard, "quant": cmd_quant, "rank": cmd_rank, "scan": cmd_scan, "blocks": cmd_blocks,
      "wash": cmd_wash, "record": cmd_record,
      "lock": cmd_lock, "peak": cmd_peak, "init": cmd_init,

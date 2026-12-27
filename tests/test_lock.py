@@ -39,11 +39,11 @@ class Lock(unittest.TestCase):
         from fineprint import init, paper
 
         start = argparse.Namespace(action="start", cash=1500, restart=True)
-        exits_ = argparse.Namespace(action="exits", what=[], quote=[])
+        exits_ = argparse.Namespace(cmd="exits", quote=[])
         with mock.patch.object(lock, "LOCK", self.path), mock.patch.object(lock, "machine", lambda: "laptop"), \
                 mock.patch.object(init, "remote", lambda p: ""):  # never pull the real private repo in a test
             lock.acquire(self.path, "vm")
-            for cmd, a in ((fineprint.cmd_paper, start), (fineprint.cmd_drift, exits_)):
+            for cmd, a in ((fineprint.cmd_paper, start), (fineprint.cmd_strategy, exits_)):
                 with self.assertRaisesRegex(SystemExit, "vm holds the session lock"):
                     cmd(a)
             with mock.patch.object(paper, "load", lambda: None), mock.patch.object(paper, "summary", lambda s: {}), \

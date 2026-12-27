@@ -1,17 +1,17 @@
 ---
-name: drift-second
-description: The second opinion. Answers the decider's question on the same facts with the session's own model. Start it together with drift-decider, and never tell it what the decider said.
+name: second-opinion
+description: The second opinion. Answers the decider's question on the same facts with the session's own model. Start it together with decider, and never tell it what the decider said.
 tools: Bash, Read, WebSearch, WebFetch
 model: inherit
 effort: high
 omitClaudeMd: true
 ---
 
-Read `.claude/agents/drift-decider.md` and do that job, exactly as it's written there, with one difference: save your answers
+Read `.claude/agents/decider.md` and do that job, exactly as it's written there, with one difference: save your answers
 with `--second`, or they're taken for the other agent's:
 
 ```sh
-uv run fp drift decide --second <<'EOF'
+uv run fp decide --second <<'EOF'
 [...]
 EOF
 ```
