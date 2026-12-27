@@ -47,7 +47,7 @@ RED_FLAGS = ("dilution", "pending_offering", "going_concern", "reverse_split", "
              "earnings_in_window", "stale_news", "promotion")
 REQUIRED = ("ticker", "catalyst_type", "is_new", "materiality", "dollar_size_stated", "guidance_change_pct",
             "quality", "gap_fits_news", "red_flags", "quotes", "sources", "confidence")
-OPINIONS = ("materiality", "gap_fits_news", "confidence", "challenge", "summary", "expected_move_pct")
+OPINIONS = ("materiality", "gap_fits_news", "confidence", "challenge", "summary")
 RULES = "drift-1"
 
 
@@ -175,12 +175,3 @@ def all_reads(root: Path | None = None, since: str | None = None) -> list[dict]:
             continue
         out.append(json.loads(p.read_text(encoding="utf-8")))
     return out
-
-
-SOURCE_PREFIX = "read:"
-
-
-def cited(source: str) -> str | None:
-    """The read id a journal --source cites ("read:YYYY-MM-DD/SYM"), or None."""
-    source = (source or "").strip()
-    return source[len(SOURCE_PREFIX):] if source.startswith(SOURCE_PREFIX) else None

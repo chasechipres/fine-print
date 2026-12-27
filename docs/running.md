@@ -33,7 +33,7 @@ uv run fp read list                             # today's reads
 uv run fp paper status                          # the paper account
 uv run fp paper costs                           # what the fills cost
 uv run fp quant                                 # is the paper record more than luck?
-uv run fp graveyard check vwap                  # was this idea dropped before, and why?
+uv run fp graveyard check NAME                  # was this idea dropped before, and why?
 uv run fp graveyard setups                      # the strategy's drawdown against its stop
 uv run fp blocks                                # blocked symbols, limits, today's orders
 uv run fp site status                           # closed paper trades waiting to publish (needs INGEST_TOKEN)
@@ -102,7 +102,7 @@ uv run fp lock release && uv run fp sync -m "handoff"
   symbol, side, cost and order id).
 - **Shared plans, reads and paper account.** Exit plans, today's reads and `state/paper_account.json` sync too.
   A private folder made before the paper account synced gets it added to its `.gitignore` allow-list by its next
-  `fp sync`. So do the logs in `private/logs/`.
+  `fp sync`. So does every log in `private/logs/`.
 - **Local on purpose:** `private/state/account.json` (account values), so each machine keeps its own drawdown peak,
   and `private/state/site_sent.json` (which fills `fp sync` has published; a resend is stored once anyway).
 - **Time zones:** cron uses each machine's clock. If they differ, say so in `private/CLAUDE.md`.
@@ -126,8 +126,7 @@ uv run fp lock release && uv run fp sync -m "handoff"
 | `private/logs/graveyard.jsonl` | ideas turned down or stopped, with the reason |
 | `private/notes/reviews/` | weekly reviews, and the rule changes Claude proposes |
 
-The logs of the strategies dropped on 2026-12-26 (`shadow.jsonl`, `books.jsonl`, `options.jsonl` and others) stay where they are. Nothing
-writes to them any more.
+Any other file in `private/logs/` is an older record. It stays there and keeps syncing.
 
 Only exits logged with a P/L count, so skipped ideas and open positions can't inflate the record. Refresh it any
 time with `uv run fp record --readme --account-value 1000`, or ask Claude "how am I doing this week?"

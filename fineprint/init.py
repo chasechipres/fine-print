@@ -20,16 +20,8 @@ from . import paths
 
 # Files under the ignored state/ and logs/ that every machine needs. `sync` un-ignores any of them an older
 # .gitignore still hides (init never overwrites it), so the paper account or a plan never stays on one machine.
-SYNCED = ("logs/finds.jsonl", "logs/facts.jsonl", "logs/answers.jsonl", "logs/decisions.jsonl", "logs/reviews.jsonl", "logs/stops.jsonl",
-          "logs/refused.jsonl", "logs/account.jsonl", "logs/followed.jsonl", "logs/trades.jsonl",
-          "state/plans.json", "state/ledger.jsonl", "state/session.lock", "state/paper_account.json",
-          "logs/journal.jsonl", "logs/wash_sales.jsonl", "logs/fades.jsonl", "logs/afterhours.jsonl",
-          "logs/vwap.jsonl", "logs/winprob.jsonl", "logs/options.jsonl",
-          # The record of the strategies dropped on 2026-12-26: nothing writes these any more, and nothing removes them.
-          "logs/outcomes.jsonl",
-          "logs/shadow.jsonl", "logs/books.jsonl", "logs/drops.jsonl", "logs/gamma.jsonl", "logs/liquidity.jsonl",
-          "logs/graveyard.jsonl")
-LOCAL_LOGS = ("logs/monitor.jsonl",)  # each machine's own, from the old watcher
+SYNCED = ("state/plans.json", "state/ledger.jsonl", "state/session.lock", "state/paper_account.json")
+SYNCED_LOGS = "logs/*.jsonl"  # every log: they're the record, the ones nothing writes any more included
 REPO_NAME = "fine-print-private"  # every user's private repo, under their own GitHub account
 AUTO = "auto"  # --clone with no URL: <gh user>/REPO_NAME
 
@@ -180,8 +172,10 @@ def two_writers(error: str, private: Path = paths.PRIVATE) -> bool:
 
 
 def unignore_synced(private: Path) -> list[str]:
-    """Add a `!path` line to private/.gitignore for each SYNCED file it still ignores. Returns those added."""
-    added = [r for r in SYNCED if git("check-ignore", "-q", "--no-index", r, cwd=private, check=False).returncode == 0]
+    """Add a `!path` line to private/.gitignore for each synced file or pattern it still ignores. Returns those added."""
+    probe = {**{r: r for r in SYNCED}, SYNCED_LOGS: "logs/any-log.jsonl"}  # what stands for each: a name no line lists
+    added = [r for r, f in probe.items()
+             if git("check-ignore", "-q", "--no-index", f, cwd=private, check=False).returncode == 0]
     if added:
         gi = private / ".gitignore"
         text = gi.read_text(encoding="utf-8") if gi.exists() else ""

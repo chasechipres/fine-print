@@ -25,8 +25,7 @@ ACCOUNT = paths.STATE / "account.json"
 ORDER_TOOLS = {"place_equity_order"}
 READ_PREFIXES = ("get_", "search", "review_", "preview_")
 HARMLESS = {
-    "add_to_watchlist", "remove_from_watchlist", "add_option_to_watchlist", "remove_option_from_watchlist",
-    "create_watchlist", "update_watchlist", "follow_watchlist", "unfollow_watchlist",
+    "add_to_watchlist", "remove_from_watchlist", "create_watchlist", "update_watchlist", "follow_watchlist", "unfollow_watchlist",
     "create_alert", "update_alert", "delete_alert", "mark_alerts_read",
     "create_scan", "update_scan_config", "update_scan_filters", "run_scan",
     "add_legend_indicator", "update_legend_indicator", "remove_legend_indicator", "set_legend_chart_settings",

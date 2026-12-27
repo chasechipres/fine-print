@@ -175,12 +175,6 @@ class Push(Base):
         self.assertEqual(self.push(fake)["pending"], 0)
         self.assertEqual(fake.calls, [])
 
-    def test_a_negative_spread_fill_is_not_sent(self):
-        self.write(account(filled(1, AMD, "buy", 1, 0.50, START), filled(2, AMD, "sell", 1, -0.05, START)))
-        fake = Fake()
-        res = self.push(fake)
-        self.assertEqual((res["sent"], res["rejected"], len(fake.calls)), (1, 1, 1))
-
     def test_a_run_sends_at_most_the_limit(self):
         self.write(account(*CLOSED))
         res = self.push(Fake(), limit=1)

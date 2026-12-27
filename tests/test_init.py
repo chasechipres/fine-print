@@ -1,3 +1,4 @@
+import fnmatch
 import json
 import os
 import re
@@ -151,37 +152,37 @@ class Sync(Base):
 
     def test_every_synced_file_is_tracked(self):
         self.init()
-        for rel in init.SYNCED:
+        files = {*init.SYNCED, "logs/decisions.jsonl", "logs/an-older-record.jsonl"}
+        for rel in files:
             (self.private / rel).parent.mkdir(parents=True, exist_ok=True)
             (self.private / rel).write_text("[]")
         (self.private / "state" / "account.json").write_text("{}")
         self.assertNotIn("unignored", init.sync("t", private=self.private))
         tracked = subprocess.run(["git", "ls-files"], cwd=self.private, capture_output=True, text=True,
                                  env=init.clean_env()).stdout.split()
-        self.assertTrue(set(init.SYNCED) <= set(tracked))
+        self.assertTrue(files <= set(tracked))
         self.assertNotIn("state/account.json", tracked)
 
-    def test_every_log_is_synced_or_named_local(self):
+    def test_every_log_the_code_writes_fits_the_synced_pattern(self):
         code = "".join(p.read_text(encoding="utf-8") for p in (paths.ROOT / "fineprint").glob("*.py"))
         logs = {f"logs/{n}" for n in re.findall(r'LOGS / "([\w.]+)"', code)}
-        logs |= {f"logs/{n}.jsonl" for n in re.findall(r'_append\("(\w+)"', code)}
-        self.assertIn("logs/decisions.jsonl", logs)
-        self.assertEqual(logs - set(init.SYNCED) - set(init.LOCAL_LOGS), set())
+        self.assertIn("logs/journal.jsonl", logs)
+        self.assertEqual([n for n in logs if not fnmatch.fnmatch(n, init.SYNCED_LOGS)], [])
 
     def test_an_older_gitignore_gets_the_missing_files_unignored(self):
         self.init()
         gi = self.private / ".gitignore"
         gi.write_text("state/*\n!state/plans.json\nlogs/*\n!logs/journal.jsonl")  # before the paper account synced
-        for rel in ("state/paper_account.json", "logs/wash_sales.jsonl"):
+        for rel in ("state/paper_account.json", "logs/an-older-record.jsonl"):
             (self.private / rel).parent.mkdir(parents=True, exist_ok=True)
             (self.private / rel).write_text("[]")
         res = init.sync("t", private=self.private)
         self.assertIn("state/paper_account.json", res["unignored"])
-        self.assertIn("logs/wash_sales.jsonl", res["unignored"])
+        self.assertIn(init.SYNCED_LOGS, res["unignored"])
         self.assertNotIn("state/plans.json", res["unignored"])
         tracked = subprocess.run(["git", "ls-files"], cwd=self.private, capture_output=True, text=True,
                                  env=init.clean_env()).stdout.split()
-        self.assertTrue({"state/paper_account.json", "logs/wash_sales.jsonl"} <= set(tracked))
+        self.assertTrue({"state/paper_account.json", "logs/an-older-record.jsonl"} <= set(tracked))
         self.assertEqual(init.unignore_synced(self.private), [])  # idempotent
 
 

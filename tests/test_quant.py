@@ -7,14 +7,13 @@ import fineprint
 from fineprint import drift, quant
 
 
-def journal(pcts, tag="inplay", start=0):
+def journal(pcts, tag="drift", start=0):
     """A trade and its exit per P/L %, each on its own minute, tagged with `tag` (None for no tag)."""
     out = []
     for i, pct in enumerate(pcts, start):
         t = f"2026-12-{i // 1440 % 28 + 1:02d}T{i // 60 % 24:02d}:{i % 60:02d}"
         thesis = f"[{tag}] gap on news" if tag else "gap on news"
-        out.append({"time": t + ":00", "symbol": f"S{i}", "action": "trade", "thesis": thesis, "paper": True,
-                    "type": "call"})
+        out.append({"time": t + ":00", "symbol": f"S{i}", "action": "trade", "thesis": thesis, "paper": True})
         out.append({"time": t + ":30", "symbol": f"S{i}", "action": "exit", "pnl": pct, "pnl_pct": pct,
                     "paper": True})
     return out
@@ -30,11 +29,11 @@ class TriesBar(unittest.TestCase):
         for n, bar in ((1, 1.64), (10, 2.57), (100, 3.28), (1000, 3.88), (10000, 4.41)):
             self.assertAlmostEqual(quant.tries_bar(n), bar, places=2)
 
-    def test_counts_graveyard_tags_dropped_ideas_and_extra(self):
-        rows = [{"setup": "vwap", "kind": "rejected"}, {"setup": "gap fill", "kind": "rejected"}]
+    def test_counts_graveyard_tags_earlier_ideas_and_extra(self):
+        rows = [{"setup": "round numbers", "kind": "rejected"}, {"setup": "gap fill", "kind": "rejected"}]
         got = quant.ideas(journal([10.0], tag="drift"), rows, extra=3)
-        self.assertEqual(got["names"], sorted({*quant.DROPPED, "drift", "gap fill"}))
-        self.assertEqual(got["n"], len(quant.DROPPED) + 2 + 3)
+        self.assertEqual(got["names"], ["drift", "gap fill", "round numbers"])
+        self.assertEqual(got["n"], 3 + quant.EARLIER_IDEAS + 3)
 
     def test_the_size_it_judges_is_the_bots(self):
         self.assertEqual(quant.BOT_SIZE, 100 / drift.SLOTS)
@@ -84,18 +83,18 @@ class Report(unittest.TestCase):
     def test_too_few_trades_never_pass(self):
         rep = report(journal([100.0, 90.0, 80.0, -20.0] * 10))  # 40 strong trades
         s = rep["setups"][0]
-        self.assertEqual(s["setup"], "inplay")
+        self.assertEqual(s["setup"], "drift")
         for c in quant.CHECKS:
             self.assertEqual(s[c]["verdict"], "too few", c)
         self.assertIn("40 of 100 trades", s["overall"])
 
     def test_one_setup_has_no_separate_all_row(self):
-        self.assertEqual([s["setup"] for s in report(journal([10.0, -5.0]))["setups"]], ["inplay"])
+        self.assertEqual([s["setup"] for s in report(journal([10.0, -5.0]))["setups"]], ["drift"])
 
     def test_all_covers_untagged_and_every_setup(self):
         entries = journal([10.0, -5.0]) + journal([20.0], tag="trial", start=10) + journal([5.0], tag=None, start=20)
         setups = {s["setup"]: s["trades"] for s in report(entries)["setups"]}
-        self.assertEqual(setups, {"all": 4, "inplay": 2, "trial": 1})
+        self.assertEqual(setups, {"all": 4, "drift": 2, "trial": 1})
 
     def test_a_strong_large_record_passes_and_a_flat_one_is_luck(self):
         strong = report(journal([150.0, 120.0, -40.0] * 40))["setups"][0]  # 120 trades, large edge
@@ -109,8 +108,8 @@ class Report(unittest.TestCase):
 
     def test_sealed_needs_the_same_sign_as_the_earlier_test(self):
         entries = journal([150.0, 120.0, -40.0] * 40)
-        self.assertEqual(report(entries, before={"[inplay]": 57})["setups"][0]["sealed"]["verdict"], "pass")
-        self.assertEqual(report(entries, before={"inplay": -3})["setups"][0]["sealed"]["verdict"], "fail")
+        self.assertEqual(report(entries, before={"[drift]": 57})["setups"][0]["sealed"]["verdict"], "pass")
+        self.assertEqual(report(entries, before={"drift": -3})["setups"][0]["sealed"]["verdict"], "fail")
 
     def test_size_judged_at_the_bots_risk_against_the_drawdown_pause(self):
         s = report(journal([100.0, -100.0, 100.0, -100.0, 100.0] * 24), max_dd=30.0)["setups"][0]

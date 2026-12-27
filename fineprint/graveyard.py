@@ -4,7 +4,7 @@ and why, so a dead idea isn't quietly tested again later and taken for a new one
 Candidate trades aren't logged here: the stocks an agent passed on are in its own log (drift.py). The graveyard is for the setups and ideas behind them:
 
     rejected   an idea that was tested or proposed and turned down (a rule change the owner declined at a weekly
-               review, a shadow strategy like fades or the VWAP entry judged after its sample): `fp graveyard add`
+               review): `fp graveyard add`
     retired    a setup that traded and was stopped: by hand (`fp graveyard add --kind retired`), or by the setup
                drawdown stop (setupstop.py), which writes the row itself when it refuses an entry
     revived    the owner's call to bring a buried setup back (`fp graveyard revive`); its drawdown then counts again
@@ -29,10 +29,10 @@ NAME_RE = re.compile(r"^[a-z][a-z0-9 _-]*$")
 
 
 def name(setup: str) -> str:
-    """A setup's name as the graveyard keys it: "[inplay]", "inplay" and " InPlay " are the same setup."""
+    """A setup's name as the graveyard keys it: "[drift]", "drift" and " Drift " are the same setup."""
     n = setup.strip().strip("[]").strip().lower()
     if not NAME_RE.match(n):
-        raise ValueError(f"bad setup name {setup!r}: letters, digits, spaces, - and _ (a thesis tag like inplay)")
+        raise ValueError(f"bad setup name {setup!r}: letters, digits, spaces, - and _ (a thesis tag like drift)")
     return n
 
 

@@ -83,10 +83,6 @@ class Store(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no read"):
             reads.load("2026-12-02/NVDA", self.root)
 
-    def test_cited(self):
-        self.assertEqual(reads.cited(" read:2026-12-02/ORCL"), "2026-12-02/ORCL")
-        self.assertIsNone(reads.cited("https://x.com/a/status/1"))
-
     def test_windows_device_names_get_an_underscore(self):
         for sym in ("CON", "PRN", "AUX", "NUL", "COM1", "COM9", "LPT1", "LPT9"):
             self.assertEqual(reads.path_for(f"2026-12-07/{sym}", self.root).name, f"{sym}_.json")

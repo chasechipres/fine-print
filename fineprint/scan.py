@@ -1,4 +1,4 @@
-"""Every row of a pre-market scan, and why each name was dropped before the reads.
+"""Every row of one of the finder's scans, and why a name was skipped.
 
 Robinhood's `preview_scan` returns at most 200 rows (its `total_items` says how many matched), sorted by the last
 price, highest first. On 2026-12-17 the large-cap scan matched 369 names and returned 200, so the 169 cheapest
