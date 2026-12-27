@@ -55,8 +55,9 @@ flowchart TD
     D -->|pass| K["logged with its reason,<br/>followed like the buys"]
     D -->|"under 2 picks, once"| M["search wider,<br/>read the closest deeper"]
     M --> D
-    D -->|"still none"| W["the best pass,<br/>logged as a weak pick"]
+    D -->|"still none"| W["the best pass, if it's close<br/>logged as a weak pick"]
     W --> B
+    W -->|"nothing close"| C
     D -->|buy| B["buy in the last hour<br/>fp settle · buy"]
     B --> C["16:10 record run<br/>raise stops · log the account · fp sync"]
     K --> C

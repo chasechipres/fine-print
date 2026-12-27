@@ -51,9 +51,10 @@ entries until it has today's:
 | Blocked both ways | nothing by default; the template has commented-out examples (index funds you also buy elsewhere, stocks you hold elsewhere) |
 
 Claude can't edit `private/state/`: it's on its deny list, and only `fp` commands change it. Editing the hook
-code (`fineprint/hook.py`, `guardrails.py`, `dailyloss.py`, `exits.py`, `paths.py`), your limits
+code (`fineprint/hook.py`, `guardrails.py`, `dailyloss.py`, `exits.py`, `paths.py`,
+`strategy.py`, `paper.py`, `setupstop.py`, `mine.py`), your limits
 (`private/guardrails.toml`) or `.claude/settings.json` asks you first: read the diff and approve it only when
-you asked for that change. A force-push asks first too (for cleaning up a branch); GitHub still refuses any
+you asked for that change. So does starting the paper account over (`fp paper start`). A force-push asks first too (for cleaning up a branch); GitHub still refuses any
 force-push to `main`.
 
 ## Exits
