@@ -507,6 +507,46 @@ class Exits(Case):
         self.go(d[4])
         self.assertEqual(self.exits()["did"][0]["price"], 110.5)
 
+    def test_a_raised_stop_never_counts_against_an_earlier_day(self):
+        """A stock that climbs has early prices below its later stops. Each day counts only against the stop it had."""
+        closes = (101.0, 105.0, 112.0, 121.0, 122.0, 123.0, 124.0)
+        days = [sessions.after(DAY, n + 1) for n in range(len(closes))]
+        self.look.bars = {"ORCL": {k: v for d, c in zip(days, closes) for k, v in bar(d, open=c, low=c - 4, close=c).items()}}
+        for d in days:
+            for hhmm in ("13:05", "16:15"):
+                self.go(d, hhmm)
+                self.exits()
+                self.assertIn("ORCL", self.held(), f"sold on {d}")
+        plan = exits.open_plans(exits.load(self.at.plans))[0]
+        self.assertEqual(plan["stop"], 105.4)  # 15% under 124
+        self.assertEqual([exits.stop_on(plan, d.isoformat()) for d in (DAY, *days)], [75.0, 75.0, 75.75, 78.75, 84.0, 102.85, 103.7, 104.55])
+        # and the stop still works: the next day's low is measured against that day's own level
+        last = sessions.after(days[-1], 1)
+        self.look.bars["ORCL"].update(bar(last, open=110.0, low=105.0, close=106.0))
+        self.go(last)
+        self.assertEqual((self.exits()["did"][0]["price"], self.held()), (105.4, {}))
+
+    def test_a_dip_that_recovered_isnt_a_stop_later(self):
+        closes = (90.0, 83.0, 95.0, 111.0, 112.0, 113.0)
+        days = [sessions.after(DAY, n + 1) for n in range(len(closes))]
+        self.look.bars = {"ORCL": {k: v for d, c in zip(days, closes) for k, v in bar(d, open=c, low=c - 1, close=c).items()}}
+        for d in days:
+            self.go(d, "16:15")
+            self.exits()
+        self.assertIn("ORCL", self.held())
+
+    def test_a_missed_run_still_sells_at_the_stop_that_day_had(self):
+        d = [sessions.after(DAY, n) for n in range(5)]
+        self.look.bars = {"ORCL": {**bar(d[1], close=110.0), **bar(d[2], open=110.0, low=109.0, close=120.0)}}
+        for day in (d[1], d[2]):
+            self.go(day, "16:10")
+            self.exits()
+        # nobody ran on d[3], when it fell through that day's stop (15% under 120), and on d[4] it's back
+        self.look.bars["ORCL"].update({**bar(d[3], open=115.0, low=101.0, close=118.0), **bar(d[4], open=118.0, low=117.0, close=119.0)})
+        self.go(d[4])
+        sold = self.exits()["did"][0]
+        self.assertEqual((sold["price"], sold["why"]), (102.0, f"safety stop on {d[3]}"))
+
     def test_a_failed_earnings_lookup_uses_the_last_known_date(self):
         self.look.report = sessions.after(DAY, 4)
         self.exits()
@@ -623,6 +663,17 @@ class Reviewer(Case):
         self.look.bars = {"ORCL": bar(self.now.date(), low=70.0)}
         self.go(self.now.date(), "16:10")
         self.assertEqual(self.exits()["did"][0]["price"], 75.0)
+
+    def test_two_raises_in_one_day_leave_that_day_its_own_stop(self):
+        strategy.review(self.answer(raise_stop=95.0), self.now, self.at)
+        self.look.bars = {"ORCL": bar(self.now.date(), low=90.0, close=130.0)}
+        self.go(self.now.date(), "16:10")
+        self.exits()  # the close raises it again, to 15% under 130
+        self.assertEqual(exits.open_plans(exits.load(self.at.plans))[0]["stop"], 110.5)
+        self.go(sessions.after(self.now.date(), 1), "13:05")
+        self.look.bars["ORCL"].update(bar(self.now.date(), open=128.0, low=126.0, close=127.0))
+        self.exits()
+        self.assertIn("ORCL", self.held())
 
     def test_when_the_hold_is_up_it_extends_or_sells(self):
         self.go(sessions.after(DAY, 20))
