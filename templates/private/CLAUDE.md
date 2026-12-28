@@ -38,5 +38,5 @@ accounts, to blocked symbols, or to editing `private/guardrails.toml` or the hoo
 
 ## Anything else
 
-- **EDIT** Add standing preferences here: sectors to avoid, when to notify you, and so on. Delete this line
+- **EDIT** Add standing preferences here: sectors to avoid, how you like a day summed up, and so on. Delete this line
   if there's nothing.

@@ -92,7 +92,7 @@ questions per call):
    values written in each comment in `guardrails.toml`.
 7. **Paper cash:** how much the paper account starts with (`uv run fp paper start --cash <amount>`). The bot trades only on
    paper, and the hook then refuses real orders.
-8. **Anything else** for the "Anything else" section: sectors to avoid, notification preferences (or none).
+8. **Anything else** for the "Anything else" section: sectors to avoid, how they like a day summed up (or none).
 
 Then edit the files:
 

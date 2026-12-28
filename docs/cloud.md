@@ -23,11 +23,10 @@ Max plan, a GitHub account and free Alpaca news keys.
 
 ## Start the trader
 
-In a terminal **inside the remote desktop** (so browser logins land in that Chrome), start a tmux session and
-follow [Setup](setup.md#install):
+In a terminal **inside the remote desktop** (so browser logins land in that Chrome), follow
+[Setup](setup.md#install):
 
 ```sh
-tmux new -s trader
 gh auth login --web --git-protocol https && gh auth setup-git
 git config --global user.name "Your Name" && git config --global user.email "you@example.com"   # fp sync commits
 gh repo clone chasechipres/fine-print && cd fine-print
@@ -42,7 +41,7 @@ claude                                     # then: /login, /setup
   account's number once; ask Claude to look it up with the Robinhood tools instead of typing it. Its drawdown peak
   starts fresh on this machine.
 - **`/setup` adds the `fp-start` alias** to `~/.bashrc`, which a terminal opened before `/setup` hasn't
-  loaded: run `source ~/.bashrc` once there (new terminals and tmux windows pick it up on their own).
+  loaded: run `source ~/.bashrc` once there (new terminals pick it up on their own).
 - **Then the steps only you can do:** `/mcp` → robinhood-trading → Authenticate (it opens in the desktop's
   Chrome), and the news keys: put `FP_SEC_USER_AGENT`, `ALPACA_API_KEY_ID` and `ALPACA_API_SECRET_KEY` in
   `~/fine-print/.env` (git-ignored) with your own editor, then check them with `uv run fp news NVDA --hours 72`.
@@ -90,8 +89,8 @@ systemctl --user list-timers fine-print.timer
 **Coming from a session that scheduled its own runs?** Close it when you start the timer, so both don't do the day. To go back, stop
 the timer (`systemctl --user disable --now fine-print.timer`).
 
-Already trading on another computer? Hand off from it first ([Using more than one machine](running.md#using-more-than-one-machine)), and close
-that session, or stop the timer there, so both don't do the runs.
+Already trading on another computer? Hand off from it first ([Using more than one machine](running.md#using-more-than-one-machine)), and stop
+the timer there, so both don't do the runs.
 
 ## Day to day
 
