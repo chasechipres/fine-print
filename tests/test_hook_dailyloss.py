@@ -50,5 +50,61 @@ class HookDailyLoss(unittest.TestCase):
             paper.record_quotes({"KO": (70.0, 70.1)}, t + timedelta(minutes=9))
             self.assertEqual(list(json.loads(f.read_text())), ["KO"])
 
+    def test_reads_robinhoods_real_format_however_it_arrives(self):
+        # the shape of a real answer (2026-12-22), with made-up numbers
+        quote = {"symbol": "XYZ", "last_trade_price": "40.365000", "venue_last_trade_time": "2026-12-21T20:59:59.930652412Z",
+                 "last_non_reg_trade_price": "41.000000", "adjusted_previous_close": "40.370000", "previous_close": "40.370000",
+                 "bid_price": "40.900000", "venue_bid_time": "2026-12-22T13:59:47.304233554Z", "ask_price": "41.100000",
+                 "venue_ask_time": "2026-12-22T13:59:47.304233554Z", "has_traded": True, "state": "active"}
+        answer = {"data": {"results": [{"symbol": "XYZ", "quote": quote, "close": {"symbol": "XYZ", "date": "2026-12-21", "price": "40.37"}}]},
+                  "guide": "Each entry in results pairs the live quote with the close."}
+        text = json.dumps(answer)
+        for resp in (text, answer, [{"type": "text", "text": text}], {"content": [{"type": "text", "text": text}]}):
+            self.assertEqual(hook.quotes(hook._payload(resp)), {"XYZ": (40.9, 41.1)})
+
+    def test_a_typed_quote_counts_only_while_the_hook_reads_none(self):
+        tmp = Path(tempfile.mkdtemp())
+        t = datetime(2026, 12, 29, 15, 10, tzinfo=guardrails.ET)
+        def ask(answer):
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                hook.post({"tool_name": "mcp__robinhood-trading__get_equity_quotes", "tool_input": {"symbols": ["XYZ"]}, "tool_response": answer})
+            return buf.getvalue()
+        with mock.patch.object(paper, "QUOTES", tmp / "quotes.json"), mock.patch.object(hook, "QUOTE_SAMPLE", tmp / "sample.jsonl"), \
+                mock.patch.object(guardrails, "now_et", lambda: t):
+            paper.record_quotes({"XYZ": (30.0, 30.1)}, t - timedelta(days=1))
+            self.assertIn("--quote SYMBOL=BID,ASK", ask({"prices": [["XYZ", 40.9, 41.1]]}))
+            self.assertEqual(json.loads((tmp / "sample.jsonl").read_text())["answer"], {"prices": [["XYZ", 40.9, 41.1]]})
+            self.assertEqual(paper.quotes(t, typed=["xyz=40.9,41.1"]), {"XYZ": (40.9, 41.1)})
+            for bad in ("XYZ=41.1,40.9", "XYZ=0,1", "XYZ"):
+                with self.assertRaises(ValueError):
+                    paper.quotes(t, typed=[bad])
+            self.assertEqual(ask({"symbol": "XYZ", "bid_price": 41, "ask_price": 41.2}), "")
+            self.assertEqual(paper.quotes(t, typed=["XYZ=1,2"]), {"XYZ": (41.0, 41.2)})
+            self.assertEqual(paper.quotes(t + timedelta(minutes=9), typed=["XYZ=1,2"]), {})  # get a new one
+            self.assertEqual(ask("busy, try again"), "")  # it has read one today: that's not the format
+
+    def test_the_deciding_agents_can_run_only_what_they_need(self):
+        def denied(agent, tool="Bash", **args):
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                hook.agent({"agent_type": agent, "tool_name": tool, "tool_input": args})
+            return bool(buf.getvalue())
+        for ok in ("uv run fp facts", "cd /home/x/fine-print && uv run fp facts 2026-12-28/XYZ 2026-12-28/BRK.B 2>&1",
+                   "uv run fp news --text 'https://a.com/x?b=1&c=2' --from 20000", 'uv run fp news --text "https://a.com/?b=1&c=2"',
+                   "uv run fp decide --second <<'EOF'\n[{\"why\": \"it's up; $5 | more\"}]\nEOF\n"):
+            self.assertFalse(denied("decider", command=ok), ok)
+        for bad in ("cat private/logs/answers.jsonl", "uv run fp read show XYZ", "uv run fp summary", "uv run fp news XYZ",
+                    "uv run fp facts; cat private/logs/answers.jsonl", "uv run fp facts $(cat private/logs/answers.jsonl)",
+                    'uv run fp facts "$(cat x)"', "uv run fp facts\ncat private/logs/answers.jsonl", "uv run fp facts > /tmp/x",
+                    "uv run fp decide <<'EOF'\n[]\nEOF\ncat private/logs/answers.jsonl", "curl https://a.com", ""):
+            for agent in ("decider", "second-opinion"):
+                self.assertTrue(denied(agent, command=bad), bad)
+            self.assertFalse(denied("reader", command=bad))
+            self.assertFalse(denied(None, command=bad))
+        self.assertTrue(denied("decider", "Read", file_path="/x/fine-print/private/logs/answers.jsonl"))
+        for f in ("/x/fine-print/.claude/agents/decider.md", "/home/x/.claude/projects/p/s/tool-results/a.txt"):
+            self.assertFalse(denied("second-opinion", "Read", file_path=f))
+
     def test_exit_still_allowed_when_down(self):
         self.assertEqual(self.decide("sell", 1000, 500)["permissionDecision"], "allow")

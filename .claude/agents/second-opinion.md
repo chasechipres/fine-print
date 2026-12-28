@@ -1,7 +1,7 @@
 ---
 name: second-opinion
 description: The second opinion. Answers the decider's question on the same facts with the session's own model. Start it together with decider, and never tell it what the decider said.
-tools: Bash, Read, WebSearch, WebFetch
+tools: Bash, Read
 model: inherit
 effort: high
 omitClaudeMd: true

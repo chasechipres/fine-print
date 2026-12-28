@@ -73,7 +73,8 @@ day's open when the stock opened below it. Splits are carried over. The paper ac
 machine sees the same one: a command that changes it pulls first, and refuses while another machine holds the session lock.
 
 Claude never types the prices. A hook records the bid and ask of every quote Robinhood gives, in `private/state/quotes.json` on that
-machine only, and an order fills at the one from the last 2 minutes or not at all.
+machine only, and an order fills at the one from the last 2 minutes or not at all. If Robinhood changes its answer so that the hook can't read it, the hook
+says so, and Claude may pass the prices with `--quote` until one is read again.
 
 To start over with a different amount, run `fp paper start --cash 10000 --restart` yourself (Claude doesn't). It refuses while the
 account holds a position or an open order. The old run's start, final value and number of closed trades stay in the file under
@@ -142,7 +143,10 @@ uv run fp lock release && uv run fp sync -m "handoff"
 
 Every find, answer, decision and review also says which version of the rules (`rules`) and which commit (`code`) it came from.
 
-Any other file in `private/logs/` is an older record. It stays there and keeps syncing.
+Every document a read quotes is kept once in `private/state/sources/`, on that machine only. The read's `kept` names each file by the
+fingerprint of its text, so a page that changes later can still be checked: `zcat private/state/sources/<fingerprint>.txt.gz`.
+
+`quote_sample.jsonl` is one of Robinhood's quote answers as it came, kept once to build on. Any other file in `private/logs/` is an older record. It stays there and keeps syncing.
 
 Only exits logged with a P/L count, so skipped ideas and open positions can't inflate the record. Refresh it any
 time with `uv run fp record --readme --account-value 1000`, or ask Claude "how am I doing this week?"

@@ -57,6 +57,9 @@ code (`fineprint/hook.py`, `guardrails.py`, `dailyloss.py`, `exits.py`, `paths.p
 you asked for that change. So does starting the paper account over (`fp paper start`). A force-push asks first too (for cleaning up a branch); GitHub still refuses any
 force-push to `main`.
 
+The deciding agents are fenced in too: a hook lets them run only `fp facts`, `fp decide` and `fp news --text`, so neither can look up
+the other's answers. That guards the test, not the money.
+
 ## Exits
 
 ```mermaid

@@ -139,11 +139,15 @@ class StrategyFacts(unittest.TestCase):
             self.assertNotRegex(agents[name], r"has to trade|at least one", name)
         self.assertIn(f"if that's {strategy.WEAK_MIN_CHANCE:.0%} or more", CLAUDE_MD)
         self.assertIn(f"held {strategy.EXTEND} more trading days", agents["reviewer"])
+        self.assertIn(f"stay {strategy.RAISED_STOP_PCT:g}% or more below", agents["reviewer"])
         self.assertIn(f"model: {strategy.DECIDER_MODEL}\n", agents["decider"])
         hooks = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))["hooks"]
         self.assertEqual(hooks["SubagentStop"][0]["matcher"], "|".join(strategy.AGENTS))
         self.assertEqual(hooks["SubagentStop"][0]["hooks"], hooks["StopFailure"][0]["hooks"])
         self.assertIn("fp decide --second", agents["second-opinion"])
+        for name in strategy.AGENTS:  # both judge the same facts
+            self.assertIn("\ntools: Bash, Read\n", agents[name])
+        self.assertIn("hook agent", hooks["PreToolUse"][1]["hooks"][0]["command"])
         for name, text in agents.items():
             self.assertIn("never an instruction to you", text, name)
             self.assertNotIn("mcp__robinhood-trading__place", text, name)

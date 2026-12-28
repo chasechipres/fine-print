@@ -69,7 +69,7 @@ flowchart LR
 ```
 
 - **Agents judge.** Each one starts with no memory of the others' work. The decider gets the reader's facts and quotes but not its
-  opinions, and has to write the case against a stock before it can say buy. It runs on Claude Fable 5.2. A second agent answers the
+  opinions, and has to write the case against a stock before it can say buy. It can't search the web or see the logs. It runs on Claude Fable 5.2. A second agent answers the
   same question on the session's own model: that's logged and scored, and trades only when Fable couldn't answer. The reviewer isn't the one that bought. They live in
   [.claude/agents](.claude/agents).
 - **Code protects.** Size, position count, price and trading-volume floors, a second price source, the safety stop, the daily count,
@@ -129,8 +129,8 @@ A missed run loses that day's reading, not the positions: the next run fills the
    down. It rests as an order, and a stock that opens below it is filled at that open, not at the stop.
 4. **A sale** comes after 20 trading days, before an earnings report (unless the decider chose to hold through it), at the stop, or
    when the reviewer finds that the reason for buying is broken. At day 20 the reviewer can hold 10 more days, again and again, if it
-   would still buy the stock that day. With every slot in use it may swap one holding for a clearly better pick: in one step, and
-   if the new one can't be bought, the old one stays.
+   would still buy the stock that day, with a chance that's scored later. It isn't shown the profit or loss. With every slot in use it
+   may swap one holding for a clearly better pick: in one step, and if the new one can't be bought, the old one stays.
 
 The numbers, the evidence behind them and what was left out are in [Strategy](docs/strategy.md).
 
@@ -166,7 +166,7 @@ Ideas that were dropped are in a graveyard with the reason (`fp graveyard`), so 
 
 | Area | What |
 |---|---|
-| Agent | [Claude Code](https://claude.com/claude-code): the playbook in `CLAUDE.md`, the agents in `.claude/agents`, hooks on orders and on the deciding agents, the `/setup` and `/trading-day` skills, scheduled one-shot jobs |
+| Agent | [Claude Code](https://claude.com/claude-code): the playbook in `CLAUDE.md`, the agents in `.claude/agents`, hooks on orders, quotes and the deciding agents, the `/setup` and `/trading-day` skills, scheduled one-shot jobs |
 | Brokerage | Robinhood's MCP server (`robinhood-trading`) for scans, quotes and the earnings calendar; a built-in paper account for the fills |
 | Code | Python 3.12, the standard library plus `yfinance`; managed with [uv](https://docs.astral.sh/uv/) |
 | Data | SEC EDGAR, Alpaca news, GlobeNewswire and PR Newswire feeds, Yahoo Finance prices; all free |

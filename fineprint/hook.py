@@ -5,15 +5,20 @@ pre:  PreToolUse. Read/preview tools, cancels and watchlist/alert/scan tools pas
       else is denied or sent to the user (fail closed): an option order, an unknown tool, an unparseable order, or a
       crashing hook never gets through.
 post: PostToolUse. Records every bid and ask from get_equity_quotes (paper.QUOTES): the paper account fills only at those, so
-      nobody types a price. Records placed orders in private/state/ledger.jsonl, which the daily limits read, and each
-      account's value from get_portfolio in private/state/account.json, which the percentage limits read.
+      nobody types a price. When it finds none, it keeps that answer (QUOTE_SAMPLE) and tells the session, which may
+      then pass them. Records placed orders in private/state/ledger.jsonl, which the daily limits read, and each account's value
+      from get_portfolio in private/state/account.json, which the percentage limits read.
       When get_equity_orders shows one of today's opening orders cancelled (or rejected)
       unfilled, it appends a release row, so the daily caps stop counting money that was never spent.
+agent: PreToolUse on Bash and Read. The two agents that decide get the same facts and nothing else: they can run `fp facts`,
+      `fp decide` and `fp news --text` (to open a read's source), not look at the other's answers or the logs. Every other
+      session and agent passes.
 ran:  SubagentStop and StopFailure (it ended on an error), for the two agents that decide. Logs which model each really ran on (strategy.ran_on). It never stops
       an agent: when it can't tell, the decision says so.
 """
 
 import json
+import re
 import sys
 from datetime import date, datetime
 from pathlib import Path
@@ -22,6 +27,7 @@ from . import dailyloss, exits, guardrails, mine, paper, paths
 
 LEDGER = paths.STATE / "ledger.jsonl"
 ACCOUNT = paths.STATE / "account.json"
+QUOTE_SAMPLE = paths.LOGS / "quote_sample.jsonl"  # one answer as it came
 
 ORDER_TOOLS = {"place_equity_order"}
 READ_PREFIXES = ("get_", "search", "review_", "preview_")
@@ -164,6 +170,21 @@ def quotes(answer) -> dict[str, tuple[float, float]]:
     return out
 
 
+def record_quotes(args: dict, resp) -> None:
+    """After get_equity_quotes: keep what can be read. Nothing readable all day means the format isn't what `quotes` knows."""
+    now = guardrails.now_et()
+    got = quotes(_payload(resp))
+    paper.record_quotes(got, now)
+    if paths.ready(QUOTE_SAMPLE) and not (got and QUOTE_SAMPLE.exists()):
+        paths.ensure(QUOTE_SAMPLE.parent)
+        QUOTE_SAMPLE.write_text(json.dumps({"at": now.isoformat(timespec="seconds"), "asked": args, "read": len(got), "answer": resp},
+                                           default=str)[:20_000] + "\n", encoding="utf-8")
+    if not got and not paper.hook_reads(now):
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": (
+            "fp: no bid and ask could be read from this answer, and none has been today. If it shows them, pass them on yourself "
+            "until one is read: --quote SYMBOL=BID,ASK on `fp buy`, `sell`, `swap` and `exits --sell`. Tell the user about it.")}}))
+
+
 def order_id(resp) -> str | None:
     """The placed order's id from the tool response, if there is one."""
     data = (_payload(resp) or {}).get("data")
@@ -256,7 +277,7 @@ def post(event: dict) -> None:
     if name == "get_portfolio":
         return record_portfolio(args, event.get("tool_response"))
     if name == "get_equity_quotes":
-        return paper.record_quotes(quotes(_payload(event.get("tool_response"))), guardrails.now_et())
+        return record_quotes(args, event.get("tool_response"))
     if name == "get_equity_orders":
         if not paths.ready(LEDGER):
             return
@@ -281,6 +302,33 @@ def post(event: dict) -> None:
     paths.ensure(LEDGER.parent)
     with open(LEDGER, "a") as f:
         f.write(json.dumps(entry, default=str) + "\n")
+
+
+# One fp command, from the repo's folder or with a cd first, and at most one quoted heredoc for the answer.
+DECIDER_COMMAND = re.compile(r"(cd \S+ && )?uv run fp (facts|decide|news --text)\b[^\n;|&<>`$()]*"
+                             r"(<<-?\s*'(\w+)'[^\n;|&<>`$()]*\n.*\n\4)?\s*", re.S)
+
+
+def agent(event: dict) -> None:
+    """Refuse what the two deciding agents have no business opening."""
+    from . import strategy
+
+    if event.get("agent_type") not in strategy.AGENTS:
+        return
+    args = event.get("tool_input") or {}
+    if event.get("tool_name") == "Bash":
+        # what's in quotes can't start another command (a link's & is fine), and 2>&1 only merges the output
+        first, *rest = str(args.get("command", "")).strip().split("\n", 1)
+        first = re.sub(r'(?<!<<)(?<!<< )\'[^\']*\'|"[^"$`\\]*"', "x", first.replace("2>&1", ""))
+        ok = DECIDER_COMMAND.fullmatch("\n".join([first, *rest]))
+    else:
+        path = Path(str(args.get("file_path", "")))
+        # a long answer from fp comes back as a file in tool-results
+        ok = path.parts[-3:] == (".claude", "agents", "decider.md") or path.parent.name == "tool-results"
+    if not ok:
+        _decide("deny", "you decide from the facts alone. Run `uv run fp facts`, `uv run fp decide <<'EOF'` or `uv run fp news "
+                        "--text URL` for a source the facts name, one plain command at a time. For a fact that's missing, say so "
+                        "in `open_question`")
 
 
 def ran(event: dict) -> None:
@@ -313,6 +361,8 @@ def main(stage: str) -> None:
             pre(event)
         except Exception as e:  # any bug denies the call rather than letting it through
             _decide("deny", f"hook error {type(e).__name__}: {e}")
+    elif stage == "agent":
+        agent(event)
     elif stage == "ran":
         ran(event)
     else:

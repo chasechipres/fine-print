@@ -56,8 +56,9 @@ def out(obj) -> None:
 
 def cmd_read(args) -> None:
     """`fp read`: save a read, show one, or list a day's."""
-    from . import guardrails, reads
+    from . import guardrails, news, reads
 
+    news.load_env()
     today = guardrails.now_et().date()
     try:
         if args.action == "add":
@@ -68,7 +69,7 @@ def cmd_read(args) -> None:
             if args.symbol and str(form.get("ticker", "")).upper() != args.symbol.upper():
                 sys.exit(f"refused: the form's ticker {form.get('ticker')!r} isn't {args.symbol.upper()}")
             day = date.fromisoformat(args.date) if args.date else today
-            out(reads.save(form, day, replace=args.replace))
+            out(reads.save(form, day, replace=args.replace, check=news.check))
         elif args.action == "show":
             out(reads.load(f"{args.date}/{args.symbol.upper()}" if args.date else reads.latest(args.symbol)))
         else:
@@ -95,7 +96,7 @@ def cmd_strategy(args) -> None:
     try:
         if args.cmd in ("buy", "reviewed", "sell", "swap", "exits", "day"):
             _writes_paper(init, lock)
-        quotes = paper.quotes(guardrails.now_et())  # the ones the hook recorded
+        quotes = paper.quotes(guardrails.now_et(), typed=getattr(args, "quote", ()))  # the ones the hook recorded
         if args.cmd == "feed":
             news.load_env()
             out(news.feed(args.hours))
@@ -169,7 +170,7 @@ def cmd_news(args) -> None:
     news.load_env()
     if args.text:
         try:
-            print(news.document(args.text))
+            print(news.page(news.document(args.text), args.start))
         except Exception as e:
             sys.exit(f"failed: {type(e).__name__}: {e}")
         return
@@ -429,8 +430,8 @@ def main() -> None:
     answer = argparse.ArgumentParser(add_help=False)
     answer.add_argument("--file", help="the agent's answer as JSON (default: stdin)")
     live = argparse.ArgumentParser(add_help=False)
-    # A session on the old rules still passes this. It isn't read: the hook has recorded the real one.
-    live.add_argument("--quote", action="append", default=[], help=argparse.SUPPRESS)
+    live.add_argument("--quote", action="append", default=[], metavar="SYM=BID,ASK",
+                      help="only counts on a day when the hook couldn't read any of Robinhood's quotes")
     fd = sub.add_parser("feed", help="the market's news by stock, and which sources failed")
     fd.add_argument("--hours", type=float, default=18, help="how far back to look")
     fi = sub.add_parser("find", parents=[answer], help="save the finder's picks and what it left out")
@@ -449,7 +450,7 @@ def main() -> None:
     sl = sub.add_parser("sell", parents=[live], help="sell what today's review said to sell")
     sl.add_argument("symbol")
     sl.add_argument("--price", type=float, help="only for a stock that stopped trading: the deal price, or 0.01")
-    sub.add_parser("swap", help="do the swap today's review asked for, both sides or neither")
+    sub.add_parser("swap", parents=[live], help="do the swap today's review asked for, both sides or neither")
     ex = sub.add_parser("exits", parents=[live], help="splits, stops hit and what's due")
     ex.add_argument("--sell", action="store_true", help="also sell what's due and has a fresh quote")
     sub.add_parser("day", help="after the close: raise the stops, log the account, follow every read")
@@ -460,6 +461,7 @@ def main() -> None:
     nw.add_argument("symbol", nargs="?", default="")
     nw.add_argument("--hours", type=float, default=36, help="how far back to look")
     nw.add_argument("--text", metavar="URL", help="fetch this filing or article as plain text instead")
+    nw.add_argument("--from", type=int, default=0, dest="start", metavar="N", help="with --text: start at this character")
 
     rd = sub.add_parser("read", help="catalyst reads: add (a JSON form from --file or stdin), show, list")
     rd.add_argument("action", choices=["add", "show", "list"])
@@ -555,7 +557,7 @@ def main() -> None:
                     help="start (owner only): end the current paper run and start again with --cash")
 
     h = sub.add_parser("hook")
-    h.add_argument("stage", choices=["pre", "post", "ran"])
+    h.add_argument("stage", choices=["pre", "post", "ran", "agent"])
 
     # These steps used to be `fp drift ...`: a session that started before the rename still sells and moves stops with that.
     # Only the steps: `fp drift*` is on the allow list, and `fp peak reset` and the like must not be reachable through it.

@@ -63,7 +63,8 @@ uv run fp sync [-m "msg"] [--pull] | init --check
 
 **Quotes:** `buy`, `sell`, `swap` and `exits --sell` trade at the bid and ask from your last `get_equity_quotes` call, which a hook
 records. They must be under 2 minutes old, so ask for every symbol you're about to trade, then run the commands right away. You
-never type a price.
+never type a price, unless the hook says it can't read Robinhood's answer: then add `--quote SYMBOL=BID,ASK` from that answer. It's
+ignored on a day when the hook has read a quote.
 
 The settings (how long to hold, how many positions, the stops, how many to read) are at the top of `fineprint/strategy.py`.
 The account's hard limits are in `private/guardrails.toml`.
@@ -89,7 +90,8 @@ more with the error; if it fails again, go on without it and say so. A failed fi
 3. `fp sync -m "reads YYYY-MM-DD"` as soon as the first group is saved, before 9:40 ET, and again when all are done.
 4. **Too few?** `fp facts` lists the reads that wait for a decision. Fewer than its `wanted`: start `finder` again with "the
    wider search", then readers for what it returns, and sync. Once is enough here; the afternoon can search again.
-5. Tell the user in one line: how many stocks were found, read, and have real news, and any source that failed.
+5. Ask `get_equity_quotes` for one of the stocks. If the hook says it can't read the answer, there's time to fix it before buying opens.
+6. Tell the user in one line: how many stocks were found, read, and have real news, and any source that failed, quotes included.
 
 ## Afternoon run (13:00 ET): exits, research, decisions, orders
 

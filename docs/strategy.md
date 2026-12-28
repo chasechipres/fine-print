@@ -27,13 +27,14 @@ Each is a separate Claude agent that starts fresh, and each answer is logged wit
 | Agent | Its question | What it can't see |
 |---|---|---|
 | **Finder** | which stocks have news worth reading? It logs the ones it left out too | |
-| **Readers** (several at once, about 6 stocks each) | what does the news say? A fixed form, with a quote behind every fact | what the finder thought of the other stocks |
-| **Decider** | is it a good buy now, for 20 trading days? It writes the case against first | the reader's opinions: it gets the facts, the quotes and what code measured (`fp facts`) |
-| **Second opinion** | the decider's question, on the same facts | the decider's answer |
+| **Readers** (several at once, about 6 stocks each) | what does the news say? A fixed form, with a quote behind every fact. Code looks for each quote in its source and marks the ones it can't find | what the finder thought of the other stocks |
+| **Decider** | is it a good buy now, for 20 trading days? It writes the case against first | the reader's opinions: it gets the facts, the quotes and what code measured (`fp facts`). It can open a read's own sources, and nothing else: no web search, no logs |
+| **Second opinion** | the decider's question, on the same facts | the decider's answer, and all the decider can't see |
 | **Reviewer** | has the reason for holding broken? At day 20: would you buy it today? | the reasoning of the agent that bought it, beyond its one-line reason and its case against |
 
 **Two models on the same question.** The decider runs on Claude Fable 5.2, and the second opinion on the model the session uses.
-Only the decider's answer is traded. Claude Code can move an agent to another model without failing it, when a limit is reached or a
+Only the decider's answer is traded. Neither can search the web, because then they'd judge different facts and the comparison would
+say little: a hook refuses every command but the few they need. Claude Code can move an agent to another model without failing it, when a limit is reached or a
 request is flagged (news about drugs or security can be). So a hook logs the model each one really ran on, and when any of the
 decider's work came from another model, or it gave no answer, the second opinion decides that day (`fp settle`). This needs
 Claude Code 2.1.345 or later, which `claude update` in the start line takes care of. Whether Fable is
@@ -102,7 +103,7 @@ It buys late in the day because the first hour after news has the widest spreads
 
 The stop is there for disasters, so it's wide: drift is slow, and a typical stock swings 15% in 20 days on nothing. It starts **25%
 below the buy**, then follows the **highest close** up at the same distance. Once that close is **20% above the buy**, the stop sits
-**15% below it**. It only moves up, after the close, and the reviewer may raise it further with a written reason. In a simple simulation
+**15% below it**. It only moves up, after the close, and the reviewer may raise it further with a written reason, to no closer than 10% below the price. In a simple simulation
 that catches almost no ordinary stocks, and about one in four of the wildest ones.
 
 A stop rests as an order. If the stock opens below it, the sale is at that open, not at the stop. The bot sees prices from the day's
@@ -112,9 +113,11 @@ day's prices count only against the stop that day had.
 It sells when the first of these happens:
 
 - the stop is hit
-- 20 trading days are up, unless the reviewer extends it. Extending holds **10 more trading days**, then asks again, with no fixed limit
+- 20 trading days are up, unless the reviewer extends it. Extending holds **10 more trading days**, then asks again, with no fixed limit.
+  It takes a chance above 50% to beat SPY over those days, and that chance is scored
 - an earnings report is due before the next close, unless holding through it was chosen
-- the reviewer finds published news that broke the reason for buying, with its source. A lower price alone isn't one
+- the reviewer finds published news that broke the reason for buying, with the link to it. A lower price alone isn't one, and the reviewer
+  isn't shown the profit or loss
 - every slot is in use and a new pick is clearly better, going by the last session's picks that didn't fit: one swap a day at most, and the default is none.
   Both sides happen in one step in the last hour (`fp swap`): if the new stock is refused, the old one stays
 

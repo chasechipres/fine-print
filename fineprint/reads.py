@@ -11,8 +11,11 @@ Form fields (all required; null where the source doesn't say):
     catalyst_type       one of CATALYSTS ("none_found" when nothing explains the move)
     is_new              the information is public for the first time (not a rehash of older news)
     materiality         1-5: 1 noise, 2 minor, 3 real but small, 4 changes the outlook, 5 changes the company
-    dollar_size_stated  a contract or deal gives a dollar figure (null when not a contract or deal)
+    dollar_size_usd     what a contract, deal, order or buyback is worth in dollars, as the source states it
     guidance_change_pct guidance raised (+) or cut (-) in %, or null when guidance isn't changed or stated
+    guidance_before     what the company had guided to before, in the source's words
+    timing              "scheduled" (a report or a decision with a known date) or "surprise"
+    other_party         the customer, partner, buyer or regulator by name
     quality             "operational", "one_time" or "mixed": where a beat came from (null when not earnings)
     gap_fits_news       "under", "fits" or "over": is the move so far smaller, about right or bigger than the news?
     red_flags           any of RED_FLAGS
@@ -20,8 +23,10 @@ Form fields (all required; null where the source doesn't say):
     sources             links or filing ids the quotes come from
     confidence          0-1: how sure the read is
 Optional: first_session (YYYY-MM-DD, the first trading day that could react to the news; without it, the read's day),
-gap_pct (the move since the last close before the news, %), market_cap_b ($ billions), summary (one line), and
-challenge ({"verdict": "holds" | "weakened" | "broken", "notes": "..."}, on reads from before the decider agent).
+summary (one line), and challenge ({"verdict": "holds" | "weakened" | "broken", "notes": "..."}, on reads from before the
+decider agent). Older reads also have dollar_size_stated, gap_pct and market_cap_b: code measures the last two (`facts`).
+
+Code adds `unconfirmed`, the quotes it couldn't find in the sources and why, and `kept`, each source's fingerprint (news.check).
 
 The decider agent never sees the reader's opinions (OPINIONS), only its facts. Code stamps each read with `rules` (RULES), so
 a result can be split by it. Reads from before 2026-12-26 have none.
@@ -43,15 +48,16 @@ CATALYSTS = ("earnings", "guidance", "contract", "fda", "product", "analyst", "m
              "management", "macro", "none_found")
 FIT = ("under", "fits", "over")
 QUALITY = ("operational", "one_time", "mixed")
+TIMING = ("scheduled", "surprise")
 VERDICTS = ("holds", "weakened", "broken")
 RED_FLAGS = ("dilution", "pending_offering", "going_concern", "reverse_split", "delisting", "halt", "short_report",
              "earnings_in_window", "stale_news", "promotion")
-REQUIRED = ("ticker", "catalyst_type", "is_new", "materiality", "dollar_size_stated", "guidance_change_pct",
-            "quality", "gap_fits_news", "red_flags", "quotes", "sources", "confidence")
+REQUIRED = ("ticker", "catalyst_type", "is_new", "materiality", "dollar_size_usd", "guidance_change_pct",
+            "guidance_before", "timing", "other_party", "quality", "gap_fits_news", "red_flags", "quotes", "sources", "confidence")
 OPINIONS = ("materiality", "gap_fits_news", "confidence", "challenge", "summary")
 # The version of what the agents are asked and shown. Raise it with any change to that (their instructions, the read form,
 # the facts): `fp summary` scores only the current version, so the count to MIN_BUYS starts again.
-RULES = "fine-print-2"
+RULES = "fine-print-3"
 
 
 def validate(form: dict) -> list[str]:
@@ -74,8 +80,14 @@ def validate(form: dict) -> list[str]:
     m = form["materiality"]
     if isinstance(m, bool) or not isinstance(m, int) or not 1 <= m <= 5:
         bad("materiality", "a whole number 1-5")
-    if form["dollar_size_stated"] not in (True, False, None):
-        bad("dollar_size_stated", "true, false or null")
+    d = form["dollar_size_usd"]
+    if d is not None and (isinstance(d, bool) or not isinstance(d, (int, float)) or d <= 0):
+        bad("dollar_size_usd", "dollars as a plain number (40000000), or null")
+    for field in ("guidance_before", "other_party"):
+        if form[field] is not None and (not isinstance(form[field], str) or not form[field].strip()):
+            bad(field, "a few words, or null")
+    if form["timing"] not in (*TIMING, None):
+        bad("timing", f"one of {', '.join(TIMING)} or null")
     g = form["guidance_change_pct"]
     if g is not None and (isinstance(g, bool) or not isinstance(g, (int, float))):
         bad("guidance_change_pct", "a number or null")
@@ -99,17 +111,11 @@ def validate(form: dict) -> list[str]:
     ch = form.get("challenge")
     if ch is not None and (not isinstance(ch, dict) or ch.get("verdict") not in VERDICTS or not str(ch.get("notes", "")).strip()):
         bad("challenge", f'{{"verdict": one of {", ".join(VERDICTS)}, "notes": "the strongest case against"}}')
-    gap = form.get("gap_pct")
-    if gap is not None and (isinstance(gap, bool) or not isinstance(gap, (int, float))):
-        bad("gap_pct", "a number or null")
     if (first := form.get("first_session")) is not None:
         try:
             date.fromisoformat(first)
         except (TypeError, ValueError):
             bad("first_session", "a day, YYYY-MM-DD, or null")
-    mc = form.get("market_cap_b")
-    if mc is not None and (isinstance(mc, bool) or not isinstance(mc, (int, float)) or mc <= 0):
-        bad("market_cap_b", "a positive number ($ billions) or null")
     return errs
 
 
@@ -141,9 +147,9 @@ def _existing(rid: str, root: Path | None = None) -> Path | None:
 
 
 def save(form: dict, day: date | None = None, root: Path | None = None, replace: bool = False,
-         now: str | None = None) -> dict:
+         now: str | None = None, check=None) -> dict:
     """Validate and store a read. One read per ticker per day; replace=True overwrites it (new news came out),
-    keeping a count of revisions."""
+    keeping a count of revisions. check: news.check, which looks for the quotes in the sources."""
     errs = validate(form)
     if errs:
         raise ValueError("read refused: " + "; ".join(errs))
@@ -156,7 +162,7 @@ def save(form: dict, day: date | None = None, root: Path | None = None, replace:
         if not replace:
             raise ValueError(f"{rid} already has a read; pass --replace if new information changed it")
         revision = json.loads(old.read_text(encoding="utf-8")).get("revision", 0) + 1
-    rec = {**form, "ticker": form["ticker"].upper(), "id": rid,
+    rec = {**form, **(check(form) if check else {}), "ticker": form["ticker"].upper(), "id": rid,
            "saved": now or datetime.now().isoformat(timespec="seconds"), "revision": revision,
            "rules": RULES}
     paths.ensure(p.parent)
