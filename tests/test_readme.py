@@ -139,6 +139,7 @@ class StrategyFacts(unittest.TestCase):
             self.assertNotRegex(agents[name], r"has to trade|at least one", name)
         self.assertIn(f"if that's {strategy.WEAK_MIN_CHANCE:.0%} or more", CLAUDE_MD)
         self.assertIn(f"held {strategy.EXTEND} more trading days", agents["reviewer"])
+        self.assertIn(f"stay {strategy.RAISED_STOP_PCT:g}% or more below", agents["reviewer"])
         self.assertIn(f"model: {strategy.DECIDER_MODEL}\n", agents["decider"])
         hooks = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))["hooks"]
         self.assertEqual(hooks["SubagentStop"][0]["matcher"], "|".join(strategy.AGENTS))

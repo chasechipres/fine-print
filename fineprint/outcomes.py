@@ -19,7 +19,8 @@ the first stop left where it was, and with no stop at all, both sold at 20 sessi
               account really made (code refuses some)
     second    the stocks where the decider and the second opinion agreed and where they didn't. Only the decider's
               answer was traded
-    reviewer  what the stocks it sold or swapped out did next (below 0: selling helped), and the ones it extended
+    reviewer  what the stocks it sold or swapped out did next (below 0: selling helped), and the ones it extended,
+              and how its chances for those turned out
     exits     the finished trades against a fixed stop and against just holding, and the ones that hit a stop alone
 
 One question was fixed before the first result: do the decider's buys beat what it passed on? It passes when the 95%
@@ -197,6 +198,11 @@ def _group(rows: list[tuple[str, bool, float]]) -> dict:
             "against_the_rest": difference(rows) if len(mine) >= MIN_GROUP else None}
 
 
+def _chance_score(chances: list[tuple[float, bool]]) -> float | None:
+    """How far the chances were from what happened, squared: 0.25 is what always saying 50% scores, and lower is better."""
+    return round(statistics.fmean((p - won) ** 2 for p, won in chances), 3) if chances else None
+
+
 def _verdict(g: dict, weeks: int) -> str:
     if g["n"] < MIN_BUYS or weeks < MIN_WEEKS or not g["against_the_rest"]:
         return f"too early: {g['n']} of {MIN_BUYS} finished buys, {weeks} of {MIN_WEEKS} weeks"
@@ -250,6 +256,8 @@ def summary(at: strategy.Places | None = None, look: strategy.Look | None = None
     weeks = len({date.fromisoformat(i[:10]).isocalendar()[:2] for i in judged if said(i) == "buy"})
     chances = [(decided[i]["p_beats_spy"], v > 0) for i, v in judged.items()]
     ended = {i: v for (i, _), v in rows.items() if "#" in i and not i.endswith("#decided")}
+    again = [(r["p_beats_spy"], ended[i] > 0) for r in strategy.load("reviews", at) if "p_beats_spy" in r
+             for i in [f"{r['date']}/{r['symbol']}#{'extended' if r['verdict'] == 'extend' else 'not_extended'}"] if i in ended]
     both = {i: (said(i), decided[i]["other"]["verdict"]) for i in judged
             if decided[i].get("other") and decided[i]["agent"] == strategy.AGENTS[0]}
     ways = strategy.load("trades", at)
@@ -263,8 +271,7 @@ def summary(at: strategy.Places | None = None, look: strategy.Look | None = None
                     "bought": _group(table(judged, lambda i: said(i) == "buy" and i in bought, judged)),
                     "under_earlier_rules": len(every_decision) - len(decided),
                     "weak_picks": _group([(i[:10], bool(decided[i].get("weak")), v) for i, v in judged.items()]),
-                    # 0.25 is what always saying 50% scores; lower is better
-                    "chance_score": round(statistics.fmean((p - won) ** 2 for p, won in chances), 3) if chances else None,
+                    "chance_score": _chance_score(chances),
                     "decisions_by_model": dict(Counter(" + ".join(d.get("models") or []) or "unknown" for d in decided.values()))},
         "second_opinion": {name: _group([(i[:10], True, judged[i]) for i, v in both.items() if v == pair]) for name, pair in (
             ("both_buy", ("buy", "buy")), ("only_the_decider_buys", ("buy", "pass")),
@@ -277,8 +284,8 @@ def summary(at: strategy.Places | None = None, look: strategy.Look | None = None
                       if any(finds[i].get("wider") for i in picked) else {}),
                    **{s: _group(table(picked, lambda i, s=s: finds[i]["source"] == s))
                       for s in strategy.SOURCES if any(finds[i]["source"] == s for i in picked)}},
-        "reviewer": {tag: _group([(i[:10], True, v) for i, v in ended.items() if i.endswith("#" + tag)])
-                     for tag in ("sold", "in", "extended", "not_extended")},
+        "reviewer": {**{tag: _group([(i[:10], True, v) for i, v in ended.items() if i.endswith("#" + tag)])
+                        for tag in ("sold", "in", "extended", "not_extended")}, "chance_score": _chance_score(again)},
         "exits": {"all": _ways_out(ways), "stopped_out": _ways_out([r for r in ways if r["why"].startswith("safety stop")]),
                   "held_past_20": _ways_out([r for r in ways if r["sessions"] > strategy.HOLD])},
         "still_running": len(followed(at)) - len(ret) - len(scored) - len(ended),
