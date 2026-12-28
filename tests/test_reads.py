@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from datetime import date
 from pathlib import Path
+from unittest import mock
 
 from fineprint import reads
 
@@ -11,7 +12,7 @@ from fineprint import reads
 def form(**over) -> dict:
     """A good read."""
     base = {"ticker": "ORCL", "catalyst_type": "guidance", "is_new": True, "materiality": 4,
-            "dollar_size_stated": None, "guidance_change_pct": 8.0, "quality": None, "gap_fits_news": "under",
+            "dollar_size_usd": None, "guidance_change_pct": 8.0, "guidance_before": "$1.1B", "timing": "surprise", "other_party": None, "quality": None, "gap_fits_news": "under",
             "red_flags": [], "quotes": ["Raises FY revenue guidance to $1.2B from $1.1B"],
             "sources": ["https://www.sec.gov/Archives/edgar/data/1/2/ex99.htm"], "confidence": 0.7,
             "challenge": {"verdict": "holds", "notes": "guidance was raised last quarter too, but by less"},
@@ -33,11 +34,19 @@ class Validate(unittest.TestCase):
         errs = reads.validate(form(materiality=6, gap_fits_news="huge", red_flags=["vibes"], confidence=True))
         self.assertEqual([e.split(":")[0] for e in errs], ["materiality", "gap_fits_news", "red_flags", "confidence"])
 
-    def test_market_cap(self):
-        self.assertEqual(reads.validate(form(market_cap_b=42.5)), [])
-        self.assertEqual(reads.validate(form(market_cap_b=None)), [])
-        for bad in (0, -3, "10B"):
-            self.assertEqual(reads.validate(form(market_cap_b=bad))[0].split(":")[0], "market_cap_b", bad)
+    def test_the_facts_the_deciders_need(self):
+        self.assertEqual(reads.validate(form(dollar_size_usd=40e6, guidance_before=None, timing=None, other_party="US Army")), [])
+        for field, bads in {"dollar_size_usd": (0, -3, "40M", True), "guidance_before": (1.1, " "), "timing": ("soon",),
+                            "other_party": (["A"], "")}.items():
+            for bad in bads:
+                self.assertEqual([e.split(":")[0] for e in reads.validate(form(**{field: bad}))], [field], bad)
+
+    def test_the_quote_check_is_saved_with_the_read_and_skipped_for_a_bad_form(self):
+        check = mock.Mock(return_value={"unconfirmed": [{"quote": "q", "why": "w"}], "kept": {"u": "f"}})
+        root = Path(tempfile.mkdtemp())
+        self.assertRaises(ValueError, reads.save, form(materiality=9), DAY, root, check=check)
+        check.assert_not_called()
+        self.assertEqual(reads.save(form(), DAY, root, check=check)["unconfirmed"][0]["quote"], "q")
 
     def test_the_first_session_is_a_day_or_nothing(self):
         self.assertEqual(reads.validate(form(first_session="2026-12-01")) + reads.validate(form(first_session=None)), [])

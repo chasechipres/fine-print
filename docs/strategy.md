@@ -27,13 +27,14 @@ Each is a separate Claude agent that starts fresh, and each answer is logged wit
 | Agent | Its question | What it can't see |
 |---|---|---|
 | **Finder** | which stocks have news worth reading? It logs the ones it left out too | |
-| **Readers** (several at once, about 6 stocks each) | what does the news say? A fixed form, with a quote behind every fact | what the finder thought of the other stocks |
-| **Decider** | is it a good buy now, for 20 trading days? It writes the case against first | the reader's opinions: it gets the facts, the quotes and what code measured (`fp facts`) |
-| **Second opinion** | the decider's question, on the same facts | the decider's answer |
+| **Readers** (several at once, about 6 stocks each) | what does the news say? A fixed form, with a quote behind every fact. Code looks for each quote in its source and marks the ones it can't find | what the finder thought of the other stocks |
+| **Decider** | is it a good buy now, for 20 trading days? It writes the case against first | the reader's opinions: it gets the facts, the quotes and what code measured (`fp facts`). It can open a read's own sources, and nothing else: no web search, no logs |
+| **Second opinion** | the decider's question, on the same facts | the decider's answer, and all the decider can't see |
 | **Reviewer** | has the reason for holding broken? At day 20: would you buy it today? | the reasoning of the agent that bought it, beyond its one-line reason and its case against |
 
 **Two models on the same question.** The decider runs on Claude Fable 5.2, and the second opinion on the model the session uses.
-Only the decider's answer is traded. Claude Code can move an agent to another model without failing it, when a limit is reached or a
+Only the decider's answer is traded. Neither can search the web, because then they'd judge different facts and the comparison would
+say little: a hook refuses every command but the few they need. Claude Code can move an agent to another model without failing it, when a limit is reached or a
 request is flagged (news about drugs or security can be). So a hook logs the model each one really ran on, and when any of the
 decider's work came from another model, or it gave no answer, the second opinion decides that day (`fp settle`). This needs
 Claude Code 2.1.345 or later, which `claude update` in the start line takes care of. Whether Fable is

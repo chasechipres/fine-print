@@ -238,7 +238,7 @@ def facts(rid: str, now: datetime, at: Places | None = None, look: Look | None =
     day = min(date.fromisoformat(d) for d in (rid[:10], read.get("first_session") or rid[:10]))  # when the news could first move it
     out: dict = {"read": rid, "revision": read["revision"], "symbol": sym, "at": now.isoformat(timespec="seconds"),
                  "news": {**{k: read.get(k) for k in reads.REQUIRED if k not in reads.OPINIONS and k != "ticker"},
-                     "first_session": day.isoformat()}}
+                     "quotes_not_confirmed": read.get("unconfirmed", []), "first_session": day.isoformat()}}
     missing = []
 
     def part(name, fn):
@@ -321,7 +321,7 @@ def review_facts(now: datetime, at: Places | None = None, look: Look | None = No
                     "case_against_then": d.get("case_against"), "facts_then": {
                         k: v for k, v in then.get(d.get("read"), {}).items() if k in ("news", "price", "earnings_report")},
                     "next_report": er.isoformat() if er else None, "earnings_plan": plan.get("earnings"),
-                    "news_since": [f"{f['form']}, {f['accepted'][:16]}, {f['url']}" for f in got.get("filings", [])]
+                    "news_since": [", ".join([f['form'], f['accepted'][:16], f['url'], *f.get("press_release", [])]) for f in got.get("filings", [])]
                     + [f"{n['headline']}, {n['time']}, {n['url']}" for n in got.get("news", [])][:8],
                     **{k: v for k, v in got.items() if k.endswith("_error")},
                     **({"decide_now": facts(d["read"], now, at, look)} if due and d else {})})
