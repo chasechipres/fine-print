@@ -18,7 +18,7 @@ makes money is an open question, and answering it honestly is the point.
 > **Experimental, and paper only.** The strategy has no way to place a live order. The published evidence says this kind of edge
 > is small and that costs can eat it, so treat the results as a test.
 
-## Start or restart it
+## See that it works
 
 Already set up? A [system timer](docs/cloud.md#start-the-trader) starts each run, and every run gets the newest code first, so there's
 nothing to restart. To see that it works, and to do a run that was missed:
@@ -69,7 +69,7 @@ flowchart LR
 
 - **Agents judge.** Each one starts with no memory of the others' work. The decider gets the reader's facts and quotes but not its
   opinions, and has to write the case against a stock before it can say buy. It can't search the web or see the logs. It runs on Claude Fable 5.2. A second agent answers the
-  same question on the session's own model: that's logged and scored, and trades only when Fable couldn't answer. The reviewer isn't the one that bought. They live in
+  same question on the model Claude Code uses by default: that's logged and scored, and trades only when Fable couldn't answer. The reviewer isn't the one that bought. They live in
   [.claude/agents](.claude/agents).
 - **Code protects.** Size, position count, price and trading-volume floors, a second price source, the safety stop, the daily count,
   the loss stops and the trading window are plain Python with tests. An agent can't talk its way past them.
@@ -174,7 +174,7 @@ Ideas that were dropped are in a graveyard with the reason (`fp graveyard`), so 
 | Data | SEC EDGAR, Alpaca news, GlobeNewswire and PR Newswire feeds, Yahoo Finance prices; all free |
 | Testing and CI | `unittest`, GitHub Actions on Linux and Windows, a pre-commit hook that scans for secrets (gitleaks) and runs the tests |
 | Publishing | optional: closed paper trades to a website's ingest API on each `fp sync` ([setup](docs/setup.md#publish-paper-trades-to-a-website-optional)) |
-| Hosting | an always-free Oracle Cloud VM with `tmux`, optionally Tailscale ([guide](docs/cloud.md)) |
+| Hosting | an always-free Oracle Cloud VM, with a systemd timer that starts the runs, optionally Tailscale ([guide](docs/cloud.md)) |
 
 ## Project layout
 
@@ -245,7 +245,7 @@ The repo's git hooks are versioned in `.githooks/` (`/setup` turns them on). On 
 commit-msg hook refuses Claude or AI attribution lines. On a pull request, the `pr-text` check does the same, and removes
 the footer Claude's cloud sessions add to its description.
 
-Runs also pull and `uv sync` on their own, but a running session keeps the `CLAUDE.md` it started with: when a
-pull changes `CLAUDE.md` or `.claude/`, Claude does the exits, skips new entries and asks you to restart.
+Runs also pull and `uv sync` on their own, and each one starts its agents fresh: a change on `main`, to `CLAUDE.md` and `.claude/` too, is
+live at the next run, with nothing to restart. Only a Claude session you have open keeps the rules it started with, until you open a new one.
 `init` lists `new_limits_to_add`, settings your `guardrails.toml` doesn't have yet; copy them from
 `templates/private/guardrails.toml` (the code's defaults apply until you do).

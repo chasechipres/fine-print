@@ -32,12 +32,12 @@ Each is a separate Claude agent that starts fresh, and each answer is logged wit
 | **Second opinion** | the decider's question, on the same facts | the decider's answer, and all the decider can't see |
 | **Reviewer** | has the reason for holding broken? At day 20: would you buy it today? | the reasoning of the agent that bought it, beyond its one-line reason and its case against |
 
-**Two models on the same question.** The decider runs on Claude Fable 5.2, and the second opinion on the model the session uses.
+**Two models on the same question.** The decider runs on Claude Fable 5.2, and the second opinion on the model Claude Code uses by default.
 Only the decider's answer is traded. Neither can search the web, because then they'd judge different facts and the comparison would
 say little: a hook refuses every command but the few they need. Claude Code can move an agent to another model without failing it, when a limit is reached or a
 request is flagged (news about drugs or security can be). So a hook logs the model each one really ran on, and when any of the
 decider's work came from another model, or it gave no answer, the second opinion decides that day (`fp settle`). This needs
-Claude Code 2.1.345 or later, which `claude update` in the start line takes care of. Whether Fable is
+Claude Code 2.1.345 or later, so run `claude update` now and then. Whether Fable is
 the better judge isn't known: the record is there to show it.
 
 Splitting the work this way keeps one mistake from carrying through. It isn't known to raise returns: one test of trading agents

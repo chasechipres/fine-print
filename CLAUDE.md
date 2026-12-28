@@ -113,8 +113,8 @@ says "too early" until 60 finished buys over 12 weeks. Never change a rule yours
   Skipping one is never the end of the day's buying: look for another stock. Selling is never held back for it. The list
   updates itself from what's saved about the user's trades. When it's old, keep using it and say so. Don't edit it or read the
   user's mail or other accounts for it, unless they ask.
-- **Notify the user** with `PushNotification` (one line, no markdown) on real events only: a buy, a sale (with its P/L), a loss
-  stop tripping, a missed or failed run, the session lock refused, Robinhood failing. Never for routine checks.
+- **Tell the user first** when the logs show a real event: a loss stop tripping, a missed or failed run, the session lock refused,
+  Robinhood failing. The runs send no alerts of their own.
 - Commit `private/` only with `fp sync`. Nothing personal goes in the public repo. The pre-commit hook scans both repos for
   secrets; don't skip it with `--no-verify`. If a sync's pull conflicts, stop and ask the user; don't hand-merge
   `private/state/`.
@@ -144,8 +144,8 @@ so check the diff instead. A local branch whose diff isn't empty still holds wor
 **Track future work as issues.** When you spot hardening, a feature or a follow-up worth doing later that isn't
 part of the current task, propose a GitHub issue on chasechipres/fine-print: a short title, a checklist body,
 and labels (`feature`, `infra`, `security`, or `bug`). Ask before creating it: the repo is public, so no account
-numbers, positions, P/L, prices you traded at, or secrets. During a trading cycle, don't stop to file issues;
-note the idea in the cycle summary and propose it afterward.
+numbers, positions, P/L, prices you traded at, or secrets. In the weekly review nobody can answer, so
+note the idea in the review instead.
 
 ## Working with Opus 5.6 (when changing this repo)
 

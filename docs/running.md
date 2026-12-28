@@ -97,7 +97,7 @@ gh repo clone chasechipres/fine-print && cd fine-print
 claude                                     # then /setup: it finds your private repo and clones it
 ```
 
-**Start every session with this** (from the repo folder; Windows needs PowerShell 7, `pwsh`, for `&&`):
+**Start a Claude session with this** (from the repo folder; Windows needs PowerShell 7, `pwsh`, for `&&`):
 
 ```sh
 git switch main && git pull --ff-only && uv sync && uv run fp sync --pull && claude
@@ -113,7 +113,7 @@ uv run fp lock release && uv run fp sync -m "handoff"
 ```
 
 - **One machine trades at a time.** Each run takes `private/state/session.lock` and syncs it. Another machine doesn't touch the
-  paper account while it's under 3 hours old. Close the old session so both don't do the runs.
+  paper account while it's under 3 hours old. Stop the timer on the old one so both don't do the runs.
 - **Shared caps.** The order ledger syncs, so daily limits count orders from every machine (rows hold only time,
   symbol, side, cost and order id).
 - **Shared plans, reads and paper account.** Exit plans, today's reads and `state/paper_account.json` sync too.

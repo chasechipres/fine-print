@@ -70,7 +70,7 @@ flowchart LR
 ```
 
 Nothing opens without an exit plan, and the stop order goes in with the buy. The rules are in
-[Strategy](strategy.md#stops-and-selling). If no session is running, a stop that's hit is filled by the next run at the price it
+[Strategy](strategy.md#stops-and-selling). If a run is missed, a stop that's hit is filled by the next run at the price it
 would have had, and a sale that was due happens a day late.
 
 ## Wash sales and taxes
