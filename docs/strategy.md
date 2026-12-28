@@ -92,7 +92,8 @@ A buy needs the decider's yes from today or the trading day before (or to be tod
 | Price | $5 or more |
 | Traded a day | $5 million or more |
 | Spread | 1% or less |
-| Quote | within 3% of a second source's price from the last 10 minutes |
+| Quote | Robinhood's own from the last 2 minutes, recorded by code, and within 3% of a second source's price from the last 10 minutes |
+| Order | the pick with the highest chance first, unless code refused it today |
 | When | the last hour, until 5 minutes before the close |
 | Never | a halted or delisting stock, a blocked symbol, [a stock you hold or just sold](safety.md#your-own-stocks), one the bot sold at a loss in the last 30 days, a leveraged fund, one already held, a report before the next close unless holding through it was chosen |
 
@@ -117,7 +118,8 @@ It sells when the first of these happens:
 - an earnings report is due before the next close, unless holding through it was chosen
 - the reviewer finds published news that broke the reason for buying, with the link to it. A lower price alone isn't one, and the reviewer
   isn't shown the profit or loss
-- every slot is in use and a new pick is clearly better, going by the last session's picks that didn't fit: one swap a day at most, and the default is none
+- every slot is in use and a new pick is clearly better, going by the last session's picks that didn't fit: one swap a day at most, and the default is none.
+  Both sides happen in one step in the last hour (`fp swap`): if the new stock is refused, the old one stays
 
 ## How it's measured
 

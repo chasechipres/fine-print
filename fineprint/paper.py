@@ -1,7 +1,8 @@
 """Paper trading: a simulated account that takes the orders the strategy would send to Robinhood. Shares only.
 
 While private/state/paper_account.json is active, the hook refuses every real order. The file syncs through the private
-repo. Robinhood is still the data source: quotes come from get_equity_quotes and are passed in as `--quote SYM=BID,ASK`.
+repo. Robinhood is still the data source: the hook records the
+bid and ask of every get_equity_quotes answer (`record_quotes`), and orders fill at those while they're fresh (`quotes`).
 
 The same guardrails apply as to a real order (blocked symbols, size and daily caps against the paper account's
 value, an exit plan before an entry, the daily loss stop and the drawdown pause), plus two kill switches that only
@@ -16,12 +17,14 @@ Every fill keeps the bid and ask it was filled against, for `costs` (`fp paper c
 """
 
 import json
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from . import dailyloss, exits, guardrails, paths, setupstop
 
 PAPER = paths.STATE / "paper_account.json"
+QUOTES = paths.STATE / "quotes.json"  # on this machine only
+QUOTE_MIN = 2  # minutes a recorded quote can be traded on
 TYPES = ("market", "limit", "stop_market")
 
 
@@ -79,14 +82,47 @@ def start(cash: float, path: Path | None = None, now: str | None = None, restart
     return state
 
 
+def record_quotes(got: dict[str, tuple[float, float]], now: datetime, path: Path | None = None) -> None:
+    """Keep these quotes with the time they came in, and drop the ones that got too old."""
+    path = path or QUOTES
+    if not got or not paths.ready(path):
+        return
+    fresh = quotes(now, path)
+    rows = {k: row for k, row in _recorded(path).items() if k in fresh}
+    paths.ensure(path.parent)
+    path.write_text(json.dumps({**rows, **{k: [*v, now.isoformat(timespec="seconds")] for k, v in got.items()}}))
+
+
+def _recorded(path: Path) -> dict[str, list]:
+    try:
+        return json.loads(path.read_text())
+    except (FileNotFoundError, ValueError):
+        return {}
+
+
+def quotes(now: datetime, path: Path | None = None, typed=()) -> dict[str, tuple[float, float]]:
+    """{symbol: (bid, ask)} for the quotes recorded in the last QUOTE_MIN minutes. typed: SYMBOL=BID,ASK strings, used only on
+    a day when the hook hasn't read a single quote (`hook_reads`): a change in Robinhood's answer then can't stop the day."""
+    path = path or QUOTES
+    if typed and not hook_reads(now, path):
+        return parse_quotes(typed)
+    return {k: (bid, ask) for k, (bid, ask, at) in _recorded(path).items()
+            if timedelta() <= now - datetime.fromisoformat(at) <= timedelta(minutes=QUOTE_MIN)}
+
+
+def hook_reads(now: datetime, path: Path | None = None) -> bool:
+    """Whether the hook has read a quote today."""
+    return any(at[:10] == now.date().isoformat() for _, _, at in _recorded(path or QUOTES).values())
+
+
 def parse_quotes(items) -> dict[str, tuple[float, float]]:
     """Parse SYMBOL=BID,ASK strings into {SYMBOL: (bid, ask)}."""
     out = {}
-    for item in items or []:
+    for item in items:
         k, _, v = item.rpartition("=")
         bid, ask = (float(x) for x in v.split(","))
-        if bid > ask:
-            raise ValueError(f"{k}: bid {bid} is above ask {ask}")
+        if not 0 < bid <= ask:
+            raise ValueError(f"{k}: bid {bid} and ask {ask} can't be a quote")
         out[k.strip().upper()] = (bid, ask)
     return out
 

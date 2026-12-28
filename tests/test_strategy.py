@@ -243,6 +243,16 @@ class Buying(Case):
         self.assertEqual(self.held(), {})
         self.assertEqual(exits.load(self.at.plans), [])
 
+    def test_the_best_pick_goes_first_unless_code_refused_it(self):
+        self.decide("MU", p_beats_spy=0.55)
+        self.decide("ORCL", p_beats_spy=0.62)
+        with self.assertRaisesRegex(ValueError, "buy ORCL first"):
+            self.buy("MU")
+        self.assertEqual(strategy.load("refused", self.at), [])  # asking too early costs MU nothing
+        self.assertIn("no quote from the last 2 minutes", self.buy("ORCL", None)["refused"][0])
+        self.assertIn("bought", self.buy("MU"))
+        self.assertIn("bought", self.buy("ORCL"))  # with a quote it still can be
+
     def test_a_thin_stock_and_a_halted_one_are_refused(self):
         with mock.patch.object(strategy, "MIN_DOLLAR_VOLUME", 1e9):
             self.decide()
@@ -617,6 +627,17 @@ class Exits(Case):
         self.go(sessions.after(DAY, 4))
         self.assertIn("none since 2026-12-08", self.exits()["held"][0]["no_prices"])
 
+    def test_only_a_stock_that_stopped_trading_sells_at_a_given_price(self):
+        def sell(**kw):
+            return strategy.sell("ORCL", None, self.now, self.at, self.look, self.cfg, **kw)
+        self.go(sessions.after(DAY, 4))
+        strategy.review({"holdings": [{"symbol": "ORCL", "verdict": "sell", "why": "the buyout closed", "source": "https://x"}]}, self.now, self.at)
+        self.look.price = None
+        self.assertIn("no quote", sell()["refused"][0])
+        self.assertIn("needs a live quote", sell(price=130.0)["refused"][0])
+        self.look.daily = lambda sym, first: flat(first, DAY)
+        self.assertEqual(sell(price=130.0)["price"], 130.0)
+
     def test_a_position_from_another_strategy_is_reported(self):
         exits.close("ORCL", "x", self.at.plans)
         self.assertEqual(self.exits()["no_plan"], ["ORCL"])
@@ -760,9 +781,25 @@ class Reviewer(Case):
                 strategy.review(swap, self.now, self.at)
         with mock.patch.object(strategy, "SLOTS", 1):
             self.assertEqual(strategy.review_facts(self.now, self.at, self.look)["no_room_for"][0]["symbol"], "MU")
-            self.assertEqual(strategy.review(swap, self.now, self.at), {"sell": ["ORCL"], "kept": 0})
-            self.assertTrue(self.sell()["why"].startswith("swapped for MU"))
-            self.assertIn("bought", self.buy("MU"))
+            self.assertEqual(strategy.review(swap, self.now, self.at), {"sell": [], "swap": swap["swap"], "kept": 0})
+            self.assertIn("fp swap", self.sell()["refused"][0])  # never one side alone
+            go = lambda **q: strategy.swap(q, self.now, self.at, self.look, self.cfg)
+            before = [f.read_bytes() for f in (self.at.paper, self.at.plans, self.at.journal)]
+            with self.assertRaisesRegex(ValueError, "MU: no quote"):
+                go(ORCL=QUOTE)
+            with mock.patch.object(strategy, "MIN_PRICE", 500.0):  # the new one is refused, after the old one was sold
+                got = go(ORCL=QUOTE, MU=QUOTE)
+            self.assertEqual((got["by"], got["still_held"]), ("MU", "ORCL"))
+            with mock.patch.object(strategy, "buy", side_effect=OSError("offline")), self.assertRaises(OSError):
+                go(ORCL=QUOTE, MU=QUOTE)
+            self.assertEqual(before, [f.read_bytes() for f in (self.at.paper, self.at.plans, self.at.journal)])
+            self.assertEqual(list(self.held()), ["ORCL"])
+            got = go(ORCL=QUOTE, MU=QUOTE)
+            self.assertEqual((got["sold"], got["bought"]), ("ORCL", "MU"))
+            self.assertTrue(got["why"].startswith("swapped for MU"))
+            self.assertEqual(list(self.held()), ["MU"])
+            with self.assertRaisesRegex(ValueError, "held already"):
+                go(ORCL=QUOTE, MU=QUOTE)
         self.assertEqual({k for k in outcomes.followed(self.at) if "#" in k and "decided" not in k},
                          {"2026-12-15/ORCL#sold", "2026-12-15/MU#in"})
 
@@ -981,17 +1018,23 @@ class CommandLine(unittest.TestCase):
             fineprint.main()
         return json.loads(printed.getvalue())
 
-    def test_passes_the_agents_answer_and_the_quotes_on(self):
+    def test_passes_the_agents_answer_and_the_recorded_quotes_on(self):
+        recorded = mock.patch.object(paper, "quotes", lambda now, typed: {"ORCL": (1.0, 2.0)})
+        recorded.start()
+        self.addCleanup(recorded.stop)
         self.assertEqual(self.run_fp("find", stdin='{"candidates": []}', find=lambda form, now, wider: [form, wider]),
                          [{"candidates": []}, False])
         self.assertEqual(self.run_fp("find", "--wider", stdin='{"candidates": []}', find=lambda form, now, wider: wider), True)
         self.assertEqual(self.run_fp("find", "--seen", seen=lambda now: "seen"), "seen")
         self.assertEqual(self.run_fp("decide", stdin='[{"symbol": "A"}]', decide_all=lambda forms, now, agent: [
             {**f, "verdict": "buy", "p_beats_spy": 0.6} for f in forms])[0]["symbol"], "A")
-        self.assertEqual(self.run_fp("buy", "orcl", "--quote", "ORCL=1,2", buy=lambda s, q, now: [s, q]), ["ORCL", [1.0, 2.0]])
-        self.assertEqual(self.run_fp("exits", "--quote", "A=1,2", run_exits=lambda q, now: q), {"A": [1.0, 2.0]})
-        with self.assertRaisesRegex(SystemExit, "needs a live quote"):
-            self.run_fp("buy", "ORCL", buy=None)
+        buy = lambda s, q, now: [s, q]
+        self.assertEqual(self.run_fp("buy", "orcl", buy=buy), ["ORCL", [1.0, 2.0]])
+        self.assertEqual(self.run_fp("buy", "MU", buy=buy), ["MU", None])
+        self.assertEqual(self.run_fp("exits", run_exits=lambda q, now: q), {})  # the reviewer answers first
+        self.assertEqual(self.run_fp("exits", "--sell", run_exits=lambda q, now: q), {"ORCL": [1.0, 2.0]})
+        self.assertEqual(self.run_fp("swap", swap=lambda q, now: q), {"ORCL": [1.0, 2.0]})
+        self.assertEqual(self.run_fp("sell", "MU", "--price", "31.5", sell=lambda s, q, now, price: [s, q, price]), ["MU", None, 31.5])
 
     def test_settle_says_whats_missing_and_final_names_the_weak_pick(self):
         row = {"date": "2026-12-08", "symbol": "A", "verdict": "pass", "p_beats_spy": 0.5, "why": "x", "agent": "decider", "models": []}
@@ -1003,8 +1046,9 @@ class CommandLine(unittest.TestCase):
         self.assertEqual(got, {"decisions": [{**weak, "instead": None}], "weak_pick": "A", "why": "z"})
 
     def test_a_session_from_before_the_rename_can_still_sell(self):
-        self.assertEqual(self.run_fp("drift", "exits", "--quote", "A=1,2", run_exits=lambda q, now: q), {"A": [1.0, 2.0]})
-        self.assertEqual(self.run_fp("drift", "sell", "A", "--quote", "A=1,2", sell=lambda s, q, now: s), "A")
+        with mock.patch.object(paper, "quotes", lambda now, typed: {"A": (1.0, 2.0)}):
+            self.assertEqual(self.run_fp("drift", "exits", "--quote", "A=1,2", run_exits=lambda q, now: q), {"A": [1.0, 2.0]})
+            self.assertEqual(self.run_fp("drift", "sell", "A", "--quote", "A=1,2", sell=lambda s, q, now, price: s), "A")
         self.assertEqual(self.run_fp("drift", "reviewed", stdin="{}", review=lambda form, now: form), {})
 
     def test_the_old_name_opens_only_the_steps(self):
