@@ -328,7 +328,7 @@ def agent(event: dict) -> None:
     if not ok:
         _decide("deny", "you decide from the facts alone. Run `uv run fp facts`, `uv run fp decide <<'EOF'` or `uv run fp news "
                         "--text URL` for a source the facts name, one plain command at a time. For a fact that's missing, say so "
-                        "in `open_question`")
+                        "in `open_question`. The decider's instructions, `.claude/agents/decider.md`, open with the Read tool")
 
 
 def ran(event: dict) -> None:

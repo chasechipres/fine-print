@@ -26,6 +26,17 @@ class Agent(unittest.TestCase):
         self.assertEqual(self.call("print('{\"is_error\": true, \"result\": \"Please run /login\"}')"), "Please run /login")
         self.assertIn("boom", self.call("import sys; sys.exit('boom')"))
 
+    def test_the_second_opinion_gets_the_deciders_job_in_its_prompt(self):
+        self.call("print('{}')", agent="second-opinion")
+        prompt = self.cmd[2]
+        self.assertTrue(prompt.startswith("go\n"))
+        job = (agents.paths.ROOT / ".claude" / "agents" / "decider.md").read_text(encoding="utf-8").split("\n---\n", 1)[1].strip()
+        self.assertEqual(prompt.split("# The job\n\n")[1].replace("fp decide --second <<", "fp decide <<"), job)  # word for word
+        self.assertNotIn("fp decide <<", prompt)  # that would save its answers as the decider's
+        self.assertIn("fp decide --second <<'EOF'", prompt)
+        self.call("print('{}')", agent="decider")
+        self.assertEqual(self.cmd[2], "go")
+
     def test_names_the_session(self):
         self.assertIsNone(self.call("print('{}')", title="fine-print morning finder"))
         self.assertEqual(self.cmd[-2:], ["--name", "fine-print morning finder"])

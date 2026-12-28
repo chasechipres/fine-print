@@ -102,9 +102,14 @@ class HookDailyLoss(unittest.TestCase):
                 self.assertTrue(denied(agent, command=bad), bad)
             self.assertFalse(denied("reader", command=bad))
             self.assertFalse(denied(None, command=bad))
+        self.assertTrue(denied("second-opinion", command="cat .claude/agents/decider.md"))
         self.assertTrue(denied("decider", "Read", file_path="/x/fine-print/private/logs/answers.jsonl"))
         for f in ("/x/fine-print/.claude/agents/decider.md", "/home/x/.claude/projects/p/s/tool-results/a.txt"):
             self.assertFalse(denied("second-opinion", "Read", file_path=f))
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            hook.agent({"agent_type": "second-opinion", "tool_name": "Bash", "tool_input": {"command": "cat .claude/agents/decider.md"}})
+        self.assertIn("decider.md`, open with the Read tool", buf.getvalue())  # so a refusal doesn't end the job
 
     def test_exit_still_allowed_when_down(self):
         self.assertEqual(self.decide("sell", 1000, 500)["permissionDecision"], "allow")

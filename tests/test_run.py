@@ -166,6 +166,23 @@ class Trouble(Desk):
         for agent in strategy.AGENTS:
             self.assertTrue(any(f.startswith(agent) and "nothing was saved" in f for f in self.got["failed"]), agent)
 
+    def test_the_log_says_what_an_agent_that_saved_nothing_ended_with(self):
+        self.go_run("morning", "09:00")
+        real = self.ask
+
+        def gives_up(agent, prompt, minutes, session, *a, **kw):
+            if agent != "second-opinion":
+                return real(agent, prompt, minutes, session, *a, **kw)
+            rows = [{"type": "assistant", "message": {"model": "claude-opus-5-6", "content": [{"type": "text", "text": t}]}}
+                    for t in ("I'll look.", "That was refused,\nso I stopped.")]
+            rows.append({"type": "assistant", "message": {"model": "claude-opus-5-6", "content": [{"type": "tool_use", "name": "Bash"}]}})
+            (self.transcripts / f"{session}.jsonl").write_text("\n".join(map(json.dumps, rows)) + "\n")
+        self.ask = gives_up
+        self.go_run("afternoon", "13:00")
+        self.assertEqual(self.got["failed"], ["second-opinion: Decide every read that's waiting: ValueError: nothing was saved. "
+                                              "It ended with: That was refused, so I stopped."])
+        self.assertEqual(list(self.held()), ["ORCL", "MU"])  # the decider's answer still counts
+
     def test_a_mistake_in_the_run_itself_ends_only_that_part(self):
         self.go_run("morning", "09:00")
         real = run.Day.decide
