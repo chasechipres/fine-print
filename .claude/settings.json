@@ -24,7 +24,6 @@
       "Bash(uv run fp buy*)",
       "Bash(uv run fp review*)",
       "Bash(uv run fp sell*)",
-      "Bash(uv run fp swap*)",
       "Bash(uv run fp exits*)",
       "Bash(uv run fp day*)",
       "Bash(uv run fp summary*)",
@@ -94,7 +93,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "cd \"$CLAUDE_PROJECT_DIR\" && PY=.venv/bin/python; [ -x .venv/Scripts/python.exe ] && PY=.venv/Scripts/python.exe; \"$PY\" -m fineprint hook agent"
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && PY=.venv/bin/python; [ -x .venv/Scripts/python.exe ] && PY=.venv/Scripts/python.exe; \"$PY\" -m fineprint hook agent || true"
           }
         ]
       }
