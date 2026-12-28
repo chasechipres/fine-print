@@ -27,6 +27,8 @@ import xml.etree.ElementTree as ET
 import json
 import os
 import re
+import threading
+import time
 import unicodedata
 import urllib.parse
 import urllib.request
@@ -55,6 +57,8 @@ MAX_PAGES = 40            # of 100 filings or 50 headlines
 MAX_STOCKS = 3            # a headline tagged with more stocks than this is a roundup
 LISTED_RE = re.compile(r"\b(?:nasdaq|nyse)[^:)]{0,20}:\s*([A-Z]{1,5}(?:\.[A-Z])?)\b", re.I)
 MAX_TEXT = 20_000  # characters of a document handed to the read at once
+PRICE_SECONDS = 20  # for all of the feed's prices: without them, the feed only keeps its cheap stocks
+CHECK_SECONDS = 40  # for all of a read's sources together, so a slow site never keeps a read from being saved
 EXHIBIT_HOURS = 7 * 24  # for a longer look back, `filings` doesn't look inside each 8-K
 SOURCES = paths.STATE / "sources"  # every document a read quoted, once each, on this machine only
 
@@ -142,15 +146,19 @@ def inside(index: bytes) -> list[tuple[str, str]]:
 def prices(symbols, get=_get) -> dict[str, float]:
     """The last price Alpaca has for each of these stocks, 100 to a call. Its free feed is one exchange's trades: good
     enough to tell a $2 stock from a $20 one, and nothing is traded on it. What it doesn't know is left out, and so is a call
-    that fails (one odd symbol can do that) as long as another one worked."""
+    that fails (one odd symbol can do that) as long as another one worked, and what isn't in after PRICE_SECONDS."""
     key, secret = os.environ.get("ALPACA_API_KEY_ID"), os.environ.get("ALPACA_API_SECRET_KEY")
     if not key or not secret:
         raise ValueError("set ALPACA_API_KEY_ID and ALPACA_API_SECRET_KEY (a free Alpaca account) for prices")
     known, out, failed = sorted(s for s in symbols if re.fullmatch(r"[A-Z]{1,5}(\.[A-Z])?", s)), {}, None
+    until = time.monotonic() + PRICE_SECONDS
     for i in range(0, len(known), 100):
+        if time.monotonic() > until:
+            failed = failed or TimeoutError("too slow")
+            break
         q = urllib.parse.urlencode({"symbols": ",".join(known[i:i + 100]), "feed": "iex"})
         try:
-            got = json.loads(get(f"{ALPACA_PRICES_URL}?{q}", {"APCA-API-KEY-ID": key, "APCA-API-SECRET-KEY": secret}))
+            got = json.loads(get(f"{ALPACA_PRICES_URL}?{q}", {"APCA-API-KEY-ID": key, "APCA-API-SECRET-KEY": secret}, 10))
         except (OSError, ValueError) as e:
             failed = e
             continue
@@ -210,14 +218,26 @@ def _plain(text: str) -> str:
 def check(form: dict, get=_get, keep: Path | None = None) -> dict:
     """Look for each quote of a read in the read's own sources: {"unconfirmed": [{"quote", "why"}], "kept": {source: the
     fingerprint of its text}}. Some sites refuse the bot, so a quote it can't find is named, not refused."""
-    keep, texts, closed, kept = keep or SOURCES, [], [], {}
-    for url in dict.fromkeys(form.get("sources") or []):
+    keep, texts, closed, kept, got = keep or SOURCES, [], [], {}, {}
+
+    def fetch(url: str) -> None:
         try:
             if not url.startswith("https://"):
                 raise ValueError("not an https link")
-            text = document(url, get)
+            got[url] = document(url, get)
         except Exception as e:
-            closed.append(f"{url} ({type(e).__name__})")
+            got[url] = e
+
+    urls, until = list(dict.fromkeys(form.get("sources") or [])), time.monotonic() + CHECK_SECONDS
+    threads = [threading.Thread(target=fetch, args=(url,), daemon=True) for url in urls]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(max(0, until - time.monotonic()))
+    for url in urls:
+        text = got.get(url, TimeoutError())
+        if isinstance(text, Exception):
+            closed.append(f"{url} ({type(text).__name__})")
             continue
         texts.append(_plain(text))
         kept[url] = _keep(text, keep)

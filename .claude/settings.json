@@ -94,7 +94,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "cd \"$CLAUDE_PROJECT_DIR\" && PY=.venv/bin/python; [ -x .venv/Scripts/python.exe ] && PY=.venv/Scripts/python.exe; \"$PY\" -m fineprint hook agent"
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && PY=.venv/bin/python; [ -x .venv/Scripts/python.exe ] && PY=.venv/Scripts/python.exe; \"$PY\" -m fineprint hook agent || true"
           }
         ]
       }

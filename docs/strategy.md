@@ -163,7 +163,7 @@ once its paper losses go past a limit ([Guardrails](safety.md#guardrails)).
 - **A confident agent can be wrong the same way twice.** The passes are followed for that reason.
 - **Weak picks are the likeliest losers.** They're stocks the decider would rather not buy. They're bought to keep the account trading and to
   learn from, and the record says how they do.
-- **Missed runs.** A timer on one machine starts the runs. A missed run costs a day's picks and moves the stops a day late.
+- **Missed runs.** The schedule lives in an open session. A missed run costs a day's picks and moves the stops a day late.
 - **Usage.** Up to 50 reads a day plus the reviewer, and the decider and the second opinion up to twice each. Fable has its own share of a plan's weekly
   limit (half of it on a Max plan). When that's used up, the second opinion decides until it resets, and selling is already done by
   then: it comes first in the run. The weekly review tracks it.

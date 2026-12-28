@@ -1,12 +1,13 @@
 ---
 name: trading-day
-description: Say how today's trading runs went (morning, afternoon, record) and do one that was missed.
+description: Start the trading day - run whichever of today's runs is due per CLAUDE.md (morning, afternoon, record) and schedule the rest.
 disable-model-invocation: true
 ---
 
-A timer starts the runs, and code goes through them (CLAUDE.md, "How the day runs").
+Start the trading day per CLAUDE.md.
 
-1. Read today's rows in `private/logs/runs.jsonl` and tell the user in a few lines what was read, bought and sold, and what failed.
-2. If a run whose time has come isn't there, `uv run fp run check` first. When that's fine, start `uv run fp run` in the background and
-   say what it's doing.
-3. Say whether paper trading is on (`fp paper status`): the strategy needs it.
+Do the run that's due now: before 13:00 ET, the morning run if today's reads aren't saved; from 13:00 ET until the close, the
+afternoon run; after the close, the record run if today's isn't logged. Say whether paper trading is on
+(`fp paper status`): the strategy needs it.
+
+Finish by following CLAUDE.md's Schedule section, so the rest of today's runs and the next session's are in place.
