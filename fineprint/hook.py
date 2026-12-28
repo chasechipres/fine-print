@@ -4,8 +4,8 @@ pre:  PreToolUse. Read/preview tools, cancels and watchlist/alert/scan tools pas
       run through guardrails.window (regular session only, entries in the last hour) and guardrails.check. Everything
       else is denied or sent to the user (fail closed): an option order, an unknown tool, an unparseable order, or a
       crashing hook never gets through.
-post: PostToolUse. Records every bid and ask from get_equity_quotes (paper.QUOTES): the paper account fills only at those, so
-      nobody types a price. Records placed orders in private/state/ledger.jsonl, which the daily limits read, and each
+post: PostToolUse. Keeps the first get_equity_quotes answer as it came (logs/quote_sample.jsonl), so the code that will read
+      quotes from here can be written against the real format. Records placed orders in private/state/ledger.jsonl, which the daily limits read, and each
       account's value from get_portfolio in private/state/account.json, which the percentage limits read.
       When get_equity_orders shows one of today's opening orders cancelled (or rejected)
       unfilled, it appends a release row, so the daily caps stop counting money that was never spent.
@@ -26,6 +26,7 @@ from . import dailyloss, exits, guardrails, mine, paper, paths
 
 LEDGER = paths.STATE / "ledger.jsonl"
 ACCOUNT = paths.STATE / "account.json"
+QUOTE_SAMPLE = paths.LOGS / "quote_sample.jsonl"
 
 ORDER_TOOLS = {"place_equity_order"}
 READ_PREFIXES = ("get_", "search", "review_", "preview_")
@@ -152,22 +153,6 @@ def _payload(resp):
     return None
 
 
-def quotes(answer) -> dict[str, tuple[float, float]]:
-    """{symbol: (bid, ask)} for every quote anywhere in a get_equity_quotes answer. One without both prices is left out."""
-    if isinstance(answer, list):
-        return {k: v for x in answer for k, v in quotes(x).items()}
-    if not isinstance(answer, dict):
-        return {}
-    out = quotes(list(answer.values()))
-    try:
-        bid, ask = _num(answer["bid_price"]), _num(answer["ask_price"])
-        if bid and ask and 0 < bid <= ask:
-            out[answer["symbol"].upper()] = (bid, ask)
-    except (KeyError, TypeError, ValueError, AttributeError):
-        pass
-    return out
-
-
 def order_id(resp) -> str | None:
     """The placed order's id from the tool response, if there is one."""
     data = (_payload(resp) or {}).get("data")
@@ -260,7 +245,11 @@ def post(event: dict) -> None:
     if name == "get_portfolio":
         return record_portfolio(args, event.get("tool_response"))
     if name == "get_equity_quotes":
-        return paper.record_quotes(quotes(_payload(event.get("tool_response"))), guardrails.now_et())
+        if paths.ready(QUOTE_SAMPLE) and not QUOTE_SAMPLE.exists():
+            paths.ensure(QUOTE_SAMPLE.parent)
+            QUOTE_SAMPLE.write_text(json.dumps({"at": datetime.now().isoformat(timespec="seconds"), "asked": args,
+                                                "answer": event.get("tool_response")}, default=str)[:20_000] + "\n", encoding="utf-8")
+        return
     if name == "get_equity_orders":
         if not paths.ready(LEDGER):
             return

@@ -13,7 +13,6 @@ The strategy's steps (paper only), in the order CLAUDE.md runs them:
   review    what the reviewer gets
   reviewed  save its answer
   sell      sell what the review said to sell
-  swap      do the swap the review asked for, both sides or neither
   exits     stops hit and what's due to be sold
   day       after the close: raise the stops, log the account, follow every read
   summary   is it working? each agent against what it turned down
@@ -85,7 +84,7 @@ def _form(args) -> dict | list:
     return json.loads(Path(args.file).read_text(encoding="utf-8") if args.file else sys.stdin.read())
 
 
-STEPS = ("feed", "find", "facts", "decide", "settle", "buy", "review", "reviewed", "sell", "swap", "exits", "day", "summary")
+STEPS = ("feed", "find", "facts", "decide", "settle", "buy", "review", "reviewed", "sell", "exits", "day", "summary")
 
 
 def cmd_strategy(args) -> None:
@@ -94,9 +93,11 @@ def cmd_strategy(args) -> None:
 
     now, sym = guardrails.now_et(), getattr(args, "symbol", "").upper()
     try:
-        if args.cmd in ("buy", "reviewed", "sell", "swap", "exits", "day"):
+        quotes = paper.parse_quotes(getattr(args, "quote", []))
+        if args.cmd in ("buy", "reviewed", "sell", "exits", "day"):
             _writes_paper(init, lock)
-        quotes = paper.quotes(guardrails.now_et())  # the ones the hook recorded
+        if args.cmd in ("buy", "sell") and sym not in quotes:
+            raise ValueError(f"{args.cmd} needs a live quote: --quote {sym}=BID,ASK")
         if args.cmd == "feed":
             news.load_env()
             out(news.feed(args.hours))
@@ -126,17 +127,15 @@ def cmd_strategy(args) -> None:
                                for d in rows],
                  **(final if args.final else {"more_research": strategy.more_research(now)})})
         elif args.cmd == "buy":
-            out(strategy.buy(sym, quotes.get(sym), now))
+            out(strategy.buy(sym, quotes[sym], now))
         elif args.cmd == "review":
             out(strategy.review_facts(now))
         elif args.cmd == "reviewed":
             out(strategy.review(_form(args), now))
         elif args.cmd == "sell":
-            out(strategy.sell(sym, quotes.get(sym), now, price=args.price))
-        elif args.cmd == "swap":
-            out(strategy.swap(quotes, now))
+            out(strategy.sell(sym, quotes[sym], now))
         elif args.cmd == "exits":
-            out(strategy.run_exits(quotes if args.sell or args.quote else {}, now))
+            out(strategy.run_exits(quotes, now))
         elif args.cmd == "day":
             out({**strategy.log_day(now), "followed": outcomes.run(now), "trades": outcomes.trades(now),
                  "your_stocks": mine.state(now.date())["warnings"]})
@@ -430,8 +429,7 @@ def main() -> None:
     answer = argparse.ArgumentParser(add_help=False)
     answer.add_argument("--file", help="the agent's answer as JSON (default: stdin)")
     live = argparse.ArgumentParser(add_help=False)
-    # A session on the old rules still passes this. It isn't read: the hook has recorded the real one.
-    live.add_argument("--quote", action="append", default=[], help=argparse.SUPPRESS)
+    live.add_argument("--quote", action="append", default=[], metavar="SYM=BID,ASK", help="live Robinhood quote (repeat)")
     fd = sub.add_parser("feed", help="the market's news by stock, and which sources failed")
     fd.add_argument("--hours", type=float, default=18, help="how far back to look")
     fi = sub.add_parser("find", parents=[answer], help="save the finder's picks and what it left out")
@@ -449,10 +447,7 @@ def main() -> None:
     sub.add_parser("reviewed", parents=[answer], help="save the reviewer's answer")
     sl = sub.add_parser("sell", parents=[live], help="sell what today's review said to sell")
     sl.add_argument("symbol")
-    sl.add_argument("--price", type=float, help="only for a stock that stopped trading: the deal price, or 0.01")
-    sub.add_parser("swap", help="do the swap today's review asked for, both sides or neither")
-    ex = sub.add_parser("exits", parents=[live], help="splits, stops hit and what's due")
-    ex.add_argument("--sell", action="store_true", help="also sell what's due and has a fresh quote")
+    sub.add_parser("exits", parents=[live], help="splits, stops hit and what's due; sells what has a quote")
     sub.add_parser("day", help="after the close: raise the stops, log the account, follow every read")
     sm = sub.add_parser("summary", help="is it working? each agent's choices against the ones it didn't make")
     sm.add_argument("--all", action="store_true", help="count the finds, reads and decisions made under earlier rules too")

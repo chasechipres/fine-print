@@ -2,6 +2,7 @@ import gzip
 import json
 import os
 import tempfile
+import time
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
@@ -113,6 +114,19 @@ class Quotes(unittest.TestCase):
         keep = Path(tempfile.mkdtemp())
         self.kept = lambda: sorted(gzip.decompress(f.read_bytes()).decode() for f in keep.iterdir())
         return news.check({"quotes": quotes, "sources": list(sources)}, lambda url, h, timeout=20: self.PAGES[url], keep)
+
+    def test_a_site_that_never_answers_does_not_hold_up_the_read(self):
+        def get(url, headers, timeout=20):
+            if "slow" in url:
+                time.sleep(5)
+            return b"revenue rose"
+        with mock.patch.object(news, "CHECK_SECONDS", 0.2):
+            start = time.monotonic()
+            got = news.check({"quotes": ["revenue rose", "margin fell"], "sources": ["https://slow.com/", "https://a.com/"]}, get,
+                             Path(tempfile.mkdtemp()))
+        self.assertLess(time.monotonic() - start, 2)
+        self.assertEqual([u["quote"] for u in got["unconfirmed"]], ["margin fell"])
+        self.assertIn("https://slow.com/ (TimeoutError)", got["unconfirmed"][0]["why"])
 
     def test_finds_a_quote_whatever_its_spacing_and_marks(self):
         got = self.check(["the company now expects revenue of $1.2 billion", 'up from "$1.1 billion"', "expects revenue ... up from",
