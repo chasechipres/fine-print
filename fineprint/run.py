@@ -77,6 +77,10 @@ class Day:
         if self.rehearse:
             self.say(f"would do: {name}")
             return default
+        return self.part(name, fn, default)
+
+    def part(self, name: str, fn, default=None):
+        """A stretch of the run, made of steps. Whatever goes wrong in between them ends this part only, never the run."""
         try:
             return fn()
         except Stop:
@@ -138,7 +142,8 @@ class Day:
         return self.step(f"quotes for {', '.join(symbols)}", go, {}) if symbols else {}
 
     def today(self, log: str) -> list[dict]:
-        return [r for r in strategy.load(log, self.at) if r["date"] == self.now().date().isoformat()]
+        """Today's rows of one of the logs. (In `answers`, a row that says which model an agent ran on has no date.)"""
+        return [r for r in strategy.load(log, self.at) if r.get("date") == self.now().date().isoformat()]
 
     # ---- finding and reading
 
@@ -167,7 +172,7 @@ class Day:
                     self.agent("reader", "Read these stocks\n" + "\n".join(map(line, rows)), until, lambda: not missing(rows), again=False)
 
         with ThreadPoolExecutor(AT_ONCE) as pool:
-            for done in [pool.submit(one, g) for g in groups]:
+            for done in [pool.submit(self.part, "reading", lambda g=g: one(g)) for g in groups]:
                 done.result()
                 self.sync(f"reads {day}")
         if groups and not self.rehearse:
@@ -179,27 +184,32 @@ class Day:
     # ---- the runs
 
     def morning(self) -> None:
-        self.read(self.find("The morning run"))
+        self.part("the first look", lambda: self.read(self.find("The morning run")))
         if self.few():
-            self.read(self.find("The wider search"))
+            self.part("the wider search", lambda: self.read(self.find("The wider search")))
         self.say(f"{len(self.step('the reads that wait', lambda: strategy.decidable(self.now(), self.at), []))} stocks have real news")
 
     def afternoon(self) -> None:
-        self.protect()
-        if not self.past("15:15"):
-            full = "" if any(f["at"][11:16] < "12:30" for f in self.today("finds")) else (
-                "\nThe morning run didn't happen, so this is the full search.")
-            self.read(self.find("The afternoon run: what's new since this morning" + full, "15:10"), "15:10")
-            if self.few() and not self.past("14:30"):
-                self.read(self.find("The wider search", "15:10"), "15:10")
-        first = self.decide("15:20")
+        self.part("exits, review and sales", self.protect)
+        self.part("the second look", self.second_look)
+        first = self.part("the decision", lambda: self.decide("15:20"), False)
         more = self.step("enough picks?", lambda: strategy.more_research(self.now(), self.at), {"read_deeper": []} if self.rehearse else None)
         if more:
             if self.past("14:40"):
-                self.buy()
-            self.research(more)
-            self.decide("15:45", only_second=not first)
-        self.buy(last=True)
+                self.part("the first buys", self.buy)
+            self.part("more research", lambda: self.research(more))
+            self.part("the second decision", lambda: self.decide("15:45", only_second=not first))
+        self.part("the buys", lambda: self.buy(last=True))
+
+    def second_look(self) -> None:
+        """What's new since the morning, or the full search when the morning run didn't happen."""
+        if self.past("15:15"):
+            return
+        full = "" if any(f["at"][11:16] < "12:30" for f in self.today("finds")) else (
+            "\nThe morning run didn't happen, so this is the full search.")
+        self.read(self.find("The afternoon run: what's new since this morning" + full, "15:10"), "15:10")
+        if self.few() and not self.past("14:30"):
+            self.read(self.find("The wider search", "15:10"), "15:10")
 
     def protect(self) -> None:
         """Everything that protects or sells, before anything that could go wrong with a new pick."""
@@ -227,7 +237,7 @@ class Day:
             for rid in waiting:  # looked up once, so both judge the same numbers
                 self.step(f"facts for {rid}", lambda: strategy.same_facts(rid, self.now(), self.at, self.look))
             names = strategy.AGENTS[1:] if only_second else strategy.AGENTS
-            count = lambda name: sum(a["agent"] == name for a in self.today("answers"))
+            count = lambda name: sum(a["agent"] == name and "read" in a for a in self.today("answers"))
             had = {n: count(n) for n in names}
             with ThreadPoolExecutor(2) as pool:
                 # never twice: when the decider can't, the second opinion is there for that
@@ -382,7 +392,7 @@ def go(name: str | None, day: Day) -> dict:
             day.sync(pull_only=True)
             day.step("take the session lock", _lock)
             day.sync(f"start {name} {day.now():%Y-%m-%d}")
-            getattr(day, name)()
+            day.part(f"the {name} run", getattr(day, name))
         except Stop as e:
             stopped = str(e)
             day.say(f"STOPPED: {e}")

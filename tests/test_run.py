@@ -2,6 +2,7 @@
 
 import contextlib
 import io
+import json
 import os
 import tempfile
 import time
@@ -10,7 +11,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from unittest import mock
 
-from fineprint import guardrails, hook, init, lock, paper, record, run, sessions, strategy
+from fineprint import guardrails, init, lock, paper, record, run, sessions, strategy
 from tests.test_strategy import DAY, Case, at
 
 QUOTE = (99.9, 100.0)
@@ -22,16 +23,18 @@ class Desk(Case):
     def setUp(self):
         super().setUp()
         tmp = Path(tempfile.mkdtemp())
-        self.synced, self.asked, self.minutes = [], [], 10
+        self.synced, self.asked, self.minutes, self.transcripts = [], [], 10, tmp
         self.news = {"The morning run": ["ORCL", "MU"], "The wider search": [], "The afternoon run": []}
         self.chance = {"ORCL": 0.6, "MU": 0.55}
+        self.models = {"decider": "claude-fable-5-2", "second-opinion": "claude-opus-5-6"}
         self.broken: dict[str, str] = {}  # agent -> how it fails
         self.quoted = lambda s: QUOTE
         for target, name, value in (
                 (paper, "QUOTES", tmp / "quotes.json"), (run, "RUNNING", tmp / "run.lock"), (guardrails, "load", lambda: self.cfg),
                 (init, "sync", lambda m="", pull_only=False: self.synced.append(m)), (lock, "acquire", dict), (lock, "release", dict),
                 (record, "write_readme", lambda b: None), (record, "load", list),
-                (hook, "ran", lambda e: None)):
+                (run, "transcript", lambda session: f if (f := tmp / f"{session}.jsonl").exists() else None),
+                (strategy, "ran_on", lambda agent, models, now, real=strategy.ran_on: real(agent, models, self.now, self.at))):
             p = mock.patch.object(target, name, value)
             p.start()
             self.addCleanup(p.stop)
@@ -66,6 +69,8 @@ class Desk(Case):
             for line in prompt.splitlines()[1:]:
                 self.read(line[2:].split(":")[0])
         elif agent in strategy.AGENTS:
+            row = {"type": "assistant", "message": {"model": self.models[agent]}}  # what `claude -p` leaves behind, for hook.ran
+            (self.transcripts / f"{session}.jsonl").write_text(json.dumps(row) + "\n")
             ids = [r for r in strategy.decidable(self.now, self.at)]
             strategy.decide_all([self.decision(r, p_beats_spy=self.chance[r[11:]], verdict="buy" if self.chance[r[11:]] > 0.5 else "pass")
                                  for r in ids], self.now, self.at, agent)
@@ -139,6 +144,42 @@ class FullDay(Desk):
 
 
 class Trouble(Desk):
+    def test_deciding_twice_with_the_model_rows_of_the_first_time_in_the_log(self):
+        self.chance = {"ORCL": 0.44, "MU": 0.4, "AMD": 0.6}
+        self.go_run("morning", "09:00")
+        searches = iter([[], ["AMD"]])  # the second one is the extra round after the first decision
+        self.news["The wider search"] = lambda: next(searches)
+        self.go_run("afternoon", "13:00")
+        self.assertEqual(self.got["failed"], [])
+        self.assertEqual([self.agents().count(a) for a in strategy.AGENTS], [2, 2])
+        rows = strategy.load("answers", self.at)
+        self.assertEqual([r["models"] for r in rows if "models" in r and r["agent"] == "decider"], [["claude-fable-5-2"]] * 2)
+        self.assertTrue(all("date" not in r for r in rows if "read" not in r))  # as the server's log has them
+        self.assertEqual(list(self.held()), ["AMD"])
+        self.assertNotIn("instead", strategy.load("decisions", self.at)[-1])
+
+    def test_an_agent_that_only_leaves_a_model_row_has_not_answered(self):
+        self.go_run("morning", "09:00")
+        with mock.patch.object(strategy, "decide_all", lambda *a: None):
+            self.go_run("afternoon", "13:00")
+        for agent in strategy.AGENTS:
+            self.assertTrue(any(f.startswith(agent) and "nothing was saved" in f for f in self.got["failed"]), agent)
+
+    def test_a_mistake_in_the_run_itself_ends_only_that_part(self):
+        self.go_run("morning", "09:00")
+        real = run.Day.decide
+
+        def broken(day, *a, **kw):
+            real(day, *a, **kw)
+            raise KeyError("date")
+        with mock.patch.object(run.Day, "decide", broken), mock.patch.object(run.Day, "second_look", side_effect=TypeError("x")):
+            self.go_run("afternoon", "13:00")
+        self.assertEqual(list(self.held()), ["ORCL", "MU"])
+        self.assertTrue(any(f.startswith("the decision: KeyError") for f in self.got["failed"]))
+        with mock.patch.object(run.Day, "record", side_effect=KeyError("x")):
+            self.assertEqual(self.go_run("record", "16:10")["failed"], ["the record run: KeyError: 'x'"])
+        self.assertEqual([r["run"] for r in strategy.load("runs", self.at)], ["morning", "afternoon", "record"])
+
     def test_a_decider_that_hangs_leaves_it_to_the_second_opinion_and_still_buys(self):
         self.go_run("morning", "09:00")
         self.broken = {"decider": "hangs"}
