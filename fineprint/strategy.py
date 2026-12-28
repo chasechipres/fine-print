@@ -56,6 +56,7 @@ SLOTS = 20                 # positions at once, each 1/SLOTS of the account
 STOP_PCT = 25.0            # the stop, below the highest close since the buy
 TIGHT_AFTER_PCT = 20.0     # once that close is this far above the entry,
 TIGHT_STOP_PCT = 15.0      # the stop is this far below it
+RAISED_STOP_PCT = 10.0     # the closest to the price that the reviewer may put a stop
 MAX_FINDS = 50             # stocks read in a day, every search together
 READS_WANTED = 10          # reads waiting for a decision; with fewer, the finder searches wider
 PICKS_WANTED = 2           # stocks to buy in a day, one of them a spare in case code refuses the other
@@ -335,9 +336,10 @@ def _no_room(now: datetime, at: Places) -> list[dict]:
 
 def review(form: dict, now: datetime, at: Places | None = None) -> dict:
     """Save the day's review, once: {"holdings": [{"symbol", "verdict", "why", "source", "raise_stop"}], "swap": null or
-    {"out", "in", "why"}}. The verdict is keep or sell, and a sale needs a source: what was published that broke the
-    reason. When the hold is up it's extend (would we buy it today? then EXTEND more sessions, selling before a report
-    unless `earnings_plan` says hold_through) or sell. `raise_stop` is a price: above the stop, below the last price."""
+    {"out", "in", "why"}}. The verdict is keep or sell, and a sale needs a source: the link to what was published that broke
+    the reason. When the hold is up it's extend (would we buy it today? then EXTEND more sessions, selling before a report
+    unless `earnings_plan` says hold_through) or sell, with `p_beats_spy`, the chance it beats SPY over those EXTEND: above
+    0.5 to extend. `raise_stop` is a price: above the stop, and RAISED_STOP_PCT or more below the last price."""
     at, today = at or Places(), now.date().isoformat()
     if any(r["date"] == today for r in load("reviews", at)):
         raise ValueError("today's review is already saved")
@@ -351,13 +353,21 @@ def review(form: dict, now: datetime, at: Places | None = None) -> dict:
         choices = ("extend", "sell") if due else ("keep", "sell")
         if r.get("verdict") not in choices:
             raise ValueError(f"{r['symbol']}: the verdict is {' or '.join(choices)}")
-        _text(r, "why", *(["source"] if r["verdict"] == "sell" and not due else []))
-        if (up := r.get("raise_stop")) is not None and not (h["stop"] or math.inf) < up < h["price"]:
-            raise ValueError(f"{r['symbol']}: a raised stop goes above {h['stop']} and below the price, {h['price']}")
+        _text(r, "why")
+        if r["verdict"] == "sell" and not due and not str(r.get("source") or "").startswith(("https://", "http://")):
+            raise ValueError(f"{r['symbol']}: selling early needs a source, the link to the news that broke the reason")
+        p = r.get("p_beats_spy")
+        if due and (isinstance(p, bool) or not isinstance(p, (int, float)) or not 0 <= p <= 1 or (p > 0.5) != (r["verdict"] == "extend")):
+            raise ValueError(f"{r['symbol']}: p_beats_spy is the chance (0-1) it beats SPY over {EXTEND} more sessions: above 0.5 to "
+                             "extend, 0.5 or less to sell")
+        highest = round(h["price"] * (1 - RAISED_STOP_PCT / 100), 2)
+        if (up := r.get("raise_stop")) is not None and not (h["stop"] or math.inf) < up <= highest:
+            raise ValueError(f"{r['symbol']}: a raised stop goes above {h['stop']} and no higher than {highest}, {RAISED_STOP_PCT:g}% below "
+                             "the price")
         if r.get("earnings_plan", "sell_before") not in ("sell_before", "hold_through"):
             raise ValueError(f"{r['symbol']}: earnings_plan is sell_before or hold_through")
         seen.add(r["symbol"])
-        rows.append({k: r[k] for k in ("symbol", "verdict", "why", "source", "raise_stop", "earnings_plan")
+        rows.append({k: r[k] for k in ("symbol", "verdict", "why", "source", "raise_stop", "earnings_plan", "p_beats_spy")
                      if r.get(k) is not None})
     if left := sorted(set(held) - seen):
         raise ValueError(f"no verdict on {', '.join(left)}")
@@ -609,7 +619,8 @@ def _report(plan: dict, look: Look, at: Places) -> date | None:
 
 
 def holdings(at: Places | None = None) -> list[dict]:
-    """The open positions: sector, sessions held and left, the last price seen, the stop and P/L so far."""
+    """The open positions as the agents see them: sector, sessions held and left, the last price seen and the stop. Not the
+    P/L, which is no reason to buy, keep or sell anything."""
     at = at or Places()
     if not at.paper.exists():
         return []
@@ -619,7 +630,7 @@ def holdings(at: Places | None = None) -> list[dict]:
         plan = plans.get(k)
         n = sessions.between(date.fromisoformat(plan["opened"][:10]), today) if plan else None
         out.append({"symbol": k, "sector": sectors.get(k), "sessions": n, "sessions_left": plan["hold"] - n if plan else None,
-                    "price": p["mark"], "stop": plan and plan["stop"], "pct": _pct(p["mark"], p["avg_cost"])})
+                    "price": p["mark"], "stop": plan and plan["stop"]})
     return out
 
 

@@ -669,6 +669,7 @@ class Reviewer(Case):
 
     def test_gets_the_reason_for_buying_and_the_news_since(self):
         h = strategy.review_facts(self.now, self.at, self.look)["holdings"][0]
+        self.assertNotIn("pct", h)
         self.assertEqual((h["bought_because"], h["sessions"], h["sessions_left"]), ("guidance raised 8%, stock up 3%", 5, 15))
         self.assertNotIn("decide_now", h)
         self.assertIn("424B5", h["news_since"][0])
@@ -676,8 +677,9 @@ class Reviewer(Case):
 
     def test_sells_only_on_the_days_review_and_a_sale_needs_a_source(self):
         self.assertIn("didn't say to sell", self.sell()["refused"][0])
-        with self.assertRaisesRegex(ValueError, "source"):
-            strategy.review(self.answer(verdict="sell"), self.now, self.at)
+        for source in (None, "Reuters"):
+            with self.assertRaisesRegex(ValueError, "source"):
+                strategy.review(self.answer(verdict="sell", source=source), self.now, self.at)
         with self.assertRaisesRegex(ValueError, "no verdict on ORCL"):
             strategy.review({"holdings": []}, self.now, self.at)
         strategy.review(self.answer(verdict="sell", source="https://x", why="the customer cancelled"), self.now, self.at)
@@ -693,26 +695,26 @@ class Reviewer(Case):
                 self.assertEqual([p["symbol"] for p in strategy.review_facts(self.now, self.at, self.look)["no_room_for"]], left)
 
     def test_can_raise_a_stop_but_not_lower_it(self):
-        for bad in (70.0, 75.0, 101.0):
+        for bad in (70.0, 75.0, 90.01, 101.0):
             with self.assertRaisesRegex(ValueError, "raised stop"):
                 strategy.review(self.answer(raise_stop=bad), self.now, self.at)
-        strategy.review(self.answer(raise_stop=95.0), self.now, self.at)
+        strategy.review(self.answer(raise_stop=89.0), self.now, self.at)
         today, tomorrow = self.now.date(), sessions.after(self.now.date(), 1)
-        self.look.bars = {"ORCL": {**bar(today, low=90.0), **bar(tomorrow, low=94.0)}}
+        self.look.bars = {"ORCL": {**bar(today, low=85.0), **bar(tomorrow, low=88.0)}}
         self.assertEqual(self.exits()["did"], [])  # today's low came before the change
         self.go(tomorrow)
-        self.assertEqual(self.exits()["did"][0]["price"], 95.0)
+        self.assertEqual(self.exits()["did"][0]["price"], 89.0)
         self.assertEqual(strategy.load("stops", self.at)[0]["why"], "reviewer: nothing new")
 
     def test_the_old_stop_holds_for_the_rest_of_the_day_it_was_raised(self):
-        strategy.review(self.answer(raise_stop=95.0), self.now, self.at)
+        strategy.review(self.answer(raise_stop=89.0), self.now, self.at)
         self.look.bars = {"ORCL": bar(self.now.date(), low=70.0)}
         self.go(self.now.date(), "16:10")
         self.assertEqual(self.exits()["did"][0]["price"], 75.0)
 
     def test_two_raises_in_one_day_leave_that_day_its_own_stop(self):
-        strategy.review(self.answer(raise_stop=95.0), self.now, self.at)
-        self.look.bars = {"ORCL": bar(self.now.date(), low=90.0, close=130.0)}
+        strategy.review(self.answer(raise_stop=89.0), self.now, self.at)
+        self.look.bars = {"ORCL": bar(self.now.date(), low=85.0, close=130.0)}
         self.go(self.now.date(), "16:10")
         self.exits()  # the close raises it again, to 15% under 130
         self.assertEqual(exits.open_plans(exits.load(self.at.plans))[0]["stop"], 110.5)
@@ -727,12 +729,20 @@ class Reviewer(Case):
         self.assertIn("price", strategy.review_facts(self.now, self.at, self.look)["holdings"][0]["decide_now"])
         with self.assertRaisesRegex(ValueError, "extend or sell"):
             strategy.review(self.answer(), self.now, self.at)
-        strategy.review(self.answer(verdict="extend"), self.now, self.at)
+        for verdict, p in (("extend", None), ("extend", 0.5), ("sell", 0.6), ("sell", "low")):
+            with self.assertRaisesRegex(ValueError, "p_beats_spy"):
+                strategy.review(self.answer(verdict=verdict, p_beats_spy=p), self.now, self.at)
+        strategy.review(self.answer(verdict="extend", p_beats_spy=0.6), self.now, self.at)
         self.assertEqual(self.exits(ORCL=QUOTE)["held"][0]["sessions"], 20)
         self.go(sessions.after(DAY, 30))
         self.assertEqual(self.exits()["sell_now"], {"ORCL": ["HOLD_DONE"]})
-        strategy.review(self.answer(verdict="sell"), self.now, self.at)
+        strategy.review(self.answer(verdict="sell", p_beats_spy=0.4), self.now, self.at)
         self.assertTrue(self.sell()["why"].startswith("not extended"))
+        self.go(sessions.after(DAY, 41), "16:10")
+        self.look.daily = lambda sym, first: flat(first, self.now.date(), 100.0) if sym == "SPY" else {
+            d: {**b, "adj": 100.0 + n} for n, (d, b) in enumerate(flat(first, self.now.date()).items())}
+        outcomes.run(self.now, self.at, self.look)  # it rose after both, so the chances were 0.6 and 0.4 of what happened
+        self.assertEqual(outcomes.summary(self.at, self.look)["reviewer"]["chance_score"], 0.26)
         self.assertEqual({k: v[2] for k, v in outcomes.followed(self.at).items() if "#" in k and "decided" not in k},
                          {"2027-01-07/ORCL#extended": (10,), "2027-01-22/ORCL#not_extended": (10,)})
         self.assertEqual(outcomes.trades(self.now, self.at, self.look), {"logged": 1})
@@ -936,7 +946,7 @@ class YourStocks(Case):
         self.save([("ORCL", None)])
         self.go(sessions.after(DAY, 1))
         self.assertEqual(self.exits()["held"][0]["symbol"], "ORCL")
-        strategy.review({"holdings": [{"symbol": "ORCL", "verdict": "sell", "why": "x", "source": "y"}]}, self.now, self.at)
+        strategy.review({"holdings": [{"symbol": "ORCL", "verdict": "sell", "why": "x", "source": "https://y"}]}, self.now, self.at)
         self.assertEqual(strategy.sell("ORCL", QUOTE, self.now, self.at, self.look, self.cfg)["sold"], "ORCL")
 
     def test_a_losing_sale_starts_its_30_days_and_says_when_you_bought_just_before(self):
@@ -958,7 +968,7 @@ class YourStocks(Case):
         self.buy()
         self.look.price = 120.0
         self.go(sessions.after(DAY, 1))
-        strategy.review({"holdings": [{"symbol": "ORCL", "verdict": "sell", "why": "x", "source": "y"}]}, self.now, self.at)
+        strategy.review({"holdings": [{"symbol": "ORCL", "verdict": "sell", "why": "x", "source": "https://y"}]}, self.now, self.at)
         strategy.sell("ORCL", (119.9, 120.0), self.now, self.at, self.look, self.cfg)
         self.assertEqual(washlog.load(self.at.logs / washlog.LOG.name), [])
 

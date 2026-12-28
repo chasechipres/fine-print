@@ -102,7 +102,7 @@ It buys late in the day because the first hour after news has the widest spreads
 
 The stop is there for disasters, so it's wide: drift is slow, and a typical stock swings 15% in 20 days on nothing. It starts **25%
 below the buy**, then follows the **highest close** up at the same distance. Once that close is **20% above the buy**, the stop sits
-**15% below it**. It only moves up, after the close, and the reviewer may raise it further with a written reason. In a simple simulation
+**15% below it**. It only moves up, after the close, and the reviewer may raise it further with a written reason, to no closer than 10% below the price. In a simple simulation
 that catches almost no ordinary stocks, and about one in four of the wildest ones.
 
 A stop rests as an order. If the stock opens below it, the sale is at that open, not at the stop. The bot sees prices from the day's
@@ -112,9 +112,11 @@ day's prices count only against the stop that day had.
 It sells when the first of these happens:
 
 - the stop is hit
-- 20 trading days are up, unless the reviewer extends it. Extending holds **10 more trading days**, then asks again, with no fixed limit
+- 20 trading days are up, unless the reviewer extends it. Extending holds **10 more trading days**, then asks again, with no fixed limit.
+  It takes a chance above 50% to beat SPY over those days, and that chance is scored
 - an earnings report is due before the next close, unless holding through it was chosen
-- the reviewer finds published news that broke the reason for buying, with its source. A lower price alone isn't one
+- the reviewer finds published news that broke the reason for buying, with the link to it. A lower price alone isn't one, and the reviewer
+  isn't shown the profit or loss
 - every slot is in use and a new pick is clearly better, going by the last session's picks that didn't fit: one swap a day at most, and the default is none
 
 ## How it's measured

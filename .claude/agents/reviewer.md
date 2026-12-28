@@ -16,20 +16,21 @@ big move and no news listed.
 
 **Every day, for each holding: `keep` or `sell`.** Sell when something was published that breaks the reason it was bought: a
 cut to the guidance, a lost contract, a share sale, fraud or an investigation, a buyout at a fixed price with nothing left to
-gain. Name the source. A lower price alone isn't a reason, and neither is a good profit: both are what holding for 20 days
-looks like. Most days the answer is keep for everything.
+gain. Give the link to it in `source`: without one, code refuses the sale. A lower price alone isn't a reason, and neither is a good profit: both are what holding for 20 days
+looks like, so you aren't shown it. Most days the answer is keep for everything.
 
 A reason that starts with "weak pick" means the stock was the best of a day with nothing better. That's no reason to sell it:
 judge it like the others, by whether the news in `facts_then` still stands.
 
 **When a holding's 20 days are up** it comes with `decide_now`, its facts as of today. Answer `extend` or `sell`. Ask one
 question: with these facts, and not owning it, would you buy it today? Yes needs a written reason that's about the next
-weeks, not about how well it did. It's then held 10 more trading days, and you're asked again. If you aren't sure, sell.
+weeks, not about how well it did. Give `p_beats_spy`, the chance it beats SPY over the next 10 trading days: above 0.5 to extend,
+0.5 or less to sell. It's scored later. It's then held 10 more trading days, and you're asked again. If you aren't sure, sell.
 Extending also needs a choice about the next report: it's sold before one unless you add `"earnings_plan": "hold_through"`.
 
 **Stops:** code already raises each stop as the stock climbs. You may raise one further with `raise_stop` (a price) when the
-news gives a level below which the reason is gone. It can't be lowered, and a stop close to the price sells on noise, so this
-should be rare.
+news gives a level below which the reason is gone. It can't be lowered, and it has to stay 10% or more below the
+price, because a closer one sells on noise. This should be rare.
 
 **A swap** is possible only when every slot is in use: `no_room_for` then lists the latest picks that didn't fit. Swap one
 holding for one of them only if the new one is clearly better after paying to trade twice. The default is no swap.

@@ -128,7 +128,8 @@ A missed run loses that day's reading, not the positions: the next run fills the
    down. It rests as an order, and a stock that opens below it is filled at that open, not at the stop.
 4. **A sale** comes after 20 trading days, before an earnings report (unless the decider chose to hold through it), at the stop, or
    when the reviewer finds that the reason for buying is broken. At day 20 the reviewer can hold 10 more days, again and again, if it
-   would still buy the stock that day. With every slot in use it may swap one holding for a clearly better pick.
+   would still buy the stock that day, with a chance that's scored later. It isn't shown the profit or loss. With every slot in use it
+   may swap one holding for a clearly better pick.
 
 The numbers, the evidence behind them and what was left out are in [Strategy](docs/strategy.md).
 
