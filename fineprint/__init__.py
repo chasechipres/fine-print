@@ -55,8 +55,9 @@ def out(obj) -> None:
 
 def cmd_read(args) -> None:
     """`fp read`: save a read, show one, or list a day's."""
-    from . import guardrails, reads
+    from . import guardrails, news, reads
 
+    news.load_env()
     today = guardrails.now_et().date()
     try:
         if args.action == "add":
@@ -67,7 +68,7 @@ def cmd_read(args) -> None:
             if args.symbol and str(form.get("ticker", "")).upper() != args.symbol.upper():
                 sys.exit(f"refused: the form's ticker {form.get('ticker')!r} isn't {args.symbol.upper()}")
             day = date.fromisoformat(args.date) if args.date else today
-            out(reads.save(form, day, replace=args.replace))
+            out(reads.save(form, day, replace=args.replace, check=news.check))
         elif args.action == "show":
             out(reads.load(f"{args.date}/{args.symbol.upper()}" if args.date else reads.latest(args.symbol)))
         else:
@@ -168,7 +169,7 @@ def cmd_news(args) -> None:
     news.load_env()
     if args.text:
         try:
-            print(news.document(args.text))
+            print(news.page(news.document(args.text), args.start))
         except Exception as e:
             sys.exit(f"failed: {type(e).__name__}: {e}")
         return
@@ -455,6 +456,7 @@ def main() -> None:
     nw.add_argument("symbol", nargs="?", default="")
     nw.add_argument("--hours", type=float, default=36, help="how far back to look")
     nw.add_argument("--text", metavar="URL", help="fetch this filing or article as plain text instead")
+    nw.add_argument("--from", type=int, default=0, dest="start", metavar="N", help="with --text: start at this character")
 
     rd = sub.add_parser("read", help="catalyst reads: add (a JSON form from --file or stdin), show, list")
     rd.add_argument("action", choices=["add", "show", "list"])
@@ -550,7 +552,7 @@ def main() -> None:
                     help="start (owner only): end the current paper run and start again with --cash")
 
     h = sub.add_parser("hook")
-    h.add_argument("stage", choices=["pre", "post", "ran"])
+    h.add_argument("stage", choices=["pre", "post", "ran", "agent"])
 
     # These steps used to be `fp drift ...`: a session that started before the rename still sells and moves stops with that.
     # Only the steps: `fp drift*` is on the allow list, and `fp peak reset` and the like must not be reachable through it.

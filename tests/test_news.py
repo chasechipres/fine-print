@@ -1,6 +1,8 @@
+import gzip
 import json
 import os
 import tempfile
+import time
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
@@ -69,7 +71,77 @@ class Edgar(unittest.TestCase):
     def test_document_as_text(self):
         text = news.document("https://www.sec.gov/x.htm", get=fake_get([]))
         self.assertEqual(text, "Raises FY guidance to $1.2B")
-        self.assertTrue(news.to_text(b"a" * 50, limit=10).endswith("[... cut at 10 characters]"))
+
+    def test_a_long_document_comes_in_pages_and_nothing_is_lost(self):
+        text = "".join(chr(97 + i % 26) for i in range(50))
+        self.assertTrue(news.page(text, 0, 20).endswith("\n[30 more characters: add --from 20]"))
+        self.assertEqual("".join(news.page(text, i, 20).split("\n[")[0] for i in (0, 20, 40)), text)
+        self.assertEqual(news.page(text, 40, 20), text[40:])
+
+    INDEX = b"""<table class="tableFile" summary="Document Format Files"><tr><th>Seq</th><th>Description</th><th>Document</th>
+        <th>Type</th><th>Size</th></tr><tr><td scope="row">1</td><td scope="row">8-K</td><td scope="row"><a
+        href="/ix?doc=/Archives/edgar/data/1/2/a8k.htm">a8k.htm</a> &nbsp;<span>iXBRL</span></td><td scope="row">8-K</td><td>9</td></tr>
+        <tr class="evenRow"><td>2</td><td>PRESS RELEASE</td><td><a href="/Archives/edgar/data/1/2/ex991.htm">ex991.htm</a></td>
+        <td>EX-99.1</td><td>9</td></tr><tr><td>6</td><td>LOGO</td><td><a href="/Archives/edgar/data/1/2/g.jpg">g.jpg</a></td>
+        <td>GRAPHIC</td><td>9</td></tr><tr><td>&nbsp;</td><td>Complete submission text file</td><td><a
+        href="/Archives/edgar/data/1/2/2.txt">2.txt</a></td><td>&nbsp;</td><td>9</td></tr></table>"""
+
+    def test_an_8k_comes_with_the_press_release_inside_it(self):
+        seen, plain = [], fake_get([])
+        get = lambda url, headers, timeout=20: (seen.append(url), self.INDEX if "-index.htm" in url else plain(url, headers))[1]
+        release = "https://www.sec.gov/Archives/edgar/data/1/2/ex991.htm"
+        fs = news.filings("ORCL", 36, NOW, get)
+        self.assertEqual((fs[0]["press_release"], "press_release" in fs[1]), ([release], False))
+        index = "https://www.sec.gov/Archives/edgar/data/320193/000032019326000101/0000320193-26-000101-index.htm"
+        self.assertEqual([u for u in seen if "-index" in u], [index])
+        self.assertTrue(news.document(index, get).endswith(  # what the market feed links to
+            f"In this filing:\n8-K: https://www.sec.gov/Archives/edgar/data/1/2/a8k.htm\nEX-99.1: {release}"))
+        news.filings("ORCL", 180 * 24, NOW, get)  # a long look back doesn't open them all
+        self.assertEqual(len([u for u in seen if "-index" in u]), 2)
+
+        def down(url, headers, timeout=20):
+            if "-index" in url:
+                raise ConnectionError("down")
+            return plain(url, headers)
+        self.assertIn("ConnectionError", news.filings("ORCL", 36, NOW, down)[0]["press_release_error"])
+
+
+class Quotes(unittest.TestCase):
+    PAGES = {"https://a.com/1": b"<p>The Company now expects revenue of&nbsp;$1.2\n billion,</p> <p>up from \xe2\x80\x9c$1.1 billion\xe2\x80\x9d</p>",
+             "https://a.com/2": b"<p>An order worth $40 million</p>"}
+
+    def check(self, quotes, sources=("https://a.com/1", "https://a.com/2")):
+        keep = Path(tempfile.mkdtemp())
+        self.kept = lambda: sorted(gzip.decompress(f.read_bytes()).decode() for f in keep.iterdir())
+        return news.check({"quotes": quotes, "sources": list(sources)}, lambda url, h, timeout=20: self.PAGES[url], keep)
+
+    def test_a_site_that_never_answers_does_not_hold_up_the_read(self):
+        def get(url, headers, timeout=20):
+            if "slow" in url:
+                time.sleep(5)
+            return b"revenue rose"
+        with mock.patch.object(news, "CHECK_SECONDS", 0.2):
+            start = time.monotonic()
+            got = news.check({"quotes": ["revenue rose", "margin fell"], "sources": ["https://slow.com/", "https://a.com/"]}, get,
+                             Path(tempfile.mkdtemp()))
+        self.assertLess(time.monotonic() - start, 2)
+        self.assertEqual([u["quote"] for u in got["unconfirmed"]], ["margin fell"])
+        self.assertIn("https://slow.com/ (TimeoutError)", got["unconfirmed"][0]["why"])
+
+    def test_finds_a_quote_whatever_its_spacing_and_marks(self):
+        got = self.check(["the company now expects revenue of $1.2 billion", 'up from "$1.1 billion"', "expects revenue ... up from",
+                          "An order worth $40 million"])
+        self.assertEqual(got["unconfirmed"], [])
+        self.assertEqual(len(got["kept"]), 2)
+        self.assertIn("An order worth $40 million", self.kept())
+
+    def test_names_what_it_cant_find_and_never_refuses(self):
+        self.assertEqual(self.check(["revenue of $12 billion"])["unconfirmed"],
+                         [{"quote": "revenue of $12 billion", "why": "not in its sources"}])
+        got = self.check(["An order worth $40 million", "x y"], ["https://a.com/2", "https://blocked.com/", "0000320193-26-000101"])
+        self.assertEqual([u["quote"] for u in got["unconfirmed"]], ["x y"])
+        self.assertIn("couldn't open https://blocked.com/ (KeyError), 0000320193-26-000101 (ValueError), and not in the others", got["unconfirmed"][0]["why"])
+        self.assertEqual(self.kept(), ["An order worth $40 million"])
 
 
 class Alpaca(unittest.TestCase):

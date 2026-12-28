@@ -9,11 +9,15 @@ post: PostToolUse. Keeps the first get_equity_quotes answer as it came (logs/quo
       account's value from get_portfolio in private/state/account.json, which the percentage limits read.
       When get_equity_orders shows one of today's opening orders cancelled (or rejected)
       unfilled, it appends a release row, so the daily caps stop counting money that was never spent.
+agent: PreToolUse on Bash and Read. The two agents that decide get the same facts and nothing else: they can run `fp facts`,
+      `fp decide` and `fp news --text` (to open a read's source), not look at the other's answers or the logs. Every other
+      session and agent passes.
 ran:  SubagentStop and StopFailure (it ended on an error), for the two agents that decide. Logs which model each really ran on (strategy.ran_on). It never stops
       an agent: when it can't tell, the decision says so.
 """
 
 import json
+import re
 import sys
 from datetime import date, datetime
 from pathlib import Path
@@ -272,6 +276,33 @@ def post(event: dict) -> None:
         f.write(json.dumps(entry, default=str) + "\n")
 
 
+# One fp command, from the repo's folder or with a cd first, and at most one quoted heredoc for the answer.
+DECIDER_COMMAND = re.compile(r"(cd \S+ && )?uv run fp (facts|decide|news --text)\b[^\n;|&<>`$()]*"
+                             r"(<<-?\s*'(\w+)'[^\n;|&<>`$()]*\n.*\n\4)?\s*", re.S)
+
+
+def agent(event: dict) -> None:
+    """Refuse what the two deciding agents have no business opening."""
+    from . import strategy
+
+    if event.get("agent_type") not in strategy.AGENTS:
+        return
+    args = event.get("tool_input") or {}
+    if event.get("tool_name") == "Bash":
+        # what's in quotes can't start another command (a link's & is fine), and 2>&1 only merges the output
+        first, *rest = str(args.get("command", "")).strip().split("\n", 1)
+        first = re.sub(r'(?<!<<)(?<!<< )\'[^\']*\'|"[^"$`\\]*"', "x", first.replace("2>&1", ""))
+        ok = DECIDER_COMMAND.fullmatch("\n".join([first, *rest]))
+    else:
+        path = Path(str(args.get("file_path", "")))
+        # a long answer from fp comes back as a file in tool-results
+        ok = path.parts[-3:] == (".claude", "agents", "decider.md") or path.parent.name == "tool-results"
+    if not ok:
+        _decide("deny", "you decide from the facts alone. Run `uv run fp facts`, `uv run fp decide <<'EOF'` or `uv run fp news "
+                        "--text URL` for a source the facts name, one plain command at a time. For a fact that's missing, say so "
+                        "in `open_question`")
+
+
 def ran(event: dict) -> None:
     """Log the models a finished agent's replies came from, as its transcript names them. The event's own `model` is only
     the one that was asked for, so it's not used."""
@@ -302,6 +333,8 @@ def main(stage: str) -> None:
             pre(event)
         except Exception as e:  # any bug denies the call rather than letting it through
             _decide("deny", f"hook error {type(e).__name__}: {e}")
+    elif stage == "agent":
+        agent(event)
     elif stage == "ran":
         ran(event)
     else:

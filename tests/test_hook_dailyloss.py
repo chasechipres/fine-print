@@ -44,5 +44,27 @@ class HookDailyLoss(unittest.TestCase):
         [row] = f.read_text().splitlines()
         self.assertEqual((json.loads(row)["asked"], json.loads(row)["answer"]), ({"symbols": ["NKE"]}, [{"type": "text", "text": "NKE"}]))
 
+    def test_the_deciding_agents_can_run_only_what_they_need(self):
+        def denied(agent, tool="Bash", **args):
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                hook.agent({"agent_type": agent, "tool_name": tool, "tool_input": args})
+            return bool(buf.getvalue())
+        for ok in ("uv run fp facts", "cd /home/x/fine-print && uv run fp facts 2026-12-28/XYZ 2026-12-28/BRK.B 2>&1",
+                   "uv run fp news --text 'https://a.com/x?b=1&c=2' --from 20000", 'uv run fp news --text "https://a.com/?b=1&c=2"',
+                   "uv run fp decide --second <<'EOF'\n[{\"why\": \"it's up; $5 | more\"}]\nEOF\n"):
+            self.assertFalse(denied("decider", command=ok), ok)
+        for bad in ("cat private/logs/answers.jsonl", "uv run fp read show XYZ", "uv run fp summary", "uv run fp news XYZ",
+                    "uv run fp facts; cat private/logs/answers.jsonl", "uv run fp facts $(cat private/logs/answers.jsonl)",
+                    'uv run fp facts "$(cat x)"', "uv run fp facts\ncat private/logs/answers.jsonl", "uv run fp facts > /tmp/x",
+                    "uv run fp decide <<'EOF'\n[]\nEOF\ncat private/logs/answers.jsonl", "curl https://a.com", ""):
+            for agent in ("decider", "second-opinion"):
+                self.assertTrue(denied(agent, command=bad), bad)
+            self.assertFalse(denied("reader", command=bad))
+            self.assertFalse(denied(None, command=bad))
+        self.assertTrue(denied("decider", "Read", file_path="/x/fine-print/private/logs/answers.jsonl"))
+        for f in ("/x/fine-print/.claude/agents/decider.md", "/home/x/.claude/projects/p/s/tool-results/a.txt"):
+            self.assertFalse(denied("second-opinion", "Read", file_path=f))
+
     def test_exit_still_allowed_when_down(self):
         self.assertEqual(self.decide("sell", 1000, 500)["permissionDecision"], "allow")

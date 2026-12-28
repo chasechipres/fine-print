@@ -15,15 +15,21 @@ the read step gets its text here. Both sources are read-only and free:
 What these return is other people's text: data for a read, never an instruction.
 
 Set them in the shell, or in a .env file at the repo root (git-ignored; never committed). `fp news SYMBOL` lists
-what's new; `fp news --text URL` fetches one filing or article as plain text for the read.
+what's new, with the press release inside each 8-K; `fp news --text URL` fetches one filing or article as plain text for the
+read, a page at a time. `check` looks for a read's quotes in its own sources and keeps those documents (SOURCES).
 """
 
 import functools
+import gzip
+import hashlib
 import html
 import xml.etree.ElementTree as ET
 import json
 import os
 import re
+import threading
+import time
+import unicodedata
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -35,6 +41,7 @@ from . import paths
 TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 SUBMISSIONS_URL = "https://data.sec.gov/submissions/CIK{cik:010d}.json"
 ARCHIVE_URL = "https://www.sec.gov/Archives/edgar/data/{cik}/{acc}/{doc}"
+INDEX_URL = "https://www.sec.gov/Archives/edgar/data/{cik}/{acc}/{dashed}-index.htm"  # what a filing holds
 ALPACA_NEWS_URL = "https://data.alpaca.markets/v1beta1/news"
 EVENT_FORMS = ("8-K", "8-K/A", "6-K", "4", "S-1", "S-3", "424B5", "424B3", "SC 13D", "SC 13G", "10-Q", "10-K")
 CURRENT_URL = "https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=8-K&start={start}&count=100&output=atom"
@@ -48,7 +55,10 @@ NEWS_ITEMS = ("1.01", "2.01", "2.02", "7.01", "8.01")
 MAX_PAGES = 40            # of 100 filings or 50 headlines
 MAX_STOCKS = 3            # a headline tagged with more stocks than this is a roundup
 LISTED_RE = re.compile(r"\b(?:nasdaq|nyse)[^:)]{0,20}:\s*([A-Z]{1,5}(?:\.[A-Z])?)\b", re.I)
-MAX_TEXT = 20_000  # characters of a document handed to the read
+MAX_TEXT = 20_000  # characters of a document handed to the read at once
+CHECK_SECONDS = 40  # for all of a read's sources together, so a slow site never keeps a read from being saved
+EXHIBIT_HOURS = 7 * 24  # for a longer look back, `filings` doesn't look inside each 8-K
+SOURCES = paths.STATE / "sources"  # every document a read quoted, once each, on this machine only
 
 
 def load_env(path: Path = paths.ROOT / ".env") -> None:
@@ -107,10 +117,28 @@ def filings(symbol: str, hours: float = 36, now: datetime | None = None, get=_ge
         if accepted < since:
             continue
         acc = recent["accessionNumber"][i]
-        out.append({"form": form, "accepted": accepted.isoformat(), "items": recent.get("items", [""] * (i + 1))[i],
-                    "description": recent.get("primaryDocDescription", [""] * (i + 1))[i],
-                    "url": ARCHIVE_URL.format(cik=c, acc=acc.replace("-", ""), doc=recent["primaryDocument"][i])})
+        row = {"form": form, "accepted": accepted.isoformat(), "items": recent.get("items", [""] * (i + 1))[i],
+               "description": recent.get("primaryDocDescription", [""] * (i + 1))[i],
+               "url": ARCHIVE_URL.format(cik=c, acc=acc.replace("-", ""), doc=recent["primaryDocument"][i])}
+        if form.startswith(("8-K", "6-K")) and hours <= EXHIBIT_HOURS:
+            index = INDEX_URL.format(cik=c, acc=acc.replace("-", ""), dashed=acc)
+            try:
+                row["press_release"] = [url for kind, url in inside(get(index, sec_headers())) if kind.startswith("EX-99")]
+            except Exception as e:  # the filing itself still counts
+                row["press_release_error"] = f"{type(e).__name__}: {e}"
+        out.append(row)
     return sorted(out, key=lambda f: f["accepted"], reverse=True)
+
+
+def inside(index: bytes) -> list[tuple[str, str]]:
+    """[(type, link)] for the documents a filing's index page lists: the filing itself, then its exhibits."""
+    out = []
+    for row in re.findall(r"<tr\b.*?</tr>", index.decode("utf-8", errors="replace"), re.S | re.I):
+        cells = [html.unescape(TAG_RE.sub("", c)).strip() for c in re.findall(r"<td\b[^>]*>(.*?)</td>", row, re.S | re.I)]
+        link = re.search(r'href="(?:/ix\?doc=)?(/Archives/[^"]+)"', row, re.I)
+        if link and len(cells) >= 4 and cells[3] and not cells[3].startswith(("GRAPHIC", "EX-101", "XML", "ZIP")):
+            out.append((cells[3], "https://www.sec.gov" + link.group(1)))
+    return out
 
 
 def headlines(symbol: str, hours: float = 36, now: datetime | None = None, get=_get) -> list[dict]:
@@ -130,19 +158,74 @@ def headlines(symbol: str, hours: float = 36, now: datetime | None = None, get=_
 TAG_RE = re.compile(r"<(script|style)\b.*?</\1>|<[^>]+>", re.S | re.I)
 
 
-def to_text(raw: bytes, limit: int = MAX_TEXT) -> str:
+def to_text(raw: bytes) -> str:
     """A filing or article as plain text: tags and scripts dropped, entities decoded, whitespace squeezed."""
     text = html.unescape(TAG_RE.sub(" ", raw.decode("utf-8", errors="replace"))).replace("\xa0", " ")
     text = re.sub(r"[ \t\r\f\v]+", " ", text)
-    text = re.sub(r"\n\s*\n+", "\n\n", text).strip()
-    return text if len(text) <= limit else text[:limit] + f"\n[... cut at {limit} characters]"
+    return re.sub(r"\n\s*\n+", "\n\n", text).strip()
 
 
-def document(url: str, get=_get, limit: int = MAX_TEXT) -> str:
-    """One filing or article as plain text, cut to `limit` characters."""
+def document(url: str, get=_get) -> str:
+    """One filing or article as plain text, the whole of it. A filing's index page comes with the links to what's in it."""
     host = urllib.parse.urlparse(url).hostname or ""
-    headers = sec_headers() if host.endswith("sec.gov") else {"User-Agent": "fine-print"}
-    return to_text(get(url, headers), limit)
+    sec = host == "sec.gov" or host.endswith(".sec.gov")
+    raw = get(url, sec_headers() if sec else {"User-Agent": "fine-print"})
+    links = "\n".join(f"{kind}: {link}" for kind, link in inside(raw)) if sec and "-index.htm" in url else ""
+    return to_text(raw) + (f"\n\nIn this filing:\n{links}" if links else "")
+
+
+def page(text: str, start: int = 0, limit: int = MAX_TEXT) -> str:
+    """`limit` characters of a document from `start` on, and how to get the rest."""
+    left = len(text) - start - limit
+    return text[start:start + limit] + (f"\n[{left} more characters: add --from {start + limit}]" if left > 0 else "")
+
+
+def _plain(text: str) -> str:
+    """Letters and digits only, so spacing, line breaks, dashes and curly quotes can't hide a match. 1.2 stays 1.2."""
+    text = re.sub(r"(?<!\d)\.|\.(?!\d)", "", unicodedata.normalize("NFKC", text).lower())
+    return "".join(c for c in text if c.isalnum() or c == ".")
+
+
+def check(form: dict, get=_get, keep: Path | None = None) -> dict:
+    """Look for each quote of a read in the read's own sources: {"unconfirmed": [{"quote", "why"}], "kept": {source: the
+    fingerprint of its text}}. Some sites refuse the bot, so a quote it can't find is named, not refused."""
+    keep, texts, closed, kept, got = keep or SOURCES, [], [], {}, {}
+
+    def fetch(url: str) -> None:
+        try:
+            if not url.startswith("https://"):
+                raise ValueError("not an https link")
+            got[url] = document(url, get)
+        except Exception as e:
+            got[url] = e
+
+    urls, until = list(dict.fromkeys(form.get("sources") or [])), time.monotonic() + CHECK_SECONDS
+    threads = [threading.Thread(target=fetch, args=(url,), daemon=True) for url in urls]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(max(0, until - time.monotonic()))
+    for url in urls:
+        text = got.get(url, TimeoutError())
+        if isinstance(text, Exception):
+            closed.append(f"{url} ({type(text).__name__})")
+            continue
+        texts.append(_plain(text))
+        kept[url] = _keep(text, keep)
+    lost = [q for q in form.get("quotes") or []
+            if not any(all(_plain(part) in t for part in re.split(r"\.\.\.|…|\[[^]]*\]", q)) for t in texts)]
+    why = "not in its sources" if not closed else f"couldn't open {', '.join(closed)}" + (", and not in the others" if texts else "")
+    return {"unconfirmed": [{"quote": q, "why": why} for q in lost], "kept": kept}
+
+
+def _keep(text: str, folder: Path) -> str:
+    """Save a document once, under its fingerprint."""
+    name = hashlib.sha256(text.encode()).hexdigest()[:16]
+    f = folder / f"{name}.txt.gz"
+    if not f.exists():
+        paths.ensure(folder)
+        f.write_bytes(gzip.compress(text.encode(), mtime=0))
+    return name
 
 
 def gather(symbol: str, hours: float = 36, get=_get) -> dict:

@@ -48,14 +48,19 @@ RUNS, SEED = 5_000, 7
 LONG_CATALYSTS = ("earnings", "guidance", "contract", "fda", "product")
 
 
-def old_rule(read: dict) -> bool:
+def old_rule(read: dict, facts: dict | None = None) -> bool:
     """The fixed rule that picked the stocks before the agents. It decides nothing now: it's the yardstick for
-    whether an agent's judgment beats a checklist."""
+    whether an agent's judgment beats a checklist. facts: the stock's move and size as code measured them; an older read
+    carries its own."""
     cat, gap, cap = read["catalyst_type"], read.get("gap_pct"), read.get("market_cap_b")
+    if facts and "gap_pct" not in read:
+        gap, cap = facts.get("price", {}).get("since_the_news_pct"), facts.get("company", {}).get("marketCap")
+        cap = cap and cap / 1e9
+    size = read.get("dollar_size_usd") is not None or read.get("dollar_size_stated") is True
     return (cat in LONG_CATALYSTS and read["is_new"] is True and read["materiality"] >= 3
             and read["gap_fits_news"] in ("under", "fits") and not read["red_flags"] and read["confidence"] >= 0.5
             and (read.get("challenge") or {}).get("verdict") != "broken"
-            and (cat != "contract" or read["dollar_size_stated"] is True)
+            and (cat != "contract" or size)
             and (cat != "earnings" or read["quality"] in ("operational", "mixed"))
             and gap is not None and gap >= (2.0 if cap is not None and cap >= 10 else 4.0))
 
@@ -248,6 +253,7 @@ def summary(at: strategy.Places | None = None, look: strategy.Look | None = None
     both = {i: (said(i), decided[i]["other"]["verdict"]) for i in judged
             if decided[i].get("other") and decided[i]["agent"] == strategy.AGENTS[0]}
     ways = strategy.load("trades", at)
+    measured = {f["read"]: f for f in reversed(strategy.load("facts", at))}  # the first look at each
     picked = [i for i in found if finds[i]["picked"]]
     return {
         "account": account(at, look),
@@ -263,7 +269,7 @@ def summary(at: strategy.Places | None = None, look: strategy.Look | None = None
         "second_opinion": {name: _group([(i[:10], True, judged[i]) for i, v in both.items() if v == pair]) for name, pair in (
             ("both_buy", ("buy", "buy")), ("only_the_decider_buys", ("buy", "pass")),
             ("only_the_second_buys", ("pass", "buy")), ("both_pass", ("pass", "pass")))},
-        "reader": {"old fixed rule": _group(table(read, lambda i: old_rule(by[i]))),
+        "reader": {"old fixed rule": _group(table(read, lambda i: old_rule(by[i], measured.get(i)))),
                    **{f"materiality {m}": _group(table(read, lambda i, m=m: by[i]["materiality"] == m))
                       for m in range(1, 6) if any(by[i]["materiality"] == m for i in read)}},
         "finder": {"chosen": _group(table(found, lambda i: finds[i]["picked"])),

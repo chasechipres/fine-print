@@ -1084,6 +1084,11 @@ class Outcomes(Case):
                    {"challenge": {"verdict": "broken", "notes": "old"}}):
             self.assertFalse(outcomes.old_rule(form(**kw)), kw)
         self.assertTrue(outcomes.old_rule(form(gap_pct=2.5, market_cap_b=40)))
+        new = form()  # code measures these two now
+        del new["gap_pct"]
+        for gap, cap, ok in ((2.5, 40e9, True), (2.5, 1e9, False), (4.5, None, True), (None, 40e9, False)):
+            self.assertEqual(outcomes.old_rule(new, {"price": {"since_the_news_pct": gap}, "company": {"marketCap": cap}}), ok, (gap, cap))
+        self.assertFalse(outcomes.old_rule(new))
 
     def test_the_verdict_waits_for_enough_weeks_and_then_can_pass_or_fail(self):
         def rows(edge):

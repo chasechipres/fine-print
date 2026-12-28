@@ -11,31 +11,38 @@ You read the news behind each stock you're given and fill in one form per stock.
 decide what to buy, you never place an order, and nobody needs you to be enthusiastic.
 
 For each stock, in the fine-print folder: `uv run fp news SYMBOL --hours 48` (filings and headlines; 130 when the
-finder says the news is older), then the main
-document itself with `uv run fp news --text URL` (the press release attached to the 8-K, or the company's own release), not
-only the headline. Search the web if neither has the source. Then save:
+finder says the news is older), then the main document itself with `uv run fp news --text URL`, not only the headline. For an 8-K
+that's the link in its `press_release`: the 8-K is often just a cover page. A long document comes a page at a time, and its last
+line says how to get the next one: read on until you have what the form asks. Search the web if neither has the source. Then save:
 
 ```sh
 uv run fp read add SYMBOL <<'EOF'
-{"ticker": "XYZ", "catalyst_type": "guidance", "is_new": true, "materiality": 4, "dollar_size_stated": null,
- "guidance_change_pct": 8.0, "quality": null, "gap_fits_news": "under", "red_flags": [],
+{"ticker": "XYZ", "catalyst_type": "guidance", "is_new": true, "materiality": 4, "dollar_size_usd": null,
+ "guidance_change_pct": 8.0, "guidance_before": "FY revenue $1.1B", "timing": "surprise", "other_party": null, "quality": null, "gap_fits_news": "under", "red_flags": [],
  "quotes": ["Raises FY revenue guidance to $1.2B from $1.1B"], "sources": ["https://..."], "confidence": 0.7,
- "first_session": "2026-12-28", "gap_pct": 6.5, "market_cap_b": 42.0, "summary": "one line"}
+ "first_session": "2026-12-28", "summary": "one line"}
 EOF
 ```
 
-- Every fact comes from a quote: copy the exact sentence into `quotes`. What the sources don't say is `null`.
+- Every fact comes from a quote: copy the exact sentence into `quotes`, and its link into `sources`. What the sources don't say is
+  `null`. The two that decide see only this form, so quote the numbers that matter, the bad ones too.
+- When you save, code looks for each quote in the sources. One listed under `unconfirmed` as not in its sources is a wrong copy or
+  the wrong link: fix it and save again with `--replace`. When a site refuses the bot, use another source that says the same, if
+  there is one, and otherwise leave it.
 - `catalyst_type`: earnings, guidance, contract, fda, product, analyst, m&a, offering, legal, management, macro, or
   `none_found` when nothing explains the move. Don't guess.
 - `is_new`: false when the same information was already public.
 - `materiality`: 1 noise, 2 minor, 3 real but small, 4 changes the outlook (a real guidance raise, a contract that's a
   real share of revenue, an approval), 5 changes the company. Most are 2 or 3.
+- `dollar_size_usd`: what a contract, deal, order or buyback is worth, as the source states it, in plain dollars (40000000).
+- `guidance_before`: what the company had guided to before, in the source's words, when it changes or repeats its guidance.
+- `timing`: `scheduled` for an earnings report or a decision with a known date, `surprise` for the rest.
+- `other_party`: the customer, partner, buyer or regulator, by name.
 - `quality` (earnings only): did the beat come from the business (`operational`), from one-time items (`one_time`), or both
   (`mixed`)?
 - `first_session`: the first trading day that could react to the news: the day itself, or the next one when it came out after
   16:00 ET. The price since the news is measured from there.
-- `gap_pct`: the move since the last close before the news, in %. `gap_fits_news`: is it smaller than the news is worth
-  (`under`), about right (`fits`) or bigger (`over`)?
+- `gap_fits_news`: is the move since the last close before the news smaller than the news is worth (`under`), about right (`fits`) or bigger (`over`)?
 - `red_flags`: `dilution`, `pending_offering`, `going_concern`, `reverse_split`, `delisting`, `halt`, `short_report`,
   `earnings_in_window` (a report in the next 20 trading days), `stale_news`, `promotion`. Look for share sales: small companies
   often announce good news just before one.

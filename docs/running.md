@@ -139,6 +139,9 @@ uv run fp lock release && uv run fp sync -m "handoff"
 
 Every find, answer, decision and review also says which version of the rules (`rules`) and which commit (`code`) it came from.
 
+Every document a read quotes is kept once in `private/state/sources/`, on that machine only. The read's `kept` names each file by the
+fingerprint of its text, so a page that changes later can still be checked: `zcat private/state/sources/<fingerprint>.txt.gz`.
+
 `quote_sample.jsonl` is one of Robinhood's quote answers as it came, kept once to build on. Any other file in `private/logs/` is an older record. It stays there and keeps syncing.
 
 Only exits logged with a P/L count, so skipped ideas and open positions can't inflate the record. Refresh it any

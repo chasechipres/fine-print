@@ -69,7 +69,7 @@ flowchart LR
 ```
 
 - **Agents judge.** Each one starts with no memory of the others' work. The decider gets the reader's facts and quotes but not its
-  opinions, and has to write the case against a stock before it can say buy. It runs on Claude Fable 5.2. A second agent answers the
+  opinions, and has to write the case against a stock before it can say buy. It can't search the web or see the logs. It runs on Claude Fable 5.2. A second agent answers the
   same question on the session's own model: that's logged and scored, and trades only when Fable couldn't answer. The reviewer isn't the one that bought. They live in
   [.claude/agents](.claude/agents).
 - **Code protects.** Size, position count, price and trading-volume floors, a second price source, the safety stop, the daily count,
@@ -164,7 +164,7 @@ Ideas that were dropped are in a graveyard with the reason (`fp graveyard`), so 
 
 | Area | What |
 |---|---|
-| Agent | [Claude Code](https://claude.com/claude-code): the playbook in `CLAUDE.md`, the agents in `.claude/agents`, hooks on orders and on the deciding agents, the `/setup` and `/trading-day` skills, scheduled one-shot jobs |
+| Agent | [Claude Code](https://claude.com/claude-code): the playbook in `CLAUDE.md`, the agents in `.claude/agents`, hooks on orders, quotes and the deciding agents, the `/setup` and `/trading-day` skills, scheduled one-shot jobs |
 | Brokerage | Robinhood's MCP server (`robinhood-trading`) for scans, quotes and the earnings calendar; a built-in paper account for the fills |
 | Code | Python 3.12, the standard library plus `yfinance`; managed with [uv](https://docs.astral.sh/uv/) |
 | Data | SEC EDGAR, Alpaca news, GlobeNewswire and PR Newswire feeds, Yahoo Finance prices; all free |

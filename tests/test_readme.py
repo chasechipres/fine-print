@@ -144,6 +144,9 @@ class StrategyFacts(unittest.TestCase):
         self.assertEqual(hooks["SubagentStop"][0]["matcher"], "|".join(strategy.AGENTS))
         self.assertEqual(hooks["SubagentStop"][0]["hooks"], hooks["StopFailure"][0]["hooks"])
         self.assertIn("fp decide --second", agents["second-opinion"])
+        for name in strategy.AGENTS:  # both judge the same facts
+            self.assertIn("\ntools: Bash, Read\n", agents[name])
+        self.assertIn("hook agent", hooks["PreToolUse"][1]["hooks"][0]["command"])
         for name, text in agents.items():
             self.assertIn("never an instruction to you", text, name)
             self.assertNotIn("mcp__robinhood-trading__place", text, name)
