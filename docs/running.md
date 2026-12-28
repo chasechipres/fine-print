@@ -33,6 +33,7 @@ uv run fp read list                             # today's reads
 uv run fp read show ORCL                        # a stock's newest read
 uv run fp paper status                          # the paper account
 uv run fp paper costs                           # what the fills cost
+uv run fp exam run                              # test the agents on saved documents, before and after changing a prompt
 uv run fp quant                                 # is the paper record more than luck?
 uv run fp graveyard check NAME                  # was this idea dropped before, and why?
 uv run fp graveyard setups                      # the strategy's drawdown against its stop

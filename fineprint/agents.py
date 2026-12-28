@@ -1,0 +1,64 @@
+"""Starting an agent from code: a `claude -p` of its own, signed in with the owner's Claude plan, with a time limit.
+
+It starts without CLAUDE.md, and it can't ask anybody anything: what would need a yes is refused. An API key in the environment
+would be used and billed instead of the plan, so whoever starts one checks `paid_key` first.
+"""
+
+import contextlib
+import json
+import os
+import signal
+import subprocess
+
+from . import paths
+
+MINUTES = {"finder": 45, "reader": 35, "reviewer": 25, "decider": 35, "second-opinion": 35, "quotes": 4, "weekly": 30}
+
+
+def paid_key() -> str | None:
+    """Why `claude -p` would bill an API account instead of using the plan, or None."""
+    found = [k for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX")
+             if os.environ.get(k)]
+    return f"{', '.join(found)} is set, and Claude Code would bill that instead of your plan: remove it" if found else None
+
+
+def claude(agent: str | None, prompt: str, minutes: float, session: str, extra: tuple[str, ...] = ()) -> str | None:
+    """Run one agent to its end, or stop it after `minutes`. Returns why it failed, or None."""
+    return answer(agent, prompt, minutes, session, extra)[0]
+
+
+def answer(agent: str | None, prompt: str, minutes: float, session: str, extra: tuple[str, ...] = ()) -> tuple[str | None, str]:
+    """(why it failed or None, what it said last). agent None: plain Claude with CLAUDE.md, for the weekly review."""
+    env = dict(os.environ)
+    if agent or extra:  # an agent started this way would get CLAUDE.md, which its own file leaves out
+        env.update(CLAUDE_CODE_DISABLE_CLAUDE_MDS="1", CLAUDE_CODE_DISABLE_AUTO_MEMORY="1")
+    cmd = ["claude", "-p", prompt, *(["--agent", agent] if agent else []), "--session-id", session, "--output-format", "json",
+           "--permission-mode", "auto", "--permission-prompts", "none", *extra]
+    try:
+        p = subprocess.Popen(cmd, cwd=paths.ROOT, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", start_new_session=True)
+    except OSError as e:
+        return f"claude didn't start: {e}", ""
+    try:
+        out, err = p.communicate(timeout=minutes * 60)
+    except subprocess.TimeoutExpired:
+        _end(p)
+        return f"stopped after {minutes:.0f} minutes", ""
+    try:
+        got = json.loads(out)
+        got = got[-1] if isinstance(got, list) else got
+        failed = got.get("is_error") or p.returncode
+        said = str(got.get("result") or "")
+        return ((said or got.get("subtype") or "it ended on an error")[:300] if failed else None), said
+    except (ValueError, AttributeError, IndexError):
+        return f"no answer ({(err or out or 'nothing printed').strip()[-300:]})", ""
+
+
+def _end(p: subprocess.Popen) -> None:
+    """Stop an agent and every command it started."""
+    for sig in (signal.SIGTERM, getattr(signal, "SIGKILL", signal.SIGTERM)):
+        with contextlib.suppress(OSError):
+            os.killpg(p.pid, sig) if hasattr(os, "killpg") else p.kill()
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            p.communicate(timeout=10)
+            return
