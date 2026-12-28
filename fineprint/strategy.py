@@ -14,7 +14,7 @@ Agents (.claude/agents/) do the judging, each with its own job, and each one's a
 The account has to trade, so too little to choose from sends the agents back to look further: `find` keeps room for a wider
 search, `more_research` says when the day's picks are too few, and a read that was passed on can be read deeper and
 judged again. Only after that research (logs/research.jsonl), when there's still nothing to buy, `best_left` makes the pass
-with the highest chance the day's buy, marked `weak`: the decider's own answer stays a pass, and the scoring keeps the two
+with the highest chance the day's buy, marked `weak`, if that chance is WEAK_MIN_CHANCE or more: the decider's own answer stays a pass, and the scoring keeps the two
 apart.
 
     reviewer  a different agent from the one that bought: has anything broken the reason for holding (`review`)?
@@ -60,6 +60,8 @@ MAX_FINDS = 50             # stocks read in a day, every search together
 READS_WANTED = 10          # reads waiting for a decision; with fewer, the finder searches wider
 PICKS_WANTED = 2           # stocks to buy in a day, one of them a spare in case code refuses the other
 LAST_CALL_MIN = 10         # minutes before the close when a weak pick stops waiting for reads nobody judged
+WEAK_MIN_CHANCE = 0.45     # a pass below this is never bought as a weak pick,
+WEAK_NEVER = {"pending_offering", "going_concern", "promotion", "stale_news"}  # nor one with any of these red flags
 LOOK_AGAIN = 6             # passes a reader looks at again, one reader's worth
 SEEN_SESSIONS = 3          # how far back the wider search goes, and skips what was already read
 MAX_PER_SECTOR = 5
@@ -546,7 +548,7 @@ def _chance(d: dict) -> tuple[float, int]:
 def best_left(now: datetime, at: Places | None = None) -> dict:
     """The day's buy when buying is open, nothing was bought, no pick is left and the extra research was done (if it wasn't,
     this asks for it) and judged: the pass with the highest chance, logged as a buy with `weak`. Every check in `buy`
-    still applies to it. After a refusal the next call gives the next one. What wasn't judged LAST_CALL_MIN before the
+    still applies to it, and it needs WEAK_MIN_CHANCE and none of WEAK_NEVER. After a refusal the next call gives the next one. What wasn't judged LAST_CALL_MIN before the
     close no longer holds it up.
     Nothing when every slot is in use, no pass is left, or an account limit stopped the last buy."""
     at = at or Places()
@@ -562,9 +564,12 @@ def best_left(now: datetime, at: Places | None = None) -> dict:
         return {"weak_pick": None, "why": "the extra research comes first", "more_research": more_research(now, at)}
     if not why and (waiting := decidable(now, at)) and sessions.minutes_to_close(now) > LAST_CALL_MIN:
         why = f"judge these first: {', '.join(waiting)}"
-    if why := why or (None if passes else "nothing that was judged today is left to buy"):
+    close = [d for d in passes if d["p_beats_spy"] >= WEAK_MIN_CHANCE
+             and not WEAK_NEVER & set(reads.load(d["read"], at.reads)["red_flags"])]
+    if why := why or (None if close else f"none of the {len(passes)} passes left has a chance of {WEAK_MIN_CHANCE:.0%} or more and no "
+                      "serious red flag" if passes else "nothing that was judged today is left to buy"):
         return {"weak_pick": None, "why": why}
-    d = max(passes, key=_chance)
+    d = max(close, key=_chance)
     _append("decisions", [{**d, "at": now.isoformat(timespec="seconds"), "verdict": "buy", "weak": True}], at)
     return {"weak_pick": d["symbol"], "why": f"the highest chance of {len(passes)} passes, {d['p_beats_spy']:g}"}
 

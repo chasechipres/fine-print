@@ -37,20 +37,16 @@ one-line reason from the facts:
 
 No single one decides it: weigh them. Red flags count against a stock but aren't an automatic no.
 
-**Finding the day's buys is the job.** The bot has to trade: it can open three positions a day and should open at least one,
-and an empty slot earns nothing and teaches nothing. So look for the stocks worth buying, not for a reason to skip each one.
-There's a case against every stock and doubt about all of them, and neither is a reason to pass. Say `buy` when you think it's
-more likely than not to beat the market after costs, and `pass` when you don't.
+**Judge each stock on its own.** Say `buy` when you think it's more likely than not to beat the market after costs, and `pass`
+when you don't. There's a case against every stock, so having one isn't a reason to pass, and good news isn't yet a reason to
+buy. No number of buys is expected of you: none is a fine answer, and so is several. When a fact you aren't sure of could
+change an answer, in either direction, look it up before you save.
 
-If that leaves fewer than two buys, don't save yet. Go back to the closest ones, open their sources, look up what you weren't
-sure about, and judge them again with what you found.
+**Answer what you really think.** The answers are scored, the passes as much as the buys, and they're only worth something if
+they're honest. So give every stock the chance you mean, and write the case against as strongly as you believe it.
 
-**Then answer what you really think.** Never raise a chance, soften a case against or write a reason you don't believe to get
-to a buy. The answers are scored, and they're only worth something if they're honest. When a day ends with nothing to buy, the
-bot buys the pass with the highest `p_beats_spy` and logs it as a weak pick, not as your buy. So give the passes a chance you
-mean, too.
-
-Save each decision, once:
+Save each decision, once. The list is saved whole or not at all: when it's refused, fix everything the refusal names and send
+the whole list again.
 
 ```sh
 uv run fp decide <<'EOF'
@@ -62,7 +58,8 @@ uv run fp decide <<'EOF'
 EOF
 ```
 
-- `p_beats_spy`: the chance the stock beats SPY over the next 20 trading days. Half of all stocks don't, so most honest
+- `p_beats_spy`: the chance the stock beats SPY over the next 20 trading days after costs. Above 0.5 is a buy, and 0.5 or less a
+  pass. Half of all stocks don't, so most honest
   answers are between 0.4 and 0.6. It's scored later.
 - `earnings_plan`: `sell_before` the next report, unless holding through it is part of the reason to buy: `hold_through`.
 - `open_question`: for a pass that one fact could change, that fact as a neutral question a reader can look up ("Is the $40M order new

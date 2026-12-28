@@ -91,7 +91,7 @@ class Case(unittest.TestCase):
         return reads.save(form(ticker=sym, **kw), self.now.date(), self.at.reads)["id"]
 
     def decision(self, rid, **kw):
-        return {"read": rid, "case_against": "the raise is small", "p_beats_spy": 0.42 if kw.get("verdict") == "pass" else 0.58, "earnings_plan": "sell_before",
+        return {"read": rid, "case_against": "the raise is small", "p_beats_spy": 0.46 if kw.get("verdict") == "pass" else 0.58, "earnings_plan": "sell_before",
                 "verdict": "buy", "why": "guidance raised 8%, stock up 3%",
                 "aspects": {a: {"lean": "for", "why": "looked"} for a in strategy.ASPECTS}, **kw}
 
@@ -394,6 +394,22 @@ class MoreResearch(Case):
                          "weak pick, the decider passed: a small order")
         self.assertEqual(strategy.best_left(self.now, self.at), {"weak_pick": None, "why": "bought today already"})
         self.assertEqual([d["verdict"] for d in strategy.load("answers", self.at)], ["pass", "pass"])  # its answers stand
+
+    def test_a_weak_pick_has_to_be_close_and_free_of_serious_flags(self):
+        self.decide("FAR", verdict="pass", p_beats_spy=0.44)
+        self.search()
+        self.assertIn("none of the 1 passes", strategy.best_left(self.now, self.at)["why"])
+        for flag in sorted(strategy.WEAK_NEVER):
+            rid = self.read(flag[:4].upper(), red_flags=[flag])
+            strategy.facts(rid, self.now, self.at, self.look)
+            strategy.decide(self.decision(rid, verdict="pass", p_beats_spy=0.5), self.now, self.at)
+        strategy.settle(self.now, self.at)
+        self.assertIsNone(strategy.best_left(self.now, self.at)["weak_pick"])
+        rid = self.read("NEAR", red_flags=["dilution"])  # weighed by the decider, and no bar on its own
+        strategy.facts(rid, self.now, self.at, self.look)
+        strategy.decide(self.decision(rid, verdict="pass", p_beats_spy=0.45), self.now, self.at)
+        strategy.settle(self.now, self.at)
+        self.assertEqual(strategy.best_left(self.now, self.at)["weak_pick"], "NEAR")
 
     def test_no_weak_pick_while_a_real_one_is_left(self):
         self.decide("A")
@@ -908,7 +924,7 @@ class YourStocks(Case):
 
     def test_a_weak_pick_is_never_one_you_hold(self):
         self.save([("ORCL", None)])
-        for sym, p in (("ORCL", 0.5), ("CSCO", 0.4)):
+        for sym, p in (("ORCL", 0.5), ("CSCO", 0.47)):
             self.decide(sym, verdict="pass", p_beats_spy=p)
         strategy.more_research(self.now, self.at)
         strategy.find({"candidates": []}, self.now, self.at, wider=True)

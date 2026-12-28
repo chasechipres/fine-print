@@ -116,8 +116,9 @@ A missed run loses that day's reading, not the positions: the next run fills the
 
 ## What gets bought and sold
 
-1. **A buy** needs the decider's yes, from today or yesterday, with one exception: the bot has to trade, so on a day when even the
-   extra research, which always comes first, leaves nothing to buy, it buys the pass with the highest chance and logs it as a **weak pick**. The decider
+1. **A buy** needs the decider's yes, from today or yesterday, with one exception: on a day when even the extra
+   research leaves nothing to buy, it buys the pass with the highest chance and logs it as a **weak pick**. That needs a chance of 45%
+   or more and no serious red flag, so some days end without a buy. The decider
    weighs whether the news lasts, how much is priced in, the next earnings report, the odds of a share sale, trading costs, and the
    market and what's already held. No single one is an automatic no.
 2. **Code then checks** what an agent shouldn't decide: at most 20 positions of a twentieth of the account each, at most 5 in one

@@ -8,9 +8,10 @@ good buy (with a second opinion that's only logged), and review what's held. Eac
 paper orders and refuse the ones that break a limit. You start the agents and run the commands: don't add your own picks,
 change an agent's answer, or tell one agent what another thinks. If an order is refused, accept it.
 
-**The bot has to trade.** While a slot is free, the day's job is at least one buy, and up to three. When there's too little to
-choose from, the answer is more research, not a day off: search wider, read deeper, decide again. That's built into both runs
-below. What it never means is inventing a reason, changing a chance, or getting past a check in code.
+**More research before a day without a buy.** While a slot is free, the day's job is to find good buys, up to three. When there's
+too little to choose from, search wider, read deeper and decide again: that's built into both runs below. If nothing is good
+enough after that, the best of what was judged is bought when it comes close (step 8), and otherwise the day ends without a buy.
+Never tell an agent that a buy is needed, and never invent a reason, change a chance, or get past a check in code.
 
 ## Your private folder
 
@@ -78,7 +79,8 @@ more with the error; if it fails again, go on without it and say so. A failed fi
 ## Morning run (9:00 ET): find and read
 
 1. Start `finder`: "the morning run". It returns the stocks to read.
-2. Start `reader` agents in parallel, about 6 stocks each, each with the finder's lines for its stocks.
+2. Start `reader` agents in parallel, about 6 stocks each, each with its stocks and the finder's
+   links for them. Leave out why the finder chose them: the reader should find that in the source.
 3. `fp sync -m "reads YYYY-MM-DD"` as soon as the first group is saved, before 9:40 ET, and again when all are done.
 4. **Too few?** `fp facts` lists the reads that wait for a decision. Fewer than its `wanted`: start `finder` again with "the
    wider search", then readers for what it returns, and sync. Once is enough here; the afternoon can search again.
@@ -123,8 +125,9 @@ Everything that protects or sells comes first, so nothing that goes wrong with a
    quote from the last minute: `fp buy`. A refusal is final for today, except for a stale or odd quote: get a new one and try once
    more. A pick with no room today can still be bought tomorrow, not later, and `settle` lists it then.
 8. **Nothing bought and no pick left?** `fp settle --final` names the day's `weak_pick`: the stock with the highest chance among
-   the passes. When it answers with `more_research` instead, that comes first: step 6, then `--final` again. Buy the weak pick
-   the same way. If it's refused, run `--final` again for the next one, until one is bought, it names none, or buying closes. When you tell the user, say it's a weak pick and that the decider had passed on it.
+   the passes, if that's 45% or more and its read has no serious red flag. When it answers with `more_research` instead, that comes first: step 6, then `--final` again. Buy the weak pick
+   the same way. If it's refused, run `--final` again for the next one, until one is bought, it names none, or buying closes. When you
+   tell the user, say it's a weak pick and that the decider had passed on it. When it names none, the day ends without a buy: say why.
 9. `fp sync -m "orders YYYY-MM-DD"`, and tell the user what was bought and sold and why, one line each.
 
 **Finishing it** (the one-shot job): if the second opinion hasn't answered, start `second-opinion` alone and give it 15 minutes,

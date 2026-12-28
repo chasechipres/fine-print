@@ -46,7 +46,8 @@ The decider weighs six things: whether the news lasts, how much is priced in, ea
 cost of trading it, and the market and what's already held. Most of these used to be fixed cutoffs. Its answer has to agree with itself:
 a buy needs a chance above 50% to beat the market after costs, and a pass 50% or less.
 
-**It has to trade.** The bot is there to buy, so a thin day means more work, not no trade:
+**A thin day means more research first.** The agents are never told that a buy is needed, because that would bend their answers. The
+extra work is built into the runs instead:
 
 1. **A wider search** when fewer than 10 stocks have news worth deciding on: the last three trading days instead of one, the stocks that
    were left out, and searches by kind of news and by sector.
@@ -54,12 +55,12 @@ a buy needs a chance above 50% to beat the market after costs, and a pass 50% or
    deeper into the closest passes. The decider can leave a question for that reader. A stock is judged again only if new facts
    turned up, by an agent that starts fresh.
 3. **A weak pick** when there's still nothing to buy after that, from 15:00 ET. Code refuses one until the second round's search was
-   done. The pass with the highest chance is bought, at the normal size and
-   with every check below. The decider's answer stays a pass in the log, with its reason and its case against.
+   done. The pass with the highest chance is bought, at the normal size and with every check below, if that chance is **45% or
+   more** and its read has no pending share sale, going-concern warning, promotion or stale news. The decider's answer stays a pass in the log, with its reason and its case against.
 
 The afternoon run starts at 13:00 ET, two hours before buying opens, to leave time for this. One buy a day is also the pace that keeps
 20 slots of 20 days in use. A weak pick costs about half a percent of a twentieth of the account in trading, and a slot for 20
-days. A day with no stock judged at all, or none that passes the checks, still ends without a buy.
+days. A day when nothing comes that close, or nothing passes the checks, ends without a buy.
 
 ## Where the news comes from
 

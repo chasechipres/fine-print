@@ -122,6 +122,7 @@ class StrategyFacts(unittest.TestCase):
                      f"**{d.STOP_PCT:g}%\nbelow the buy**", f"**{d.TIGHT_AFTER_PCT:g}% above the buy**",
                      f"**{d.TIGHT_STOP_PCT:g}% below it**", f"up to {d.MAX_FINDS} stocks a day",
                      f"when fewer than {d.READS_WANTED} stocks", f"leaves fewer than {d.PICKS_WANTED} picks",
+                     f"**{d.WEAK_MIN_CHANCE:.0%} or\n   more**",
                      f"**{outcomes.MIN_BUYS}\nfinished buys over {outcomes.MIN_WEEKS} weeks**", f"costs of {outcomes.COST_PCT:g}% a side"):
             self.assertIn(fact, DOCS)
         self.assertEqual(d.SLOTS, 20)  # "a twentieth"
@@ -134,6 +135,9 @@ class StrategyFacts(unittest.TestCase):
                       "traded a day", agents["finder"])
         for a in strategy.ASPECTS:
             self.assertIn(f"- `{a}`:", agents["decider"])
+        for name in ("finder", "decider", "second-opinion"):  # wanting a buy would bend their answers
+            self.assertNotRegex(agents[name], r"has to trade|at least one", name)
+        self.assertIn(f"if that's {strategy.WEAK_MIN_CHANCE:.0%} or more", CLAUDE_MD)
         self.assertIn(f"held {strategy.EXTEND} more trading days", agents["reviewer"])
         self.assertIn(f"model: {strategy.DECIDER_MODEL}\n", agents["decider"])
         hooks = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))["hooks"]

@@ -51,7 +51,7 @@ REQUIRED = ("ticker", "catalyst_type", "is_new", "materiality", "dollar_size_sta
 OPINIONS = ("materiality", "gap_fits_news", "confidence", "challenge", "summary")
 # The version of what the agents are asked and shown. Raise it with any change to that (their instructions, the read form,
 # the facts): `fp summary` scores only the current version, so the count to MIN_BUYS starts again.
-RULES = "fine-print-1"
+RULES = "fine-print-2"
 
 
 def validate(form: dict) -> list[str]:

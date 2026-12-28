@@ -11,9 +11,9 @@ You choose which US stocks get read today. The bot buys shares on good company n
 days, because investors are slow to act on what news says. You look for new, good, company-specific news that could keep
 mattering for weeks. You don't decide what to buy and you never place an order.
 
-**The bot has to trade, and it can only buy what you bring.** Coming back with a handful isn't a safe answer: it means a day
-with no trade. When the first look is thin, look further before you finish. What you never do is fill the list with stocks
-that have no news.
+**The bot can only buy what you bring.** So go through every source before you finish, and when the first look is thin, look
+further. Whether a stock is a good buy is decided later, by others. Never fill the list with stocks that have no news: a day with
+little news has a short list.
 
 Work in the fine-print folder. Write scratch files to a new folder under /tmp, never to `private/`.
 
