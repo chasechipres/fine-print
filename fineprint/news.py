@@ -43,6 +43,7 @@ SUBMISSIONS_URL = "https://data.sec.gov/submissions/CIK{cik:010d}.json"
 ARCHIVE_URL = "https://www.sec.gov/Archives/edgar/data/{cik}/{acc}/{doc}"
 INDEX_URL = "https://www.sec.gov/Archives/edgar/data/{cik}/{acc}/{dashed}-index.htm"  # what a filing holds
 ALPACA_NEWS_URL = "https://data.alpaca.markets/v1beta1/news"
+ALPACA_PRICES_URL = "https://data.alpaca.markets/v2/stocks/snapshots"
 EVENT_FORMS = ("8-K", "8-K/A", "6-K", "4", "S-1", "S-3", "424B5", "424B3", "SC 13D", "SC 13G", "10-Q", "10-K")
 CURRENT_URL = "https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=8-K&start={start}&count=100&output=atom"
 WIRES = {"globenewswire": "https://www.globenewswire.com/RssFeed/orgclass/1/feedTitle/"
@@ -56,6 +57,7 @@ MAX_PAGES = 40            # of 100 filings or 50 headlines
 MAX_STOCKS = 3            # a headline tagged with more stocks than this is a roundup
 LISTED_RE = re.compile(r"\b(?:nasdaq|nyse)[^:)]{0,20}:\s*([A-Z]{1,5}(?:\.[A-Z])?)\b", re.I)
 MAX_TEXT = 20_000  # characters of a document handed to the read at once
+PRICE_SECONDS = 20  # for all of the feed's prices: without them, the feed only keeps its cheap stocks
 CHECK_SECONDS = 40  # for all of a read's sources together, so a slow site never keeps a read from being saved
 EXHIBIT_HOURS = 7 * 24  # for a longer look back, `filings` doesn't look inside each 8-K
 SOURCES = paths.STATE / "sources"  # every document a read quoted, once each, on this machine only
@@ -138,6 +140,33 @@ def inside(index: bytes) -> list[tuple[str, str]]:
         link = re.search(r'href="(?:/ix\?doc=)?(/Archives/[^"]+)"', row, re.I)
         if link and len(cells) >= 4 and cells[3] and not cells[3].startswith(("GRAPHIC", "EX-101", "XML", "ZIP")):
             out.append((cells[3], "https://www.sec.gov" + link.group(1)))
+    return out
+
+
+def prices(symbols, get=_get) -> dict[str, float]:
+    """The last price Alpaca has for each of these stocks, 100 to a call. Its free feed is one exchange's trades: good
+    enough to tell a $2 stock from a $20 one, and nothing is traded on it. What it doesn't know is left out, and so is a call
+    that fails (one odd symbol can do that) as long as another one worked, and what isn't in after PRICE_SECONDS."""
+    key, secret = os.environ.get("ALPACA_API_KEY_ID"), os.environ.get("ALPACA_API_SECRET_KEY")
+    if not key or not secret:
+        raise ValueError("set ALPACA_API_KEY_ID and ALPACA_API_SECRET_KEY (a free Alpaca account) for prices")
+    known, out, failed = sorted(s for s in symbols if re.fullmatch(r"[A-Z]{1,5}(\.[A-Z])?", s)), {}, None
+    until = time.monotonic() + PRICE_SECONDS
+    for i in range(0, len(known), 100):
+        if time.monotonic() > until:
+            failed = failed or TimeoutError("too slow")
+            break
+        q = urllib.parse.urlencode({"symbols": ",".join(known[i:i + 100]), "feed": "iex"})
+        try:
+            got = json.loads(get(f"{ALPACA_PRICES_URL}?{q}", {"APCA-API-KEY-ID": key, "APCA-API-SECRET-KEY": secret}, 10))
+        except (OSError, ValueError) as e:
+            failed = e
+            continue
+        for sym, s in got.items():
+            if px := ((s or {}).get("latestTrade") or {}).get("p") or ((s or {}).get("dailyBar") or {}).get("c"):
+                out[sym] = float(px)
+    if failed and not out:
+        raise failed
     return out
 
 

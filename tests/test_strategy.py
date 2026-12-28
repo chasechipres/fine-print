@@ -132,6 +132,42 @@ class Finder(Case):
         self.assertEqual(strategy.load("finds", self.at), [])
 
 
+class TheFeed(Case):
+    def narrow(self, prices=None, stocks=("ORCL", "PENNY", "SPY", "TQQQ", "MINE", "MU")):
+        feed = {"stocks": {s: [f"sec, {s}"] for s in stocks}, "sources": {"sec": 6}}
+        with mock.patch.object(strategy.mine, "among", lambda s, d, logs: {"MINE": "you hold it"}):
+            return strategy.narrow(feed, self.now, {"SPY": "S&P 500"}, prices or (lambda s: {"PENNY": 2.0, "ORCL": 100.0}), self.at)
+
+    def test_leaves_out_what_code_would_refuse(self):
+        got = self.narrow()
+        self.assertEqual(set(got["stocks"]), {"ORCL", "MU"})  # MU has no price there, so it stays
+        self.assertEqual(got["dropped"], {"blocked": 1, "yours, or sold at a loss lately": 1, "a leveraged fund": 1, "under $5": 1})
+        self.assertEqual(got["sources"], {"sec": 6})
+
+        def down(symbols):
+            raise ConnectionError("down")
+        got = self.narrow(down)
+        self.assertIn("PENNY", got["stocks"])
+        self.assertIn("ConnectionError", got["dropped"]["price_check"])
+
+    def test_draws_the_control_group_once_a_day_and_scores_the_finder_against_it(self):
+        with mock.patch.object(strategy, "CONTROL", 2):
+            got = self.narrow()
+            self.assertNotIn("control", str(got))  # the finder isn't told
+            self.narrow(stocks=("NKE", "KO", "PEP"))
+        drawn = strategy.load("control", self.at)
+        self.assertEqual({r["symbol"] for r in drawn}, {"ORCL", "MU"})
+        self.assertEqual({r["rules"] for r in drawn}, {reads.RULES})
+        strategy.find({"candidates": [{"symbol": "ORCL", "source": "sec", "why": "x"}]}, self.now, self.at)
+        self.go(sessions.after(DAY, 20), "16:30")
+        outcomes.run(self.now, self.at, self.look)
+        rows = {r["id"] for r in strategy.load("followed", self.at)}
+        self.assertIn(f"{DAY}/MU#control", rows)
+        with mock.patch.object(outcomes, "MIN_GROUP", 1), mock.patch.object(outcomes, "difference", lambda rows: sorted(rows)):
+            finder = outcomes.summary(self.at, self.look)["finder"]
+        self.assertEqual([(d, p) for d, p, _ in finder["against_chance"]["against_the_rest"]], [(DAY.isoformat(), False), (DAY.isoformat(), True)])
+
+
 class Decider(Case):
     def test_the_facts_leave_out_what_the_reader_thinks(self):
         f = strategy.facts(self.read(summary="great news"), self.now, self.at, self.look)

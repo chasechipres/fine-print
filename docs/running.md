@@ -128,6 +128,7 @@ uv run fp lock release && uv run fp sync -m "handoff"
 | `private/logs/journal.jsonl` | every buy and sale with its reason, and the read behind it |
 | `private/reads/` | every read: what the news said, the quotes, the scores |
 | `private/logs/finds.jsonl` | what the finder chose and left out, with the source and the reason |
+| `private/logs/control.jsonl` | 10 random stocks from each day's news, followed like the picks, to see whether the finder beats chance |
 | `private/logs/research.jsonl` | when the day had too little to buy, and when the extra search was done |
 | `private/logs/decisions.jsonl` | every decision, buys and passes: the case against, six judgments, the chance, the reason. `weak` marks a pass that was bought because the day had nothing better |
 | `private/logs/facts.jsonl` | the facts the decider and the second opinion had in front of them |

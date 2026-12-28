@@ -154,6 +154,37 @@ class Alpaca(unittest.TestCase):
         self.assertIn("start=2026-12-01T14%3A00%3A00Z", seen[0][0])
         self.assertEqual(seen[0][1]["APCA-API-KEY-ID"], "k")
 
+    def test_a_slow_price_source_does_not_hold_up_the_feed(self):
+        calls = []
+        def get(url, headers, timeout=20):
+            calls.append(url)
+            return json.dumps({"AAPL": {"latestTrade": {"p": 200}}}).encode()
+        with mock.patch.dict(os.environ, {"ALPACA_API_KEY_ID": "k", "ALPACA_API_SECRET_KEY": "s"}), \
+                mock.patch.object(news.time, "monotonic", side_effect=[0, 5, 21]):
+            self.assertEqual(news.prices([f"A{chr(65 + i // 26)}{chr(65 + i % 26)}" for i in range(300)], get), {"AAPL": 200.0})
+        self.assertEqual(len(calls), 1)
+
+    def test_prices_for_many_stocks_at_once(self):
+        seen = []
+
+        def get(url, headers, timeout=20):
+            seen.append(url)
+            return json.dumps({"A": {"latestTrade": {"p": 4.5}}, "B": {"latestTrade": None, "dailyBar": {"c": 20}}, "C": None}).encode()
+        with mock.patch.dict(os.environ, {"ALPACA_API_KEY_ID": "k", "ALPACA_API_SECRET_KEY": "s"}):
+            self.assertEqual(news.prices(["A", "B", "C", "BRK-B"], get), {"A": 4.5, "B": 20.0})
+            self.assertNotIn("BRK-B", seen[0])  # one symbol it doesn't know fails the whole call
+            news.prices([f"{a}{b}" for a in "ABCDEFGHIJ" for b in "ABCDEFGHIJKLMNO"], get)
+            self.assertEqual(len(seen), 3)
+            many = [f"{a}{b}" for a in "ABCDEFGHIJ" for b in "ABCDEFGHIJKLMNO"]
+
+            def odd(url, headers, timeout=20):
+                if "AA%2C" in url:
+                    raise ConnectionError("400")
+                return get(url, headers)
+            self.assertEqual(news.prices(many, odd), {"A": 4.5, "B": 20.0})
+            with self.assertRaises(ConnectionError):
+                news.prices(["AA", "AB"], odd)
+
     def test_gather_reports_what_is_missing(self):
         with mock.patch.dict(os.environ, {}, clear=True):
             out = news.gather("ORCL", get=fake_get([]))

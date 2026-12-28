@@ -138,7 +138,8 @@ The numbers, the evidence behind them and what was left out are in [Strategy](do
 
 `fp summary` compares every agent with what it turned down, over the same 20 days and less SPY's move:
 
-- the decider's buys against the stocks it passed on, and the finder's picks against the ones it left out
+- the decider's buys against the stocks it passed on, and the finder's picks against the ones it left out and
+  against random stocks from the same news
 - the weak picks on their own: in the decider's score they count as the passes they were
 - the decider against the second opinion: where they agreed, where they didn't, and how each side's picks did
 - the reviewer's sales and extensions, and what each trade would have made with the first stop left alone or with no stop

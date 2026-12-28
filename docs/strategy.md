@@ -65,7 +65,7 @@ days. A day when nothing comes that close, or nothing passes the checks, ends wi
 
 ## Where the news comes from
 
-`fp feed` collects the first three. One failing source never stops a run, and every pick is logged with the source that
+`fp feed` collects the first three, less the stocks code would refuse anyway: blocked ones, yours, funds and those under $5. One failing source never stops a run, and every pick is logged with the source that
 turned it up, so the record can show which ones earn their place. All are free.
 
 | Source | What it adds |
@@ -140,7 +140,7 @@ answers to a different question are a different test. `fp summary --all` counts 
 - the weak picks on their own (`weak_picks`). They count as passes in the question above, because that's what the decider said
 - the buys decided in the day's second round (`second_look`), when the first had left too few, and the buys the account really made
   (`bought`): code refuses some, and those still count in the question above
-- the finder's picks against what it left out, the ones from the wider searches, and each news source
+- the finder's picks against what it left out, against 10 random stocks from the same day's news (`against_chance`), the ones from the wider searches, and each news source
 - the reader's scores, and the fixed checklist the bot used before the agents
 - what the reviewer sold, extended and swapped did next. A pick is always scored at day 20, and an extension is scored on its own
 - each finished trade against two simpler ways out: the first stop never moved, and no stop at all
