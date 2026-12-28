@@ -31,7 +31,9 @@ RUNS = {"morning": "09:00", "afternoon": "13:00", "record": "16:10"}  # ET, on a
 HALF_DAY = {"morning": "09:00", "afternoon": "10:00", "record": "13:10"}
 RUNNING = paths.STATE / "run.lock"  # on this machine only
 STUCK_HOURS = 5
-AT_ONCE, STOCKS_EACH = 8, 6  # readers side by side, and the stocks each one gets
+AT_ONCE, STOCKS_EACH = 4, 6  # readers side by side (each is a program of its own, so more of them could fill a small server's memory), and the
+                              # stocks each one gets
+MORNING_ENDS = "12:45"        # the afternoon run can't start while the morning one is still going
 QUOTES_TOOL = "mcp__robinhood-trading__get_equity_quotes"
 
 
@@ -184,9 +186,9 @@ class Day:
     # ---- the runs
 
     def morning(self) -> None:
-        self.part("the first look", lambda: self.read(self.find("The morning run")))
+        self.part("the first look", lambda: self.read(self.find("The morning run", MORNING_ENDS), MORNING_ENDS))
         if self.few():
-            self.part("the wider search", lambda: self.read(self.find("The wider search")))
+            self.part("the wider search", lambda: self.read(self.find("The wider search", MORNING_ENDS), MORNING_ENDS))
         self.say(f"{len(self.step('the reads that wait', lambda: strategy.decidable(self.now(), self.at), []))} stocks have real news")
 
     def afternoon(self) -> None:

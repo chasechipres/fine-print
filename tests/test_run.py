@@ -205,6 +205,13 @@ class Trouble(Desk):
             self.assertTrue(any(f.startswith("finder") for f in self.got["failed"]), how)
         self.assertIn("nothing was saved", self.got["failed"][0])
 
+    def test_a_slow_morning_is_over_before_the_afternoon_run_starts(self):
+        self.broken = {"finder": "hangs"}
+        self.go_run("morning", "12:20")  # a server that was down
+        self.assertEqual(f"{self.now:%H:%M}", "12:45")
+        self.assertTrue(any("no time left" in f or "stopped after" in f for f in self.got["failed"]))
+        self.assertEqual(self.got["run"], "morning")
+
     def test_a_stock_that_got_no_form_is_asked_for_once_more(self):
         real, self.lazy = self.read, True
 
