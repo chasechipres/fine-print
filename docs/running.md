@@ -63,6 +63,10 @@ flowchart TD
     K --> C
 ```
 
+Each agent is a Claude Code session of its own, named after its run and job: `fine-print morning finder`, and `fine-print morning reader 2` for
+the second reader. To find what one did, `grep -l '"customTitle":"fine-print morning finder"' ~/.claude/projects/*fine-print/*.jsonl` on that
+machine lists its conversations.
+
 The steps are in [run.py](../fineprint/run.py). Each agent gets a time limit and one more try when it saved nothing, except the decider: when
 that one can't, the second opinion decides. Every run gets the newest code and rules first, so a change on `main` is live at the next run.
 

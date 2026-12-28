@@ -113,7 +113,7 @@ sequenceDiagram
 | **Weekly review** | Fridays | what was bought, sold and learned; rule changes are proposed, never made by Claude alone |
 
 A missed run loses that day's reading, not the positions: the next run fills the stops that were hit and sells what was due.
-What each run did is in `private/logs/runs.jsonl`, and [CLAUDE.md](CLAUDE.md) tells a Claude session how to help with it.
+What each run did is in `private/logs/runs.jsonl`, its agents' sessions are named after it (`fine-print morning finder`), and [CLAUDE.md](CLAUDE.md) tells a Claude session how to help with it.
 
 ## What gets bought and sold
 
