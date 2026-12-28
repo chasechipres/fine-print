@@ -93,8 +93,8 @@ Title like a commit subject. Body, in this order:
 
 - **Summary:** what changes and why, in 1-3 sentences.
 - **Changes:** a bullet per file or behavior, naming the file.
-- **Trading impact:** what this changes about orders, limits, exits or the runs, or "none". A `CLAUDE.md` or
-  `.claude/` change makes running sessions ask for a restart; say so.
+- **Trading impact:** what this changes about orders, limits, exits or the runs, or "none". Every change is
+  live at the next run after the merge, the agents' instructions included.
 - **Testing:** the commands run and their result (e.g. "unittest: 149 passed"), plus anything checked by hand.
 
 ## Merging
