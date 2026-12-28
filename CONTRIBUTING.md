@@ -36,7 +36,6 @@ fine-print/                 shared (this repo)
 ├── docs/                   strategy, setup, running it, guardrails and exits, the 24/7 cloud server
 ├── fineprint/
 │   ├── __init__.py         the command line (`fp`)
-│   ├── run.py              the day: goes through each run's steps and starts the agents with a time limit
 │   ├── strategy.py         the strategy: the agents' answers, the settings, buying, stops and selling (paper only)
 │   ├── outcomes.py         does it work: every stock followed, each agent against what it turned down
 │   ├── news.py             SEC filings, Alpaca headlines and the press-release wires, by stock or market-wide
@@ -53,6 +52,7 @@ fine-print/                 shared (this repo)
 │   ├── setupstop.py        stops a setup whose paper losses go past its limit
 │   ├── graveyard.py        ideas rejected and retired, with the reason, so they aren't retested
 │   ├── exam.py             a fixed test for the agents on saved documents, for before and after a change
+│   ├── agents.py           starts an agent from code, with a time limit
 │   ├── quant.py            is the paper record more than luck? five checks
 │   ├── leveraged.py        leveraged and inverse funds, so a fund on a blocked stock is blocked too
 │   ├── record.py           track record
@@ -93,8 +93,8 @@ Title like a commit subject. Body, in this order:
 
 - **Summary:** what changes and why, in 1-3 sentences.
 - **Changes:** a bullet per file or behavior, naming the file.
-- **Trading impact:** what this changes about orders, limits, exits or the runs, or "none". Every change is
-  live at the next run after the merge, the agents' instructions included.
+- **Trading impact:** what this changes about orders, limits, exits or the runs, or "none". A `CLAUDE.md` or
+  `.claude/` change makes running sessions ask for a restart; say so.
 - **Testing:** the commands run and their result (e.g. "unittest: 149 passed"), plus anything checked by hand.
 
 ## Merging

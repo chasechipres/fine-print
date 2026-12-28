@@ -83,8 +83,8 @@ questions per call):
 2. **Account size:** about how much is in the agentic account? (Fills the `$X,XXX` line; the limits are
    percentages, so this is context only.)
 3. **Time zone:** detect it with `uv run python -c "import time; print(time.strftime('%Z'))"` and offer it
-   first. The runs are at 9:00 / 13:00 / 16:10 ET (Central 8:00 / 12:00 / 15:10, Mountain 7:00 / 11:00 / 14:10,
-   Pacific 6:00 / 10:00 / 13:10), and their timer names New York's zone.
+   first. The cron times are 9:00 / 13:00 / 16:10 ET converted to that zone (Central 8:00 / 12:00 / 15:10,
+   Mountain 7:00 / 11:00 / 14:10, Pacific 6:00 / 10:00 / 13:10).
 4. **S&P 500 funds elsewhere:** do they buy SPY/VOO/IVV/SPLG/SPYM (or similar) in a 401k, IRA or automatic
    plan? If yes, block them (wash-sale risk).
 5. **Stocks held elsewhere** that this account must never touch (free text via "Other", or none).
@@ -129,10 +129,11 @@ anything already done, and keep anything you couldn't verify.
      `alias fp-start='cd "<repo path>" && git switch main && git pull --ff-only && uv sync && uv run fp sync --pull && claude'`.
    Use the real repo path (`pwd`; on Windows convert `/c/Users/...` to `C:\Users\...`). Don't edit their shell
    profile yourself unless they ask.
-5. **Try a run:** `uv run fp run check` in a normal terminal should show a live quote and `"bills_an_api_key": "no"`.
-6. **Start trading:** the timer in [docs/cloud.md](../../../docs/cloud.md#start-the-trader) starts the runs on Linux. On another system,
-   have its scheduler call `uv run fp run` in this folder at 9:00, 10:00, 13:00, 13:10 and 16:10 New York time; it does whichever is due.
-   The computer has to be awake then.
+5. **Keep the computer awake during market hours:** scheduled cycles stop if it sleeps. Windows: Settings →
+   System → Power → Sleep "Never" while plugged in. macOS: System Settings → Battery/Energy → prevent automatic
+   sleeping, or run `caffeinate -i` in a spare terminal.
+6. **Start trading:** type `/trading-day` before 9:00am ET on a market day (any time works: it schedules the
+   day's runs).
 
 Finish with `uv run fp init --check` and a one-line summary: platform, what was done, and how many
 checklist items are left.

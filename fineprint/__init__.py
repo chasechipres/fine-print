@@ -18,10 +18,6 @@ The strategy's steps (paper only), in the order CLAUDE.md runs them:
   day       after the close: raise the stops, log the account, follow every read
   summary   is it working? each agent against what it turned down
 
-The day:
-
-  run       go through the morning, afternoon or record run and start its agents; a system timer calls it (check, --rehearse)
-
 The rest:
 
   news      recent SEC filings and news headlines for a ticker, or one document as text (--text URL)
@@ -101,7 +97,7 @@ def cmd_strategy(args) -> None:
     try:
         if args.cmd in ("buy", "reviewed", "sell", "swap", "exits", "day"):
             _writes_paper(init, lock)
-        quotes = paper.quotes(guardrails.now_et())  # the ones the hook recorded
+        quotes = paper.quotes(guardrails.now_et(), typed=getattr(args, "quote", ()))  # the ones the hook recorded
         if args.cmd == "feed":
             news.load_env()
             out(strategy.narrow(news.feed(args.hours), now, guardrails.active_blocks(guardrails.load(), now.date()), news.prices))
@@ -304,25 +300,6 @@ def cmd_peak(args) -> None:
     out({a: {k: r.get(k) for k in ("date", "total_value", "start_value", "peak_value")} for a, r in accounts.items()})
 
 
-def cmd_run(args) -> None:
-    """`fp run`: do the run that's due (or the named one), start to end."""
-    from . import news, run
-
-    if not (args.updated or args.rehearse or args.name == "check"):
-        run.update()  # starts over on the newest code, with --updated
-    news.load_env()
-    try:
-        if args.name == "check":
-            return out(run.check(run.Day()))
-        if args.rehearse:
-            return out([run.go(name, run.rehearsal(name)) for name in ([args.name] if args.name else run.RUNS)])
-        got = run.go(args.name, run.Day())
-    except run.Stop as e:
-        sys.exit(f"stopped: {e}")
-    if got.get("stopped") or got.get("failed"):
-        sys.exit(f"finished with problems: {'; '.join(got['failed'])} {got.get('stopped', '')}".rstrip())
-
-
 def cmd_exam(args) -> None:
     """`fp exam`: add a read to the fixed test, or run it."""
     from . import exam, news
@@ -467,8 +444,8 @@ def main() -> None:
     answer = argparse.ArgumentParser(add_help=False)
     answer.add_argument("--file", help="the agent's answer as JSON (default: stdin)")
     live = argparse.ArgumentParser(add_help=False)
-    # A session on the old rules still passes this. It isn't read: the hook has recorded the real one.
-    live.add_argument("--quote", action="append", default=[], help=argparse.SUPPRESS)
+    live.add_argument("--quote", action="append", default=[], metavar="SYM=BID,ASK",
+                      help="only counts on a day when the hook couldn't read any of Robinhood's quotes")
     fd = sub.add_parser("feed", help="the market's news by stock, and which sources failed")
     fd.add_argument("--hours", type=float, default=18, help="how far back to look")
     fi = sub.add_parser("find", parents=[answer], help="save the finder's picks and what it left out")
@@ -487,7 +464,7 @@ def main() -> None:
     sl = sub.add_parser("sell", parents=[live], help="sell what today's review said to sell")
     sl.add_argument("symbol")
     sl.add_argument("--price", type=float, help="only for a stock that stopped trading: the deal price, or 0.01")
-    sub.add_parser("swap", help="do the swap today's review asked for, both sides or neither")
+    sub.add_parser("swap", parents=[live], help="do the swap today's review asked for, both sides or neither")
     ex = sub.add_parser("exits", parents=[live], help="splits, stops hit and what's due")
     ex.add_argument("--sell", action="store_true", help="also sell what's due and has a fresh quote")
     sub.add_parser("day", help="after the close: raise the stops, log the account, follow every read")
@@ -553,12 +530,6 @@ def main() -> None:
 
     pk = sub.add_parser("peak", help="drawdown baseline: show it, or reset it (owner only, after a review)")
     pk.add_argument("action", choices=["show", "reset"])
-
-    ru = sub.add_parser("run", help="do the run that's due, start to end (a system timer calls this)")
-    ru.add_argument("name", nargs="?", choices=["morning", "afternoon", "record", "check"],
-                    help="which one (default: the one that's due); check: can this machine do it?")
-    ru.add_argument("--rehearse", action="store_true", help="print the steps, do none of them")
-    ru.add_argument("--updated", action="store_true", help=argparse.SUPPRESS)
 
     ex = sub.add_parser("exam", help="a fixed test for the agents on saved documents")
     ex.add_argument("action", choices=["add", "run"], help="add: freeze a read as a case; run: test the reader and the decider")
@@ -631,4 +602,4 @@ def main() -> None:
      "graveyard": cmd_graveyard, "quant": cmd_quant, "rank": cmd_rank, "scan": cmd_scan, "blocks": cmd_blocks,
      "mine": cmd_mine, "wash": cmd_wash, "record": cmd_record,
      "lock": cmd_lock, "peak": cmd_peak, "init": cmd_init,
-     "sync": cmd_sync, "site": cmd_site, "paper": cmd_paper, "run": cmd_run, "exam": cmd_exam}[args.cmd](args)
+     "sync": cmd_sync, "site": cmd_site, "paper": cmd_paper, "exam": cmd_exam}[args.cmd](args)

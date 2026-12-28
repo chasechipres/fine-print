@@ -17,7 +17,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import news, paths, reads, run, strategy
+from . import agents, news, paths, reads, strategy
 
 CASES = 30
 FOLDER = paths.PRIVATE / "exam"
@@ -62,7 +62,7 @@ def _reader(case: dict, ask) -> dict | None:
         form = Path(tmp) / "form.json"
         ask("reader", f"This is a test on saved documents about {case['read'][11:]}, from {case['read'][:10]}. Treat that as today. Read only "
             f"{', '.join(map(str, files))}: no web, no `fp news`. Fill in your form from them, and write it as JSON to {form} instead of "
-            "running `fp read add`.", run.MINUTES["reader"], str(uuid.uuid4()))
+            "running `fp read add`.", agents.MINUTES["reader"], str(uuid.uuid4()))
         try:
             got = json.loads(form.read_text(encoding="utf-8"))
             return got if isinstance(got, dict) else None
@@ -73,7 +73,7 @@ def _reader(case: dict, ask) -> dict | None:
 def _decider(case: dict, ask) -> dict | None:
     """The decider's {"verdict", "p_beats_spy"} on the saved facts, or None."""
     _, text = ask("decider", "This is a test. Don't run any command. These are the facts for one read:\n\n" + json.dumps(case["facts"]) +
-                  "\n\nReply with the JSON list you would give `fp decide`, and nothing else.", run.MINUTES["decider"], str(uuid.uuid4()))
+                  "\n\nReply with the JSON list you would give `fp decide`, and nothing else.", agents.MINUTES["decider"], str(uuid.uuid4()))
     try:
         row = json.loads(text[text.index("["):text.rindex("]") + 1])[0]
         return {"verdict": row["verdict"], "p_beats_spy": float(row["p_beats_spy"])}
@@ -81,9 +81,9 @@ def _decider(case: dict, ask) -> dict | None:
         return None
 
 
-def take(folder: Path | None = None, ask=run.answer) -> dict:
+def take(folder: Path | None = None, ask=agents.answer) -> dict:
     """Run every checked case and say what came out."""
-    if why := run.paid_key():
+    if why := agents.paid_key():
         raise ValueError(why)
     cases = [json.loads(f.read_text(encoding="utf-8")) for f in sorted((folder or FOLDER).glob("*.json"))]
     ready = [c for c in cases if c["checked"]]

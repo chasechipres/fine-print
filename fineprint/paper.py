@@ -100,10 +100,31 @@ def _recorded(path: Path) -> dict[str, list]:
         return {}
 
 
-def quotes(now: datetime, path: Path | None = None) -> dict[str, tuple[float, float]]:
-    """{symbol: (bid, ask)} for the quotes recorded in the last QUOTE_MIN minutes."""
-    return {k: (bid, ask) for k, (bid, ask, at) in _recorded(path or QUOTES).items()
+def quotes(now: datetime, path: Path | None = None, typed=()) -> dict[str, tuple[float, float]]:
+    """{symbol: (bid, ask)} for the quotes recorded in the last QUOTE_MIN minutes. typed: SYMBOL=BID,ASK strings, used only on
+    a day when the hook hasn't read a single quote (`hook_reads`): a change in Robinhood's answer then can't stop the day."""
+    path = path or QUOTES
+    if typed and not hook_reads(now, path):
+        return parse_quotes(typed)
+    return {k: (bid, ask) for k, (bid, ask, at) in _recorded(path).items()
             if timedelta() <= now - datetime.fromisoformat(at) <= timedelta(minutes=QUOTE_MIN)}
+
+
+def hook_reads(now: datetime, path: Path | None = None) -> bool:
+    """Whether the hook has read a quote today."""
+    return any(at[:10] == now.date().isoformat() for _, _, at in _recorded(path or QUOTES).values())
+
+
+def parse_quotes(items) -> dict[str, tuple[float, float]]:
+    """Parse SYMBOL=BID,ASK strings into {SYMBOL: (bid, ask)}."""
+    out = {}
+    for item in items:
+        k, _, v = item.rpartition("=")
+        bid, ask = (float(x) for x in v.split(","))
+        if not 0 < bid <= ask:
+            raise ValueError(f"{k}: bid {bid} and ask {ask} can't be a quote")
+        out[k.strip().upper()] = (bid, ask)
+    return out
 
 
 def value(state: dict) -> float:

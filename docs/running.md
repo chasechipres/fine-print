@@ -9,20 +9,21 @@ problems.
 
 ## Commands
 
-The runs start by themselves, from a [timer](cloud.md#start-the-trader). A Claude session is for questions, changes and fixes, and can be closed
-at any time.
-
 | You type | What happens |
 |---|---|
 | `/setup` | Sets up this machine, or checks an existing setup |
-| `/trading-day` | Says how today went so far, and does a run that was missed |
+| `/trading-day` | Starts the day: runs whichever cycle is due and schedules the rest |
+| `run the morning run per CLAUDE.md` | Find and read the day's news (9:00 ET) |
+| `run the afternoon run per CLAUDE.md` | Exits, the review and sales, then a second look, decisions, more research if needed, and buys (13:00 ET) |
+| `run the record run per CLAUDE.md` | Raise the stops, log the account, follow every read (16:10 ET) |
+
+**A day:** type `/trading-day` before 9:00am ET. It does the run that's due and schedules the rest, day after day. Leave the session
+open and the computer awake. To run it around the clock without leaving your own computer on, see
+[Run it 24/7 on a free cloud server](cloud.md).
 
 The tools work on their own too:
 
 ```sh
-uv run fp run                                   # do the run that's due now, start to end (what the timer calls)
-uv run fp run check                             # can this machine do a run? signed in, nothing billed, a live quote
-uv run fp run afternoon --rehearse              # print a run's steps, and do none of them
 uv run fp summary                               # is it working? each agent against what it turned down (--all: earlier rules too)
 uv run fp exits                                 # what's held, and what's due (sells it only with --sell)
 uv run fp facts                                 # the reads waiting for a decision
@@ -63,11 +64,7 @@ flowchart TD
     K --> C
 ```
 
-The steps are in [run.py](../fineprint/run.py). Each agent gets a time limit and one more try when it saved nothing, except the decider: when
-that one can't, the second opinion decides. Every run gets the newest code and rules first, so a change on `main` is live at the next run.
-
-**What it costs:** the agents are `claude -p` calls on your Claude plan, and count toward its limits like an open session does. If an
-Anthropic API key is set on the machine, Claude Code would bill that instead, so the run stops and says so.
+The full rules are in [CLAUDE.md](../CLAUDE.md).
 
 ## The paper account
 
@@ -77,7 +74,8 @@ day's open when the stock opened below it. Splits are carried over. The paper ac
 machine sees the same one: a command that changes it pulls first, and refuses while another machine holds the session lock.
 
 Claude never types the prices. A hook records the bid and ask of every quote Robinhood gives, in `private/state/quotes.json` on that
-machine only, and an order fills at the one from the last 2 minutes or not at all.
+machine only, and an order fills at the one from the last 2 minutes or not at all. If Robinhood changes its answer so that the hook can't read it, the hook
+says so, and Claude may pass the prices with `--quote` until one is read again.
 
 To start over with a different amount, run `fp paper start --cash 10000 --restart` yourself (Claude doesn't). It refuses while the
 account holds a position or an open order. The old run's start, final value and number of closed trades stay in the file under
@@ -121,7 +119,7 @@ uv run fp lock release && uv run fp sync -m "handoff"
   `fp sync`. So does every log in `private/logs/`.
 - **Local on purpose:** `private/state/account.json` (account values), so each machine keeps its own drawdown peak,
   and `private/state/site_sent.json` (which fills `fp sync` has published; a resend is stored once anyway).
-- **Time zones:** the timer is set in New York time, so the machine's own zone doesn't matter.
+- **Time zones:** cron uses each machine's clock. If they differ, say so in `private/CLAUDE.md`.
 
 ## Track your performance
 
@@ -141,7 +139,6 @@ uv run fp lock release && uv run fp sync -m "handoff"
 | `private/logs/followed.jsonl` | what every stock did 5 and 20 trading days later, less SPY |
 | `private/logs/trades.jsonl` | each finished trade against a fixed stop and against just holding |
 | `private/logs/account.jsonl` | the account's value each day |
-| `private/logs/runs.jsonl` | each run: when it started and ended, what it did, and what failed |
 | `private/logs/graveyard.jsonl` | ideas turned down or stopped, with the reason |
 | `private/logs/my_stocks.jsonl`, `wash_sales.jsonl` | what you hold and sold (symbols and dates only); the bot's losing sales |
 | `private/notes/reviews/` | weekly reviews, and the rule changes Claude proposes |
@@ -151,7 +148,7 @@ Every find, answer, decision and review also says which version of the rules (`r
 Every document a read quotes is kept once in `private/state/sources/`, on that machine only. The read's `kept` names each file by the
 fingerprint of its text, so a page that changes later can still be checked: `zcat private/state/sources/<fingerprint>.txt.gz`.
 
-Any other file in `private/logs/` is an older record. It stays there and keeps syncing.
+`quote_sample.jsonl` is one of Robinhood's quote answers as it came, kept once to build on. Any other file in `private/logs/` is an older record. It stays there and keeps syncing.
 
 Only exits logged with a P/L count, so skipped ideas and open positions can't inflate the record. Refresh it any
 time with `uv run fp record --readme --account-value 1000`, or ask Claude "how am I doing this week?"
@@ -168,8 +165,7 @@ time with `uv run fp record --readme --account-value 1000`, or ask Claude "how a
 | Every Robinhood call says "guardrail hook failed to run" | The venv is missing: run `uv sync` in the repo folder. |
 | `fp news` reports `filings_error` or `news_error` | A key is missing or wrong; the error names which ([News and filings](setup.md#news-and-filings)). |
 | `uv: command not found` (Windows) | Restart the terminal after installing, then restart `claude`. |
-| A run was missed or failed | `uv run fp run check`, then the last row of `private/logs/runs.jsonl`. `uv run fp run` does the one that's due. |
-| Every agent fails with "Please run /login" | Claude's sign-in on that machine ended. Start `claude`, then `/login`. |
+| Claude says the rules changed and asks for a restart | Exit `claude`, run the session-start command, start it again. Open positions stay protected meanwhile. |
 | `robinhood-trading` isn't in `/mcp` | Start `claude` from inside the repo folder; the server is defined in `.mcp.json`. |
 | `/mcp` shows "Needs authentication" | `/mcp` → robinhood-trading → Authenticate. |
 | An order is denied | Read the reason: it names the limit. Change `private/guardrails.toml` yourself if the limit is wrong. |

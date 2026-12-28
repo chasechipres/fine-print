@@ -393,10 +393,8 @@ def review(form: dict, now: datetime, at: Places | None = None) -> dict:
                              "the price")
         if r.get("earnings_plan", "sell_before") not in ("sell_before", "hold_through"):
             raise ValueError(f"{r['symbol']}: earnings_plan is sell_before or hold_through")
-        if (px := r.get("price")) is not None and (r["verdict"] != "sell" or isinstance(px, bool) or not isinstance(px, (int, float)) or px <= 0):
-            raise ValueError(f"{r['symbol']}: price is for selling a stock that stopped trading: what its source says it's worth")
         seen.add(r["symbol"])
-        rows.append({k: r[k] for k in ("symbol", "verdict", "why", "source", "raise_stop", "earnings_plan", "p_beats_spy", "price")
+        rows.append({k: r[k] for k in ("symbol", "verdict", "why", "source", "raise_stop", "earnings_plan", "p_beats_spy")
                      if r.get(k) is not None})
     if left := sorted(set(held) - seen):
         raise ValueError(f"no verdict on {', '.join(left)}")
@@ -577,13 +575,6 @@ def more_research(now: datetime, at: Places | None = None) -> dict | None:
     return {"can_be_bought": ready, "wanted": PICKS_WANTED,
             "read_deeper": [{"symbol": d["symbol"], "read": d["read"], "question": d.get("open_question")} for d in
                             sorted(passes, key=_chance, reverse=True)[:LOOK_AGAIN]]}
-
-
-def ready(now: datetime, at: Places | None = None) -> list[str]:
-    """The picks that can still be bought today, best first."""
-    at = at or Places()
-    latest = _latest(at)
-    return sorted(_day(now, at)[2], key=lambda s: _chance(latest[s]), reverse=True)
 
 
 def _chance(d: dict) -> tuple[float, int]:

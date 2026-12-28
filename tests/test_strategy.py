@@ -1055,7 +1055,7 @@ class CommandLine(unittest.TestCase):
         return json.loads(printed.getvalue())
 
     def test_passes_the_agents_answer_and_the_recorded_quotes_on(self):
-        recorded = mock.patch.object(paper, "quotes", lambda now: {"ORCL": (1.0, 2.0)})
+        recorded = mock.patch.object(paper, "quotes", lambda now, typed: {"ORCL": (1.0, 2.0)})
         recorded.start()
         self.addCleanup(recorded.stop)
         self.assertEqual(self.run_fp("find", stdin='{"candidates": []}', find=lambda form, now, wider: [form, wider]),
@@ -1066,7 +1066,6 @@ class CommandLine(unittest.TestCase):
             {**f, "verdict": "buy", "p_beats_spy": 0.6} for f in forms])[0]["symbol"], "A")
         buy = lambda s, q, now: [s, q]
         self.assertEqual(self.run_fp("buy", "orcl", buy=buy), ["ORCL", [1.0, 2.0]])
-        self.assertEqual(self.run_fp("buy", "orcl", "--quote", "ORCL=8,9", buy=buy), ["ORCL", [1.0, 2.0]])  # a typed one is ignored
         self.assertEqual(self.run_fp("buy", "MU", buy=buy), ["MU", None])
         self.assertEqual(self.run_fp("exits", run_exits=lambda q, now: q), {})  # the reviewer answers first
         self.assertEqual(self.run_fp("exits", "--sell", run_exits=lambda q, now: q), {"ORCL": [1.0, 2.0]})
@@ -1083,7 +1082,7 @@ class CommandLine(unittest.TestCase):
         self.assertEqual(got, {"decisions": [{**weak, "instead": None}], "weak_pick": "A", "why": "z"})
 
     def test_a_session_from_before_the_rename_can_still_sell(self):
-        with mock.patch.object(paper, "quotes", lambda now: {"A": (1.0, 2.0)}):
+        with mock.patch.object(paper, "quotes", lambda now, typed: {"A": (1.0, 2.0)}):
             self.assertEqual(self.run_fp("drift", "exits", "--quote", "A=1,2", run_exits=lambda q, now: q), {"A": [1.0, 2.0]})
             self.assertEqual(self.run_fp("drift", "sell", "A", "--quote", "A=1,2", sell=lambda s, q, now, price: s), "A")
         self.assertEqual(self.run_fp("drift", "reviewed", stdin="{}", review=lambda form, now: form), {})
