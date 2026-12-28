@@ -29,6 +29,7 @@ The rest:
   scan      merge a scan's pages (200 rows each), say when it's short, and why each dropped name was skipped
   rank      rank the movers by today's volume against a normal day
   graveyard rejected and retired setups with the rule and reason, the setup drawdown stop's status, revive (owner)
+  exam      a fixed test for the agents on saved documents: add a read to it, or run it (before and after changing a prompt)
   quant     the five quant checks on each setup's paper record: luck, tries, edge, size, sealed test (read-only)
   mine      your own stocks, which the bot doesn't buy: the list and why, or save what was read about your trades
   blocks    blocked symbols, your own stocks, open wash-sale windows, limits and today's orders
@@ -322,6 +323,19 @@ def cmd_run(args) -> None:
         sys.exit(f"finished with problems: {'; '.join(got['failed'])} {got.get('stopped', '')}".rstrip())
 
 
+def cmd_exam(args) -> None:
+    """`fp exam`: add a read to the fixed test, or run it."""
+    from . import exam, news
+
+    news.load_env()
+    try:
+        if args.action == "add" and not args.read:
+            raise ValueError("which read? fp exam add YYYY-MM-DD/SYMBOL")
+        out(exam.add(args.read) if args.action == "add" else exam.take())
+    except (ValueError, OSError) as e:
+        sys.exit(f"refused: {e}")
+
+
 def cmd_blocks(args) -> None:
     """`fp blocks`: blocked symbols, the owner's own stocks, wash-sale windows, the limits and today's orders."""
     from . import guardrails, hook, mine, washlog
@@ -546,6 +560,10 @@ def main() -> None:
     ru.add_argument("--rehearse", action="store_true", help="print the steps, do none of them")
     ru.add_argument("--updated", action="store_true", help=argparse.SUPPRESS)
 
+    ex = sub.add_parser("exam", help="a fixed test for the agents on saved documents")
+    ex.add_argument("action", choices=["add", "run"], help="add: freeze a read as a case; run: test the reader and the decider")
+    ex.add_argument("read", nargs="?", help="add: the read, YYYY-MM-DD/SYMBOL")
+
     sub.add_parser("blocks")
 
     mn = sub.add_parser("mine", parents=[answer], help="your own stocks, which the bot doesn't buy: held, or sold in the "
@@ -613,4 +631,4 @@ def main() -> None:
      "graveyard": cmd_graveyard, "quant": cmd_quant, "rank": cmd_rank, "scan": cmd_scan, "blocks": cmd_blocks,
      "mine": cmd_mine, "wash": cmd_wash, "record": cmd_record,
      "lock": cmd_lock, "peak": cmd_peak, "init": cmd_init,
-     "sync": cmd_sync, "site": cmd_site, "paper": cmd_paper, "run": cmd_run}[args.cmd](args)
+     "sync": cmd_sync, "site": cmd_site, "paper": cmd_paper, "run": cmd_run, "exam": cmd_exam}[args.cmd](args)

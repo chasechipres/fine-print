@@ -51,8 +51,12 @@ def paid_key() -> str | None:
 
 
 def claude(agent: str | None, prompt: str, minutes: float, session: str, extra: tuple[str, ...] = ()) -> str | None:
-    """Run one agent to its end, or stop it after `minutes`. Returns why it failed, or None. agent None: plain Claude with
-    CLAUDE.md, for the weekly review."""
+    """Run one agent to its end, or stop it after `minutes`. Returns why it failed, or None."""
+    return answer(agent, prompt, minutes, session, extra)[0]
+
+
+def answer(agent: str | None, prompt: str, minutes: float, session: str, extra: tuple[str, ...] = ()) -> tuple[str | None, str]:
+    """(why it failed or None, what it said last). agent None: plain Claude with CLAUDE.md, for the weekly review."""
     env = dict(os.environ)
     if agent or extra:  # an agent started this way would get CLAUDE.md, which its own file leaves out
         env.update(CLAUDE_CODE_DISABLE_CLAUDE_MDS="1", CLAUDE_CODE_DISABLE_AUTO_MEMORY="1")
@@ -62,19 +66,20 @@ def claude(agent: str | None, prompt: str, minutes: float, session: str, extra: 
         p = subprocess.Popen(cmd, cwd=paths.ROOT, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                              stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", start_new_session=True)
     except OSError as e:
-        return f"claude didn't start: {e}"
+        return f"claude didn't start: {e}", ""
     try:
         out, err = p.communicate(timeout=minutes * 60)
     except subprocess.TimeoutExpired:
         _end(p)
-        return f"stopped after {minutes:.0f} minutes"
+        return f"stopped after {minutes:.0f} minutes", ""
     try:
         got = json.loads(out)
         got = got[-1] if isinstance(got, list) else got
         failed = got.get("is_error") or p.returncode
-        return str(got.get("result") or got.get("subtype") or "it ended on an error")[:300] if failed else None
+        said = str(got.get("result") or "")
+        return ((said or got.get("subtype") or "it ended on an error")[:300] if failed else None), said
     except (ValueError, AttributeError, IndexError):
-        return f"no answer ({(err or out or 'nothing printed').strip()[-300:]})"
+        return f"no answer ({(err or out or 'nothing printed').strip()[-300:]})", ""
 
 
 def _end(p: subprocess.Popen) -> None:

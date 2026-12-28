@@ -7,6 +7,7 @@ private/
     README.md          your track record (`fp record --readme`)
     reads/             catalyst reads, one per ticker per day (`fp read add`)
     notes/             weekly reviews
+    exam/              saved documents with the right answers, to test the agents on (`fp exam`)
     logs/              journal.jsonl, wash_sales.jsonl, my_stocks.jsonl, graveyard.jsonl; what each agent answered (finds,
                        facts, decisions, reviews), what code refused, the account's days, and what every stock did next
                        (followed)

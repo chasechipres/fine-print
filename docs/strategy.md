@@ -151,6 +151,11 @@ answers to a different question are a different test. `fp summary --all` counts 
 `fp quant` runs five checks on the closed paper trades: luck, how many ideas were tried, what a trade earns, the size, and whether
 the result held up on new data. `fp paper costs` shows what the fills cost.
 
+**Before changing a prompt or a model,** and after: `fp exam run`. It gives the reader about 30 saved documents whose right answers are known,
+and the decider the same facts twice. It shows whether the facts still come out right and whether the decider agrees with itself.
+It says nothing about returns, because the documents are old news and a model may know what happened next. `fp exam add` freezes a read as a
+case; someone has to check its answers against the document before it counts.
+
 **The graveyard** (`fp graveyard`) keeps every idea that was turned down or stopped, with the reason. A setup also stops by itself
 once its paper losses go past a limit ([Guardrails](safety.md#guardrails)).
 

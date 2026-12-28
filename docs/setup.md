@@ -74,6 +74,7 @@ personal lands in the shared repo.
 | `README.md` | your track record | `fp record --readme` |
 | `reads/` | one read per stock per day: the form the reader agent filled and the quotes behind it | Claude, via `fp read` |
 | `notes/` | weekly reviews | Claude |
+| `exam/` | saved documents with the right answers, to test the agents on | `fp exam add`, then you or Claude check them |
 | `logs/` | every agent's answers and every order, with the reasons ([the list](running.md#track-your-performance)) | Claude, via `fp` |
 | `state/` | `plans.json`, `ledger.jsonl`, `session.lock`, `paper_account.json` (synced); `account.json` (never leaves the machine) | `fp` and the hook |
 

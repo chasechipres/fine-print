@@ -227,6 +227,14 @@ def check(form: dict, get=_get, keep: Path | None = None) -> dict:
     return {"unconfirmed": [{"quote": q, "why": why} for q in lost], "kept": kept}
 
 
+def kept(name: str, folder: Path | None = None) -> str:
+    """A document `check` kept, by its fingerprint."""
+    f = (folder or SOURCES) / f"{name}.txt.gz"
+    if not f.exists():
+        raise ValueError(f"document {name} isn't on this machine")
+    return gzip.decompress(f.read_bytes()).decode()
+
+
 def _keep(text: str, folder: Path) -> str:
     """Save a document once, under its fingerprint."""
     name = hashlib.sha256(text.encode()).hexdigest()[:16]

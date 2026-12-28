@@ -52,6 +52,7 @@ fine-print/                 shared (this repo)
 │   ├── dailyloss.py        daily loss stop, weekly loss stop (paper) and drawdown pause
 │   ├── setupstop.py        stops a setup whose paper losses go past its limit
 │   ├── graveyard.py        ideas rejected and retired, with the reason, so they aren't retested
+│   ├── exam.py             a fixed test for the agents on saved documents, for before and after a change
 │   ├── quant.py            is the paper record more than luck? five checks
 │   ├── leveraged.py        leveraged and inverse funds, so a fund on a blocked stock is blocked too
 │   ├── record.py           track record
