@@ -22,7 +22,8 @@ holds them, or they were sold at a loss lately), so don't bring one, however goo
 
 1. **The feed:** `uv run fp feed --hours 18 > <file>` (the afternoon run: `--hours 6`; after a weekend or a holiday,
    the hours since the last close). It lists each stock's news from the SEC's live 8-K filings, Alpaca's market-wide
-   headlines, GlobeNewswire and PR Newswire. `sources` says which ones failed: carry on without them and report it.
+   headlines, GlobeNewswire and PR Newswire. `sources` says which ones failed: carry on without them and report it. The stocks the
+   bot can't buy are out already (`dropped` counts them). What the other sources turn up isn't checked like that.
 2. **The scans:** `preview_scan` for stocks up on the day: `changeFromCloseAllDayRatio(candlePeriod="1d")` above `0.04`,
    `price` above `5`, `volumeAvg(candleCount=30, candlePeriod="1d", session="regular")` above `200000`, with a
    `fundamental.marketCap` column (never a filter: blanks would vanish). Then once more above `0.02` with average volume

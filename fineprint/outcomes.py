@@ -11,7 +11,8 @@ the first stop left where it was, and with no stop at all, both sold at 20 sessi
 
 `summary` compares, each time over 20 sessions:
 
-    finder    what it chose to have read against what it left out, and each news source
+    finder    what it chose to have read against what it left out, and against `strategy.CONTROL` random stocks from the same
+              day's feed (`against_chance`); and each news source
     reader    its materiality scores, and the fixed rule the bot used before the agents (`old_rule`)
     decider   its buys against the stocks it passed on, how its chances turned out, and how many decisions each model made.
               `weak_picks` are the passes that were bought because a day had nothing better: they count as passes here.
@@ -72,6 +73,8 @@ def followed(at: strategy.Places | None = None) -> dict[str, tuple[str, str, tup
     out = {r["id"]: (r["ticker"], r["id"][:10], HORIZONS) for r in reads.all_reads(at.reads)}
     for f in strategy.load("finds", at):
         out.setdefault(f"{f['date']}/{f['symbol']}", (f["symbol"], f["date"], HORIZONS))
+    for c in strategy.load("control", at):
+        out[f"{c['date']}/{c['symbol']}#control"] = (c["symbol"], c["date"], (strategy.HOLD,))
     for d in strategy.load("decisions", at):
         out[f"{d['read']}#decided"] = (d["symbol"], d["date"], (strategy.HOLD,))
     for r in strategy.load("reviews", at):
@@ -241,6 +244,7 @@ def summary(at: strategy.Places | None = None, look: strategy.Look | None = None
     now = lambda rows: {i: r for i, r in rows.items() if every or r.get("rules") == reads.RULES}
     by = now({r["id"]: r for r in reads.all_reads(at.reads)})
     finds = now({f"{f['date']}/{f['symbol']}": f for f in strategy.load("finds", at)})
+    drawn = now({f"{c['date']}/{c['symbol']}#control": c for c in strategy.load("control", at)})
     every_decision = {d["read"]: d for d in strategy.load("decisions", at)}
     decided = now(every_decision)
     log = strategy.load("followed", at)
@@ -280,6 +284,9 @@ def summary(at: strategy.Places | None = None, look: strategy.Look | None = None
                    **{f"materiality {m}": _group(table(read, lambda i, m=m: by[i]["materiality"] == m))
                       for m in range(1, 6) if any(by[i]["materiality"] == m for i in read)}},
         "finder": {"chosen": _group(table(found, lambda i: finds[i]["picked"])),
+                   "against_chance": _group([(i[:10], True, ret[i]) for i in picked] + [
+                       (i[:10], False, v) for i, v in ended.items() if i.endswith("#control") and i in drawn
+                       and not finds.get(i.removesuffix("#control"), {}).get("picked")]),
                    **({"wider_search": _group(table(picked, lambda i: bool(finds[i].get("wider"))))}
                       if any(finds[i].get("wider") for i in picked) else {}),
                    **{s: _group(table(picked, lambda i, s=s: finds[i]["source"] == s))

@@ -42,10 +42,12 @@ The stop rests as an order and only moves up. It's meant to be hit rarely: drift
 noise. `exits` does the selling, `swap` sells one holding and buys another or does neither, and `day` raises the stops and logs the account after the close (logs/stops.jsonl).
 """
 
+import collections
 import contextlib
 import functools
 import json
 import math
+import random
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -60,6 +62,7 @@ STOP_PCT = 25.0            # the stop, below the highest close since the buy
 TIGHT_AFTER_PCT = 20.0     # once that close is this far above the entry,
 TIGHT_STOP_PCT = 15.0      # the stop is this far below it
 RAISED_STOP_PCT = 10.0     # the closest to the price that the reviewer may put a stop
+CONTROL = 10               # random stocks from the day's feed, followed to see whether the finder's choice beats chance
 MAX_FINDS = 50             # stocks read in a day, every search together
 READS_WANTED = 10          # reads waiting for a decision; with fewer, the finder searches wider
 PICKS_WANTED = 2           # stocks to buy in a day, one of them a spare in case code refuses the other
@@ -84,7 +87,7 @@ ASPECTS = ("news_lasts", "not_priced_in", "earnings", "dilution", "trading_cost"
 LEANS = ("for", "neutral", "against")
 UNTRADABLE = {"halt", "delisting"}
 TAG = "[fine-print]"
-LABELLED = ("finds", "answers", "decisions", "reviews")  # their rows say which version of the bot wrote them
+LABELLED = ("finds", "control", "answers", "decisions", "reviews")  # their rows say which version of the bot wrote them
 
 
 @dataclass
@@ -201,6 +204,27 @@ def _researched(now: datetime, at: Places) -> bool:
     """Whether a wider search was saved today after `more_research` asked for one."""
     events = [r["event"] for r in load("research", at) if r["date"] == now.date().isoformat()]
     return "asked" in events and "searched" in events[events.index("asked"):]
+
+
+def narrow(feed: dict, now: datetime, blocked: dict[str, str], prices, at: Places | None = None) -> dict:
+    """The market's news (news.feed) less the stocks code would refuse anyway, so the finder doesn't spend reads on them:
+    blocked, the owner's own, funds, and under MIN_PRICE by `prices` (a lookup for all of them at once; when it fails, they stay).
+    What's dropped is counted. The day's first feed also draws the control group, which the finder isn't told about."""
+    at, stocks = at or Places(), feed["stocks"]
+    mine_ = mine.among(stocks, now.date(), at.logs)
+    why = {s: "blocked" if s in blocked else "yours, or sold at a loss lately" if s in mine_ else "a leveraged fund"
+           for s in stocks if s in blocked or s in mine_ or leveraged.is_fund(s)}
+    dropped: dict[str, object] = {}
+    try:
+        why.update({s: f"under ${MIN_PRICE:g}" for s, px in prices([s for s in stocks if s not in why]).items() if px < MIN_PRICE})
+    except Exception as e:
+        dropped["price_check"] = f"failed, so cheap stocks are still in the list: {type(e).__name__}: {e}"[:200]
+    kept = {s: rows for s, rows in stocks.items() if s not in why}
+    today = now.date().isoformat()
+    if kept and not any(r["date"] == today for r in load("control", at)):
+        drawn = random.Random(today).sample(sorted(kept), min(CONTROL, len(kept)))
+        _append("control", [{"date": today, "symbol": s} for s in drawn], at)
+    return {"stocks": kept, "sources": feed["sources"], "dropped": {**collections.Counter(why.values()), **dropped}}
 
 
 def seen(now: datetime, at: Places | None = None) -> dict:

@@ -103,7 +103,7 @@ def cmd_strategy(args) -> None:
         quotes = paper.quotes(guardrails.now_et())  # the ones the hook recorded
         if args.cmd == "feed":
             news.load_env()
-            out(news.feed(args.hours))
+            out(strategy.narrow(news.feed(args.hours), now, guardrails.active_blocks(guardrails.load(), now.date()), news.prices))
         elif args.cmd == "find":
             blocked = guardrails.active_blocks(guardrails.load(), now.date())
             if args.seen:
