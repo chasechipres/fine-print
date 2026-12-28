@@ -20,16 +20,15 @@ makes money is an open question, and answering it honestly is the point.
 
 ## Start or restart it
 
-Already set up? Exit Claude (Ctrl+C twice) and paste this one line. It updates Claude Code, pulls the code, updates
-the dependencies, pulls your private folder, then opens a session that does the run that's due and puts the
-schedule back:
+Already set up? A [system timer](docs/cloud.md#start-the-trader) starts each run, and every run gets the newest code first, so there's
+nothing to restart. To see that it works, and to do a run that was missed:
 
 ```sh
-cd ~/fine-print && { claude update; git pull --ff-only; uv sync; uv run fp sync --pull; claude --permission-mode auto "Do the run that's due now per CLAUDE.md, if one is, then check CronList and schedule any missing runs per CLAUDE.md's Schedule section. No duplicates."; }
+cd ~/fine-print && uv run fp run check     # signed in, nothing billed, a live quote
+uv run fp run                              # the run that's due now, if one is
 ```
 
-The schedule lives inside the session, so leave it open: on a server, run it in tmux and detach with `Ctrl+b`, then
-`d`. First time here? Start with [Run it](#run-it).
+First time here? Start with [Run it](#run-it).
 
 [Architecture](#architecture) · [A trading day](#a-trading-day) · [What gets bought and sold](#what-gets-bought-and-sold)
 · [Is it working?](#is-it-working) · [Design decisions](#design-decisions) · [Tech stack](#tech-stack) · [Project layout](#project-layout)
@@ -79,15 +78,16 @@ flowchart LR
 
 ## A trading day
 
-The session schedules three runs, and [CLAUDE.md](CLAUDE.md) is the playbook for each one.
+A timer starts three runs, and code goes through each one (`fp run`). It starts every agent on its own with a time limit, so one that
+hangs or fails is stopped and the day goes on. What sells or protects never waits for an agent.
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant S as Schedule
-    participant C as Claude
+    participant S as Timer
+    participant C as fp run
     participant A as Agents
-    participant F as fp
+    participant F as Checks + account
     S->>C: 9:00 ET morning run
     C->>A: finder: what has news worth reading?
     C->>A: readers, about 6 stocks each, side by side
@@ -113,6 +113,7 @@ sequenceDiagram
 | **Weekly review** | Fridays | what was bought, sold and learned; rule changes are proposed, never made by Claude alone |
 
 A missed run loses that day's reading, not the positions: the next run fills the stops that were hit and sells what was due.
+What each run did is in `private/logs/runs.jsonl`, and [CLAUDE.md](CLAUDE.md) tells a Claude session how to help with it.
 
 ## What gets bought and sold
 
@@ -166,7 +167,7 @@ Ideas that were dropped are in a graveyard with the reason (`fp graveyard`), so 
 
 | Area | What |
 |---|---|
-| Agent | [Claude Code](https://claude.com/claude-code): the playbook in `CLAUDE.md`, the agents in `.claude/agents`, hooks on orders, quotes and the deciding agents, the `/setup` and `/trading-day` skills, scheduled one-shot jobs |
+| Agent | [Claude Code](https://claude.com/claude-code): the playbook in `CLAUDE.md`, the agents in `.claude/agents`, hooks on orders, quotes and the deciding agents, the `/setup` and `/trading-day` skills. `fp run` starts each agent with `claude -p` |
 | Brokerage | Robinhood's MCP server (`robinhood-trading`) for scans, quotes and the earnings calendar; a built-in paper account for the fills |
 | Code | Python 3.12, the standard library plus `yfinance`; managed with [uv](https://docs.astral.sh/uv/) |
 | Data | SEC EDGAR, Alpaca news, GlobeNewswire and PR Newswire feeds, Yahoo Finance prices; all free |
@@ -178,7 +179,7 @@ Ideas that were dropped are in a graveyard with the reason (`fp graveyard`), so 
 
 ```
 fine-print/
-├── CLAUDE.md           the playbook the session follows in each run
+├── CLAUDE.md           what a Claude session here does, and the rules it keeps
 ├── .claude/            the agents, hook wiring, permission lists, the /setup and /trading-day skills
 ├── fineprint/          the `fp` command line: news, reads, the strategy, the paper account, limits, the hook, scoring
 ├── tests/              unit tests, plus doc facts checked against the code
@@ -201,8 +202,8 @@ Every module is listed with a one-line description in [CONTRIBUTING.md](CONTRIBU
    private GitHub repo only you can see), and asks a few questions to fill in your settings.
 3. **Do what only you can** (`/setup` ends with this checklist): `/mcp` → `robinhood-trading` → Authenticate,
    and your news keys in a `.env` file.
-4. **Trade:** type `/trading-day` before 9:00am ET. It runs the rest of the day on its own. To keep it running
-   without leaving your own computer on, see [Run it 24/7 on a free cloud server](docs/cloud.md).
+4. **Trade:** set the timer that starts the runs, best [on a free cloud server](docs/cloud.md), so your own computer doesn't have to
+   stay on.
 
 The repo is shared; your account isn't. Your limits, reads, journal and exit plans stay in `private/`.
 
@@ -227,7 +228,7 @@ runs them on Linux and Windows for every pull request.
 | [Guardrails, exits and taxes](docs/safety.md) | what the hook blocks, how positions get out, wash sales and keeping the bot off your own stocks |
 | [Run it 24/7 on a free cloud server](docs/cloud.md) | you don't want to leave your own computer on |
 | [Contributing](CONTRIBUTING.md) | changing the shared code or rules, and the repo layout |
-| [CLAUDE.md](CLAUDE.md) | the full playbook, step by step |
+| [CLAUDE.md](CLAUDE.md) | what a Claude session in this folder does, and the rules it keeps |
 
 ## Updating
 

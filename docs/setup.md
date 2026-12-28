@@ -70,7 +70,7 @@ personal lands in the shared repo.
 | File | What it holds | Who edits it |
 |---|---|---|
 | `guardrails.toml` | your limits and blocked symbols (the hook enforces them) | you (Claude asks first) |
-| `CLAUDE.md` | autonomy grant, account goal, time zone and cron times, why each symbol is blocked | you |
+| `CLAUDE.md` | autonomy grant, account goal, time zone, why each symbol is blocked | you |
 | `README.md` | your track record | `fp record --readme` |
 | `reads/` | one read per stock per day: the form the reader agent filled and the quotes behind it | Claude, via `fp read` |
 | `notes/` | weekly reviews | Claude |

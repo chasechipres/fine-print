@@ -36,6 +36,7 @@ fine-print/                 shared (this repo)
 ├── docs/                   strategy, setup, running it, guardrails and exits, the 24/7 cloud server
 ├── fineprint/
 │   ├── __init__.py         the command line (`fp`)
+│   ├── run.py              the day: goes through each run's steps and starts the agents with a time limit
 │   ├── strategy.py         the strategy: the agents' answers, the settings, buying, stops and selling (paper only)
 │   ├── outcomes.py         does it work: every stock followed, each agent against what it turned down
 │   ├── news.py             SEC filings, Alpaca headlines and the press-release wires, by stock or market-wide
