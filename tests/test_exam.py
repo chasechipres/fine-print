@@ -49,7 +49,7 @@ class Exam(unittest.TestCase):
         self.case("NKE", checked=False)
         chances, asked = iter([0.55, 0.45, 0.6, 0.58]), []
 
-        def ask(agent, prompt, minutes, session):
+        def ask(agent, prompt, minutes, session, title=""):
             asked.append(agent)
             if agent == "decider":
                 p = next(chances)
@@ -69,7 +69,7 @@ class Exam(unittest.TestCase):
 
     def test_an_agent_that_says_nothing_counts_as_no_answer(self):
         self.case()
-        got = exam.take(self.folder, lambda *a: ("stopped after 35 minutes", ""))
+        got = exam.take(self.folder, lambda *a, **k: ("stopped after 35 minutes", ""))
         self.assertEqual((got["reader"]["filled_in"], got["decider"]["answered_twice"], got["decider"]["chance_apart"]), (0, 0, None))
 
     def test_needs_checked_cases_and_never_bills_an_api_key(self):

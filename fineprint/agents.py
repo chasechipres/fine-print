@@ -22,15 +22,23 @@ def paid_key() -> str | None:
     return f"{', '.join(found)} is set, and Claude Code would bill that instead of your plan: remove it" if found else None
 
 
-def claude(agent: str | None, prompt: str, minutes: float, session: str, extra: tuple[str, ...] = ()) -> str | None:
+def claude(agent: str | None, prompt: str, minutes: float, session: str, extra: tuple[str, ...] = (), title: str = "") -> str | None:
     """Run one agent to its end, or stop it after `minutes`. Returns why it failed, or None."""
-    return answer(agent, prompt, minutes, session, extra)[0]
+    return answer(agent, prompt, minutes, session, extra, title)[0]
 
 
-def answer(agent: str | None, prompt: str, minutes: float, session: str, extra: tuple[str, ...] = ()) -> tuple[str | None, str]:
-    """(why it failed or None, what it said last). agent None: plain Claude with CLAUDE.md, for the weekly review."""
+def answer(agent: str | None, prompt: str, minutes: float, session: str, extra: tuple[str, ...] = (), title: str = "") -> tuple[str | None, str]:
+    """(why it failed or None, what it said last). agent None: plain Claude with CLAUDE.md, for the weekly review. title: what
+    Claude Code calls the session. A version that can't name one refuses to start, so then it's started without."""
+    why, said = _start(agent, prompt, minutes, session, (*extra, "--name", title) if title else extra, bool(agent or extra))
+    if title and "unknown option '--name'" in (why or ""):
+        why, said = _start(agent, prompt, minutes, session, extra, bool(agent or extra))
+    return why, said
+
+
+def _start(agent: str | None, prompt: str, minutes: float, session: str, extra: tuple[str, ...], bare: bool) -> tuple[str | None, str]:
     env = dict(os.environ)
-    if agent or extra:  # an agent started this way would get CLAUDE.md, which its own file leaves out
+    if bare:  # an agent started this way would get CLAUDE.md, which its own file leaves out
         env.update(CLAUDE_CODE_DISABLE_CLAUDE_MDS="1", CLAUDE_CODE_DISABLE_AUTO_MEMORY="1")
     cmd = ["claude", "-p", prompt, *(["--agent", agent] if agent else []), "--session-id", session, "--output-format", "json",
            "--permission-mode", "auto", "--permission-prompts", "none", *extra]

@@ -62,7 +62,8 @@ def _reader(case: dict, ask) -> dict | None:
         form = Path(tmp) / "form.json"
         ask("reader", f"This is a test on saved documents about {case['read'][11:]}, from {case['read'][:10]}. Treat that as today. Read only "
             f"{', '.join(map(str, files))}: no web, no `fp news`. Fill in your form from them, and write it as JSON to {form} instead of "
-            "running `fp read add`.", agents.MINUTES["reader"], str(uuid.uuid4()))
+            "running `fp read add`.", agents.MINUTES["reader"], str(uuid.uuid4()),
+            title=f"fine-print exam reader {case['read'][11:]}")
         try:
             got = json.loads(form.read_text(encoding="utf-8"))
             return got if isinstance(got, dict) else None
@@ -73,7 +74,8 @@ def _reader(case: dict, ask) -> dict | None:
 def _decider(case: dict, ask) -> dict | None:
     """The decider's {"verdict", "p_beats_spy"} on the saved facts, or None."""
     _, text = ask("decider", "This is a test. Don't run any command. These are the facts for one read:\n\n" + json.dumps(case["facts"]) +
-                  "\n\nReply with the JSON list you would give `fp decide`, and nothing else.", agents.MINUTES["decider"], str(uuid.uuid4()))
+                  "\n\nReply with the JSON list you would give `fp decide`, and nothing else.", agents.MINUTES["decider"], str(uuid.uuid4()),
+                  title=f"fine-print exam decider {case['read'][11:]}")
     try:
         row = json.loads(text[text.index("["):text.rindex("]") + 1])[0]
         return {"verdict": row["verdict"], "p_beats_spy": float(row["p_beats_spy"])}

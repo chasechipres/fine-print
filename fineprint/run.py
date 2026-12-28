@@ -18,8 +18,10 @@ import contextlib
 import os
 import subprocess
 import sys
+import threading
 import time
 import uuid
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -64,6 +66,7 @@ class Day:
                  now=guardrails.now_et, ask=claude, sleep=time.sleep, rehearse: bool = False):
         self.at, self.look, self.cfg, self.now = at or strategy.Places(), look or strategy.Look(), cfg, now
         self._ask, self._sleep, self.rehearse = ask, sleep, rehearse
+        self.run, self._titles, self._titling = "check", Counter(), threading.Lock()
         self.said: list[str] = []
         self.failed: list[str] = []
 
@@ -91,6 +94,13 @@ class Day:
             self.failed.append(f"{name}: {type(e).__name__}: {e}"[:300])
             self.say(f"FAILED {self.failed[-1]}")
             return default
+
+    def title(self, job: str) -> str:
+        """What the next session for this job is called, like "fine-print morning finder". The second one in a run ends in 2, and so on."""
+        with self._titling:  # readers start side by side
+            self._titles[job] += 1
+            n = self._titles[job]
+        return f"fine-print {self.run} {job}" + (f" {n}" if n > 1 else "")
 
     def clock(self, hhmm: str) -> datetime:
         """That time today; three hours earlier on a half day. Times here are written for a 16:00 close."""
@@ -123,7 +133,8 @@ class Day:
                     why = why or "no time left for it"
                     break
                 session = str(uuid.uuid4())
-                why = self._ask(name, prompt + (f"\n\nYour last try didn't work: {why}" if why else ""), left, session)
+                why = self._ask(name, prompt + (f"\n\nYour last try didn't work: {why}" if why else ""), left, session,
+                                title=self.title(name))
                 if name in strategy.AGENTS and (f := transcript(session)):
                     hook.ran({"agent_type": name, "agent_transcript_path": str(f)})
                 if saved() or nothing_is_fine and not why:  # what counts is the answer, also when it was stopped after saving it
@@ -136,7 +147,7 @@ class Day:
         """Fresh bids and asks from Robinhood: Claude makes the call, and the hook records what comes back."""
         def go():
             why = self._ask(None, f"Call {QUOTES_TOOL} once for exactly these symbols, then stop: {', '.join(symbols)}. "
-                            "Don't do anything else.", MINUTES["quotes"], str(uuid.uuid4()), ("--allowedTools", QUOTES_TOOL))
+                            "Don't do anything else.", MINUTES["quotes"], str(uuid.uuid4()), ("--allowedTools", QUOTES_TOOL), title=self.title("quotes"))
             got = {s: q for s, q in paper.quotes(self.now()).items() if s in symbols}
             if not got:
                 raise ValueError(why or "the hook recorded none")
@@ -321,7 +332,7 @@ class Day:
 
             def write():
                 if why := self._ask(None, f"Write this week's review, as CLAUDE.md's \"Weekly review\" says, to {review.relative_to(paths.ROOT)}. "
-                                    "Change nothing else.", MINUTES["weekly"], str(uuid.uuid4())):
+                                    "Change nothing else.", MINUTES["weekly"], str(uuid.uuid4()), title=self.title("weekly review")):
                     raise ValueError(why)
             self.step("the weekly review", write)
             self.sync(f"weekly review {day}")
@@ -380,6 +391,7 @@ def go(name: str | None, day: Day) -> dict:
     name = name or due(day.now(), done)
     if not name:
         return {"run": None, "note": "nothing is due"}
+    day.run = name
     if why := paid_key():
         raise Stop(why)
     if not paper.active(day.at.paper):

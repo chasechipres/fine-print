@@ -23,7 +23,7 @@ class Desk(Case):
     def setUp(self):
         super().setUp()
         tmp = Path(tempfile.mkdtemp())
-        self.synced, self.asked, self.minutes, self.transcripts = [], [], 10, tmp
+        self.synced, self.asked, self.titles, self.minutes, self.transcripts = [], [], [], 10, tmp
         self.news = {"The morning run": ["ORCL", "MU"], "The wider search": [], "The afternoon run": []}
         self.chance = {"ORCL": 0.6, "MU": 0.55}
         self.models = {"decider": "claude-fable-5-2", "second-opinion": "claude-opus-5-6"}
@@ -50,7 +50,8 @@ class Desk(Case):
         self.now += timedelta(minutes=minutes)
         self.look.now = self.now
 
-    def ask(self, agent, prompt, minutes, session, extra=()):
+    def ask(self, agent, prompt, minutes, session, extra=(), title=""):
+        self.titles.append(title)
         self.asked.append((agent, prompt, f"{self.now:%H:%M}"))
         if how := self.broken.get(agent or "quotes"):
             self.pass_time(minutes if how == "hangs" else 1)
@@ -211,6 +212,16 @@ class Trouble(Desk):
         self.assertEqual(f"{self.now:%H:%M}", "12:45")
         self.assertTrue(any("no time left" in f or "stopped after" in f for f in self.got["failed"]))
         self.assertEqual(self.got["run"], "morning")
+
+    def test_every_session_gets_a_name_of_its_own(self):
+        with mock.patch.object(run, "STOCKS_EACH", 1):  # two readers side by side
+            self.go_run("morning", "09:00")
+        self.assertEqual(sorted(self.titles), ["fine-print morning finder", "fine-print morning finder 2",  # the second is the wider search
+                                               "fine-print morning reader", "fine-print morning reader 2"])
+        self.titles.clear()
+        self.go_run("afternoon", "13:00")
+        self.assertLessEqual({"fine-print afternoon decider", "fine-print afternoon second-opinion", "fine-print afternoon quotes"}, set(self.titles))
+        self.assertEqual(len(self.titles), len(set(self.titles)))
 
     def test_a_stock_that_got_no_form_is_asked_for_once_more(self):
         real, self.lazy = self.read, True
