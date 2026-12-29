@@ -34,7 +34,8 @@ Each is a separate Claude agent that starts fresh, and each answer is logged wit
 
 **Two models on the same question.** The decider runs on Claude Fable 5.2, and the second opinion on the model Claude Code uses by default.
 Only the decider's answer is traded. Neither can search the web, because then they'd judge different facts and the comparison would
-say little: a hook refuses every command but the few they need. Claude Code can move an agent to another model without failing it, when a limit is reached or a
+say little: a hook refuses every command but the few they need. The question is written once, in the decider's file, and code puts it in
+the second opinion's prompt word for word. Claude Code can move an agent to another model without failing it, when a limit is reached or a
 request is flagged (news about drugs or security can be). So a hook logs the model each one really ran on, and when any of the
 decider's work came from another model, or it gave no answer, the second opinion decides that day (`fp settle`). This needs
 Claude Code 2.1.345 or later, so run `claude update` now and then. Whether Fable is

@@ -15,6 +15,7 @@ machines writing private/ at once stops a run. Each run leaves a row in logs/run
 """
 
 import contextlib
+import json
 import os
 import subprocess
 import sys
@@ -47,6 +48,17 @@ def transcript(session: str) -> Path | None:
     """Where Claude Code kept this session's messages."""
     home = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
     return next(iter((home / "projects").glob(f"*/{session}.jsonl")), None)
+
+
+def last_words(f: Path | None) -> str:
+    """The last thing an agent wrote, on one line: when it saved nothing, that's usually why."""
+    said = ""
+    with contextlib.suppress(OSError, ValueError, KeyError, TypeError, AttributeError):  # what can't be read is left out
+        for line in f.read_text(encoding="utf-8").splitlines():
+            row = json.loads(line)
+            if row.get("type") == "assistant":
+                said = " ".join(b["text"] for b in row["message"]["content"] if b.get("type") == "text") or said
+    return " ".join(said.split())
 
 
 def due(now: datetime, done: set[str]) -> str | None:
@@ -91,7 +103,7 @@ class Day:
         except Stop:
             raise
         except Exception as e:
-            self.failed.append(f"{name}: {type(e).__name__}: {e}"[:300])
+            self.failed.append(f"{name}: {type(e).__name__}: {e}"[:600])
             self.say(f"FAILED {self.failed[-1]}")
             return default
 
@@ -126,7 +138,7 @@ class Day:
         one more try with the reason. until: the time it's stopped at, whatever its own limit. nothing_is_fine: it may end
         well with nothing to save."""
         def go():
-            why = None
+            why, said = None, ""
             for _ in range(1 + again):
                 left = min([MINUTES[name], *([(self.clock(until) - self.now()).total_seconds() / 60] if until else [])])
                 if left < 2:
@@ -139,8 +151,9 @@ class Day:
                     hook.ran({"agent_type": name, "agent_transcript_path": str(f)})
                 if saved() or nothing_is_fine and not why:  # what counts is the answer, also when it was stopped after saving it
                     return True
+                said = "" if why else last_words(transcript(session))
                 why = why or "nothing was saved"
-            raise ValueError(why)
+            raise ValueError(f"{why}. It ended with: {said[:400]}" if said else why)
         return bool(self.step(f"{name}: {prompt.splitlines()[0]}", go, self.rehearse))
 
     def quotes(self, symbols: list[str]) -> dict[str, tuple[float, float]]:

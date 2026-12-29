@@ -13,6 +13,7 @@ import subprocess
 from . import paths
 
 MINUTES = {"finder": 45, "reader": 35, "reviewer": 25, "decider": 35, "second-opinion": 35, "quotes": 4, "weekly": 30}
+SAME_JOB = {"second-opinion": "decider"}  # an agent that does the job in another one's file
 
 
 def paid_key() -> str | None:
@@ -20,6 +21,16 @@ def paid_key() -> str | None:
     found = [k for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX")
              if os.environ.get(k)]
     return f"{', '.join(found)} is set, and Claude Code would bill that instead of your plan: remove it" if found else None
+
+
+def job(agent: str | None) -> str:
+    """The instructions of the agent whose job this one does, to put in its prompt. Left to open that file itself it could use a
+    command the hook refuses (`cat`), and stop there. "" for an agent with a job of its own."""
+    if agent not in SAME_JOB:
+        return ""
+    text = (paths.ROOT / ".claude" / "agents" / f"{SAME_JOB[agent]}.md").read_text(encoding="utf-8")
+    text = text.split("\n---\n", 1)[1].strip()  # without the settings at the top
+    return "\n\n# The job\n\n" + text.replace("fp decide <<", "fp decide --second <<")  # or its answers would count as the other one's
 
 
 def claude(agent: str | None, prompt: str, minutes: float, session: str, extra: tuple[str, ...] = (), title: str = "") -> str | None:
@@ -40,7 +51,7 @@ def _start(agent: str | None, prompt: str, minutes: float, session: str, extra: 
     env = dict(os.environ)
     if bare:  # an agent started this way would get CLAUDE.md, which its own file leaves out
         env.update(CLAUDE_CODE_DISABLE_CLAUDE_MDS="1", CLAUDE_CODE_DISABLE_AUTO_MEMORY="1")
-    cmd = ["claude", "-p", prompt, *(["--agent", agent] if agent else []), "--session-id", session, "--output-format", "json",
+    cmd = ["claude", "-p", prompt + job(agent), *(["--agent", agent] if agent else []), "--session-id", session, "--output-format", "json",
            "--permission-mode", "auto", "--permission-prompts", "none", *extra]
     try:
         p = subprocess.Popen(cmd, cwd=paths.ROOT, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,

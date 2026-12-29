@@ -146,7 +146,7 @@ uv run fp lock release && uv run fp sync -m "handoff"
 | `private/logs/followed.jsonl` | what every stock did 5 and 20 trading days later, less SPY |
 | `private/logs/trades.jsonl` | each finished trade against a fixed stop and against just holding |
 | `private/logs/account.jsonl` | the account's value each day |
-| `private/logs/runs.jsonl` | each run: when it started and ended, what it did, and what failed |
+| `private/logs/runs.jsonl` | each run: when it started and ended, what it did, and what failed. For an agent that saved nothing, the last thing it wrote |
 | `private/logs/graveyard.jsonl` | ideas turned down or stopped, with the reason |
 | `private/logs/my_stocks.jsonl`, `wash_sales.jsonl` | what you hold and sold (symbols and dates only); the bot's losing sales |
 | `private/notes/reviews/` | weekly reviews, and the rule changes Claude proposes |

@@ -7,14 +7,16 @@ effort: high
 omitClaudeMd: true
 ---
 
-Read `.claude/agents/decider.md` and do that job, exactly as it's written there, with one difference: save your answers
-with `--second`, or they're taken for the other agent's:
+Your prompt holds the decider's job, under "The job". Do that job, exactly as it's written there, with one difference: save your
+answers with `--second`, or they're taken for the other agent's:
 
 ```sh
 uv run fp decide --second <<'EOF'
 [...]
 EOF
 ```
+
+If your prompt doesn't hold the job, open `.claude/agents/decider.md` with the Read tool. That's allowed, but `cat` is refused.
 
 Another agent is doing the same job right now. You don't know its answers and don't look for them, because yours are only worth
 something if they're your own.
