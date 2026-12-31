@@ -568,9 +568,13 @@ def _day(now: datetime, at: Places) -> tuple[int, int, list[str], list[dict]]:
 def more_research(now: datetime, at: Places | None = None) -> dict | None:
     """What to look into when today's picks are fewer than PICKS_WANTED (or the free slots), else None: the passes a reader
     should read deeper, the closest first, with the fact the decider was missing. It says nothing about what the
-    decider thought of them. None too once the search it asked for was done: one extra round a day."""
+    decider thought of them. None too once the search it asked for was done: one extra round a day.
+    A pick whose facts already had it under MIN_PRICE doesn't count, since `buy` will most likely refuse it. It stays a
+    pick, so it's still bought if its price is back at MIN_PRICE or more by then."""
     at = at or Places()
     free, bought, ready, passes = _day(now, at)
+    latest = _latest(at)
+    ready = [s for s in ready if _measured(latest[s], at).get("now", 0) >= MIN_PRICE]
     if bought + len(ready) >= min(PICKS_WANTED, bought + free) or _researched(now, at):
         return None
     _research("asked", now, at)
@@ -682,6 +686,11 @@ def _check_quote(symbol: str, quote: tuple[float, float], now: datetime, look: L
     return f"the quote is {gap:g}% away from the last trade ({got[0]}); get a new one" if gap > MAX_QUOTE_GAP_PCT else None
 
 
+def _measured(d: dict, at: Places) -> dict:
+    """The price and volume in the latest facts for this decision's read, {} when they couldn't be looked up."""
+    return next((f.get("price", {}) for f in reversed(load("facts", at)) if f["read"] == d["read"]), {})
+
+
 def _never(d: dict, held: list[dict], at: Places) -> list[str]:
     """Why this pick can't be bought today, whatever the quote."""
     out = []
@@ -693,8 +702,7 @@ def _never(d: dict, held: list[dict], at: Places) -> list[str]:
         out.append("a leveraged or inverse fund")
     if skip := mine.why(d["symbol"], guardrails.now_et().date(), at.logs):
         out.append(skip)
-    volume = next((f.get("price", {}).get("dollar_volume_a_day") for f in reversed(load("facts", at))
-                   if f["read"] == d["read"]), None)
+    volume = _measured(d, at).get("dollar_volume_a_day")
     if volume is None or volume < MIN_DOLLAR_VOLUME:
         out.append("unknown trading volume" if volume is None else
                    f"${volume:,.0f} traded a day is under ${MIN_DOLLAR_VOLUME:,.0f}")
