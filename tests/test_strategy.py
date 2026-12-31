@@ -557,6 +557,26 @@ class MoreResearch(Case):
         self.assertEqual((got["buys"]["n"], got["buys"]["vs_spy_pct"]), (1, 0.0))
         self.assertEqual((got["weak_picks"]["n"], got["weak_picks"]["vs_spy_pct"]), (1, -10.0))
 
+    def test_a_pick_left_out_before_the_buy_is_logged_once_a_day_with_the_reason(self):
+        self.decide("A")
+        self.decide("B", verdict="pass")
+        self.assertEqual(strategy.log_dropped(self.now, self.at), [])  # A can still be bought, and B was never a pick
+        with mock.patch.object(strategy, "MIN_DOLLAR_VOLUME", 1e9):
+            row, = strategy.log_dropped(self.now, self.at)
+            self.assertEqual((row["symbol"], row["read"], row["dropped"]), ("A", f"{DAY}/A", True))
+            self.assertIn("traded a day is under", row["why"][0])
+            self.assertEqual(strategy.log_dropped(self.now, self.at), [])
+            self.assertEqual(strategy.load("refused", self.at), [row])
+            self.assertFalse(any(r.get("account") for r in strategy._refused_today(self.now, self.at)))  # it never ends the day's buying
+
+    def test_a_pick_that_was_bought_isnt_a_dropped_one(self):
+        self.decide("A")
+        self.buy("A")
+        with mock.patch.object(strategy, "MIN_DOLLAR_VOLUME", 1e9):
+            self.assertEqual(strategy.log_dropped(self.now, self.at), [])
+            strategy.sell("A", QUOTE, self.now, self.at, self.look, self.cfg, why="x")
+            self.assertEqual(strategy.log_dropped(self.now, self.at), [])
+
 
 class Exits(Case):
     def setUp(self):

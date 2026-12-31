@@ -142,7 +142,7 @@ uv run fp lock release && uv run fp sync -m "handoff"
 | `private/logs/facts.jsonl` | the facts the decider and the second opinion had in front of them |
 | `private/logs/answers.jsonl` | both of their full answers, and the model each really ran on |
 | `private/logs/reviews.jsonl`, `stops.jsonl` | the reviewer's daily verdicts and extensions; every stop that moved, and why |
-| `private/logs/refused.jsonl` | the buys code refused, and which limit did it |
+| `private/logs/refused.jsonl` | the buys code refused, and which limit did it. `dropped` marks a pick that a check left out before the bot tried to buy it |
 | `private/logs/followed.jsonl` | what every stock did 5 and 20 trading days later, less SPY |
 | `private/logs/trades.jsonl` | each finished trade against a fixed stop and against just holding |
 | `private/logs/account.jsonl` | the account's value each day |
