@@ -390,6 +390,24 @@ class MoreResearch(Case):
             self.assertIn("under", strategy.settle(self.now, self.at)[0]["cant_buy"][0])
             self.assertEqual(strategy.more_research(self.now, self.at), {"can_be_bought": [], "wanted": 2, "read_deeper": []})
 
+    def test_a_pick_under_the_lowest_price_doesnt_count_but_can_still_be_bought(self):
+        self.decide("A")
+        self.look.bars["CHEAP"] = bar(DAY, close=4.92)
+        self.decide("CHEAP", p_beats_spy=0.7)
+        self.assertEqual(strategy.more_research(self.now, self.at)["can_be_bought"], ["A"])
+        self.assertEqual(strategy.ready(self.now, self.at), ["CHEAP", "A"])
+        self.look.price = 4.92
+        self.assertEqual(self.buy("CHEAP", (4.91, 4.92))["refused"], ["$4.92 is under $5"])  # the limit itself is as it was
+        self.look.price = 5.0
+        self.assertIn("bought", self.buy("CHEAP", (4.99, 5.0)))  # back at the limit
+        self.assertIsNone(strategy.more_research(self.now, self.at))  # one bought and one left make two
+
+    def test_a_pick_at_the_lowest_price_counts(self):
+        self.decide("A")
+        self.look.bars["EDGE"] = bar(DAY, close=strategy.MIN_PRICE)
+        self.decide("EDGE")
+        self.assertIsNone(strategy.more_research(self.now, self.at))
+
     def test_a_full_account_needs_no_research(self):
         self.decide("A")
         self.buy("A")
