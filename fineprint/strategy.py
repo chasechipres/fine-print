@@ -698,9 +698,27 @@ def _never(d: dict, held: list[dict], at: Places) -> list[str]:
     if volume is None or volume < MIN_DOLLAR_VOLUME:
         out.append("unknown trading volume" if volume is None else
                    f"${volume:,.0f} traded a day is under ${MIN_DOLLAR_VOLUME:,.0f}")
-    if any(c["key"] == d["symbol"] and c["closed"][:10] >= d["date"] for c in paper.load(at.paper).get("closed", [])):
+    if _sold_since(d, at):
         out.append("sold since it was picked")
     return out
+
+
+def _sold_since(d: dict, at: Places) -> bool:
+    return any(c["key"] == d["symbol"] and c["closed"][:10] >= d["date"] for c in paper.load(at.paper).get("closed", []))
+
+
+def log_dropped(now: datetime, at: Places | None = None) -> list[dict]:
+    """Log the picks that never got as far as `buy` today, because `_never` left them out, with the reason: once a day each,
+    as `dropped` rows beside the refusals. It decides nothing; without it a pick is a buy in the decisions and then just gone.
+    One that was bought and sold again wasn't dropped."""
+    at, today = at or Places(), now.date()
+    held = holdings(at)
+    out = {h["symbol"] for h in held} | {r["symbol"] for r in load("refused", at) if r["at"][:10] == today.isoformat()}
+    rows = [{"at": now.isoformat(timespec="seconds"), "symbol": d["symbol"], "read": d["read"], "why": why, "dropped": True}
+            for d in _latest(at).values() if _open(d, today) and d["symbol"] not in out and not _sold_since(d, at)
+            and (why := _never(d, held, at))]
+    _append("refused", rows, at)
+    return rows
 
 
 def _refusals(sym: str, d: dict | None, quote: tuple[float, float] | None, now: datetime, at: Places, look: Look) -> list[str]:

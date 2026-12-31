@@ -259,6 +259,16 @@ class Trouble(Desk):
         self.assertEqual(list(self.held()), ["MU"])
         self.assertEqual(sum(a is None and "ORCL" in p for a, p, _ in self.asked), 2)
 
+    def test_a_pick_code_leaves_out_is_named_and_the_next_one_is_bought(self):
+        self.go_run("morning", "09:00")
+        never = lambda d, held, at, real=strategy._never: ["too thin"] if d["symbol"] == "ORCL" else real(d, held, at)
+        with mock.patch.object(strategy, "_never", never):
+            self.go_run("afternoon", "13:00")
+        self.assertEqual(list(self.held()), ["MU"])
+        self.assertEqual(self.got["said"].count("dropped ORCL: too thin"), 1)
+        self.assertEqual([(r["symbol"], r["why"]) for r in strategy.load("refused", self.at)], [("ORCL", ["too thin"])])
+        self.assertEqual(self.got["failed"], [])
+
     def test_the_review_sells_swaps_and_gives_a_price_when_trading_ended(self):
         self.decide("ORCL")
         self.buy("ORCL")

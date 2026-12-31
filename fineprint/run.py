@@ -326,6 +326,9 @@ class Day:
                 if "quote" not in " ".join(got.get("refused", [])):
                     break
             self._tell([got], sym)
+        if last:
+            for r in self.step("log the dropped picks", lambda: strategy.log_dropped(self.now(), self.at), []):
+                self.say(f"dropped {r['symbol']}: {'; '.join(r['why'])}")
         self.sync(f"orders {self.now():%Y-%m-%d}")
 
     def record(self) -> None:
