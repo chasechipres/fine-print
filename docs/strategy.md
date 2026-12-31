@@ -56,6 +56,8 @@ extra work is built into the runs instead:
 2. **A second round** when the decider leaves fewer than 2 picks that code will let through: another wider search, and a reader goes
    deeper into the closest passes. The decider can leave a question for that reader. A stock is judged again only if new facts
    turned up, by an agent that starts fresh.
+   A pick that was already under $5 when its facts were looked up doesn't count as one of the 2. It's still bought if it's back at $5
+   or more by the time buying opens.
 3. **A weak pick** when there's still nothing to buy after that, from 15:00 ET. Code refuses one until the second round's search was
    done. The pass with the highest chance is bought, at the normal size and with every check below, if that chance is **45% or
    more** and its read has no pending share sale, going-concern warning, promotion or stale news. The decider's answer stays a pass in the log, with its reason and its case against.
